@@ -17,16 +17,20 @@
    LOOKOUT — Phase 1: the north view (the lake), winter.
               Phase 2: the up view (full sky): stars, Milky Way, moon phases,
               meteors and aurora (NOAA Kp feed).
+   Phase 3: the west view (Cascade peaks): sunsets in the notch, alpenglow, light rays,
+              valley mist, distant squalls. Also scores incoming weather for the director.
+   Phase 4: the east view (the valley): sunrise, orchards, the logging-and-ski town with its
+              routines (mill steam, school bus, freight trains, log trucks, ski hill lights).
    Pipeline (see DESIGN.md "Technical approach"):
      1. Inputs     clock, home location, weather feed + Kp feed (cached)
      2. World      sun/moon/stars, light state, season, weather effects,
                    holidays, seeded wildlife + rare events   (updated ~1/s)
-     3. Director   picks the view ("north" or "up"; scoring lands in Phase 6)
+     3. Director   picks the view ("north", "up", "west" or "east"; scoring lands in Phase 6)
      4. Renderer   layers back to front from world state + camera
-   Preview:  ?view=north|up&hour=21.5&date=2026-12-24&speed=60&season=winter
+   Preview:  ?view=north|up|west|east&hour=21.5&date=2026-12-24&speed=60&season=winter
              &weather=snow|rain|clear|partly|overcast|fog|wind|thunderstorm|freezing
              &temp=12&moon=full|new|first-quarter|...&moment=deer|owl|eagle|swans|
-             fireball|meteors|aurora|santa|rainbow|tracks&kp=6.5&debug=1&res=1440
+             fireball|meteors|aurora|train|bus|steam|santa|rainbow|tracks&kp=6.5&debug=1&res=1440
    Aurora preview: ?view=up&moment=aurora&weather=clear  (or &kp=0..9; default hour 19)
    ===================================================================== */
 
@@ -338,12 +342,30 @@ function kpNow() {                                                     // -> { k
   return { kp, source: Aur.status === 'live' ? 'live' : 'cache' };
 }
 
+// Incoming-weather score from the cached forecast: how much worse the next ~6 h look than now, weighted toward
+// wind from the west. Forecasts never change what is drawn (DESIGN.md); the director uses this to decide where to look.
+function frontNow() {
+  const none = { level: 0, eta: 0, west: 0 };
+  if (PV.weather || !Wx.data || !Wx.data.hourly || Date.now() - Wx.fetchedAt > TUNE.wxStaleMin * 60e3) return none;
+  const h = Wx.data.hourly, c = Wx.data.current; if (!h.time || !h.weather_code || !c) return none;
+  let i = h.time.length - 1; while (i > 0 && h.time[i] > c.time) i--;
+  const score = k => { const code = h.weather_code[k] || 0, cl = (h.cloud_cover && h.cloud_cover[k]) || 0;
+    const pr = code >= 95 ? 0.95 : code >= 80 ? 0.7 : code >= 71 ? 0.6 : code >= 61 ? 0.6 : code >= 51 ? 0.3 : 0; return clamp(cl / 100 * 0.35 + pr); };
+  const now = score(i); let best = 0, eta = 0, west = 0;
+  for (let k = 1; k <= 6 && i + k < h.time.length; k++) {
+    const d = h.wind_direction_10m ? h.wind_direction_10m[i + k] : 250, w = 0.5 + 0.5 * Math.max(0, Math.cos((d - 260) * RAD));
+    const v = Math.max(0, score(i + k) - now) * w * (1 - (k - 1) / 8);
+    if (v > best) { best = v; eta = k; west = w; }
+  }
+  return { level: clamp(best), eta, west };
+}
+
 // ---------------------------------------------------------------- world state
 const S = {
   ms: 0, t: new Date(), day: '', season: 'winter', look: SEASON_LOOK.winter, hol: new Set(),
   sun: { alt: -30, az: 0, v: [0, 0, -1] }, moon: { alt: -30, az: 0, v: [0, 0, -1], frac: 0, waxing: true, forced: false },
   wx: null, wxT: null, ice: 0.3, night: { dim: 1, black: 0 }, shower: { rate: 0, radiant: null },
-  events: [], spawned: new Set(), lastAstro: -1e12, aurora: 0, kp: 0, kpSource: 'default',
+  events: [], spawned: new Set(), lastAstro: -1e12, front: { level: 0, eta: 0, west: 0 }, aurora: 0, kp: 0, kpSource: 'default',
 };
 S.wxT = wxTarget(S.look); S.wx = Object.assign({}, S.wxT);
 const MOON_NAMES = { 'new': 0, 'waxing-crescent': 0.125, 'first-quarter': 0.25, 'waxing-gibbous': 0.375, 'full': 0.5,
@@ -399,6 +421,10 @@ function planDay(day0) {
     if (dusk && R() < 0.14) { const late = day0 + 22.75 * 3600e3; ev.push({ kind: 'fireball', start: dusk + R() * Math.max(0, late - dusk), dur: 4000, seed: R() * 1e9 | 0 }); }
   }
   if (holidaysOf(new Date(day0)).has('christmasEve')) ev.push({ kind: 'santa', start: day0 + 18.4 * 3600e3 + R() * 80 * m, dur: 40e3, seed: 7 });
+  { const nt = 3 + Math.floor(R() * 2);                          // freight trains a few times a day
+    for (let i = 0; i < nt; i++) ev.push({ kind: 'train', start: day0 + (5 + R() * 17.5) * 3600e3, dur: (70 + R() * 40) * 1000, seed: R() * 1e9 | 0 });
+    const wd = new Date(day0).getDay();
+    if (wd >= 1 && wd <= 5) ev.push({ kind: 'bus', start: day0 + (7.1 + R() * 0.4) * 3600e3, dur: 3.5 * m, seed: R() * 1e9 | 0 }); }   // school bus, weekday mornings
   ev.forEach((e, i) => e.id = key + ':' + i);
   return ev;
 }
@@ -472,6 +498,7 @@ function computeLight() {
     limitMag: 1.6 + 4.0 * (1 - smooth(-18, -8, alt)) - moonUp * 1.3,
     darkness: 1 - smooth(-12, 2, alt), moonUp,
     water: mulc([40, 64, 78], addc(amb, scl(key, 0.2))),
+    alpStr: smooth(-7, -2, alt) * (1 - smooth(-0.5, 3.5, alt)) * (1 - oc * 0.85) * (1 - wx.fog * 0.6),   // afterglow on the peaks
   };
 }
 const SNOW = [226, 232, 244];
@@ -504,19 +531,9 @@ const SPIT_FRONT = [[-1.5, 0.794], [-1.0, 0.786], [-0.75, 0.78], [-0.5, 0.776], 
 const nearEdge = lx => 0.888 + 0.014 * (fbm(lx * 2.3 + 5, 21, 3) - 0.5) * 2 - 0.026 * smooth(0.45, 1.05, lx) + 0.012 * smooth(-0.3, -1.0, lx)
   + 0.006 * Math.sin(lx * 9.0);
 
-const North = {
-  id: 'north', heading: 0,
-  par: { far: 1.0, mid: 1.05, shore: 1.1, spit: 1.25, near: 1.5 },
-  clockAnchor: { lx: -0.6, y: 0.385 },
-  G: null, layers: {}, sprites: {}, dirtyQueue: [],
-
-  // ---------- geometry (once per resize; all stable, seeded) ----------
-  build() {
-    const G = this.G = {};
-    G.yW = 0.635 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = 0.935 * H;
-    const X = lx => G.LW / 2 + lx * H, step = Math.max(2, Math.round(H / 360));
-    G.X = X;
-    const profile = (peaks, ymax, nAmp, seed) => {
+// ---- shared scene builders (used by the north and west views)
+function mtnProfile(G, peaks, ymax, nAmp, seed) {
+  const step = G.step;
       const pts = [];
       for (let px = -step; px <= G.LW + step; px += step) {
         const lx = (px - G.LW / 2) / H; let y = Infinity;
@@ -525,8 +542,9 @@ const North = {
         pts.push([px, Math.min(y, ymax) * H]);
       }
       return pts;
-    };
-    const facesFor = (pts, peaks, base, seed) => {
+}
+function mtnFaces(G, pts, peaks, base, seed) {
+  const X = G.X;
       const R = mulberry32(seed), summits = [];
       for (const p of peaks) {
         const x0 = X(p[0] - 0.06), x1 = X(p[0] + 0.06); let bi = -1;
@@ -550,11 +568,8 @@ const North = {
         valleys.push(vi);
       }
       return { faces, spines, summits };
-    };
-    // far Cascade range
-    G.far = { y0: 0.16 * H, y1: G.yW + 0.02 * H, pts: profile(FAR_PEAKS, 0.61, 0.05, 11) };
-    Object.assign(G.far, facesFor(G.far.pts, FAR_PEAKS, 0.61 * H, 31));
-    { // rock streaks + couloirs (bold, few)
+}
+function mtnStreaks(G) {
       const R = rngFor('streaks'); G.far.streaks = [];
       for (const si of G.far.summits) {
         const [sx, sy] = G.far.pts[si], n = sy < 0.4 * H ? 2 : sy < 0.45 * H ? 1 : 0;
@@ -568,11 +583,8 @@ const North = {
           G.far.streaks.push(L.concat(Rr));
         }
       }
-    }
-    // mid forested ridges
-    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: profile(MID_PEAKS, 0.625, 0.022, 41) };
-    Object.assign(G.mid, facesFor(G.mid.pts, MID_PEAKS, 0.63 * H, 51));
-    { // serrated treetop edge
+}
+function mtnSerr(G) {
       const R = rngFor('midtrees'), out = [], st = 0.007 * H;
       let j = 0; const p = G.mid.pts;
       for (let x = 0; x <= G.LW; x += st) {
@@ -581,7 +593,58 @@ const North = {
         out.push([x, y + 0.002 * H], [x + st * 0.5, y - (0.006 + R() * 0.008) * H]);
       }
       G.mid.serr = out;
-    }
+}
+function buildClouds(G) {
+    { const R = rngFor('clouds'); G.clouds = [];
+      for (let i = 0; i < 16; i++) {
+        const w = (0.25 + R() * 0.45) * H, hgt = w * (0.16 + R() * 0.12), c = mk(w * 1.2, hgt * 2.2);
+        const m = c.getContext('2d'), n = 7 + Math.floor(R() * 8);
+        for (let k = 0; k < n; k++) {
+          const px = c.width * (0.12 + 0.76 * (k + R() * 0.8) / n), r = hgt * (0.35 + R() * 0.55) * (1 - Math.abs(k / n - 0.5) * 0.8);
+          const py = c.height * 0.62 - r * 0.35 + (R() - 0.5) * hgt * 0.2;
+          const gr = m.createRadialGradient(px, py, 0, px, py, r);
+          gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+          m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 1.35, r, 0, 0, TAU); m.fill();
+        }
+        G.clouds.push({ mask: c, tint: mk(c.width, c.height), x: R() * (W * 1.6) - W * 0.3, y: (0.05 + R() * 0.36) * H, rank: R(), sp: 0.7 + R() * 0.6 });
+      }
+      G.clouds.sort((a, b) => a.rank - b.rank); }
+}
+function buildBands(G) {
+    G.bands = [0.585, 0.64, 0.7].map((y, i) => {
+      const c = mk(W * 1.5, 0.08 * H), m = c.getContext('2d'), R = rngFor('band' + i);
+      for (let k = 0; k < 40; k++) {
+        const px = R() * c.width, r = (0.03 + R() * 0.05) * H, py = c.height / 2 + (R() - 0.5) * c.height * 0.3;
+        const gr = m.createRadialGradient(px, py, 0, px, py, r); gr.addColorStop(0, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 3, r * 0.6, 0, 0, TAU); m.fill();
+      }
+      return { mask: c, tint: mk(c.width, c.height), y: y * H, x: -R() * W * 0.5, sp: (i + 1) * 0.004 * H };
+    });
+}
+
+const North = {
+  id: 'north', heading: 0,
+  par: { far: 1.0, mid: 1.05, shore: 1.1, spit: 1.25, near: 1.5 },
+  clockAnchor: { lx: -0.6, y: 0.385 },
+  G: null, layers: {}, sprites: {}, dirtyQueue: [],
+
+  // ---------- geometry (once per resize; all stable, seeded) ----------
+  build() {
+    const G = this.G = {};
+    G.yW = 0.635 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = 0.935 * H;
+    const X = lx => G.LW / 2 + lx * H, step = Math.max(2, Math.round(H / 360));
+    G.X = X;
+    G.step = step;
+    const profile = (peaks, ymax, nAmp, seed) => mtnProfile(G, peaks, ymax, nAmp, seed);
+    const facesFor = (pts, peaks, base, seed) => mtnFaces(G, pts, peaks, base, seed);
+    // far Cascade range
+    G.far = { y0: 0.16 * H, y1: G.yW + 0.02 * H, pts: profile(FAR_PEAKS, 0.61, 0.05, 11) };
+    Object.assign(G.far, facesFor(G.far.pts, FAR_PEAKS, 0.61 * H, 31));
+    mtnStreaks(G);
+    // mid forested ridges
+    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: profile(MID_PEAKS, 0.625, 0.022, 41) };
+    Object.assign(G.mid, facesFor(G.mid.pts, MID_PEAKS, 0.63 * H, 51));
+    mtnSerr(G);
     // far shore forest + cabin
     {
       const R = rngFor('shore'), trees = [];
@@ -616,31 +679,8 @@ const North = {
         ang += (R() - 0.5) * 0.12; lx += Math.cos(ang) * 0.016; y += Math.sin(ang) * 0.009;
         G.tracks.push({ lx: lx + (i % 2 ? 0.004 : -0.004), y: y + (i % 2 ? 0.003 : -0.003), r: 0.0045 + R() * 0.001 });
       } }
-    // clouds
-    { const R = rngFor('clouds'); G.clouds = [];
-      for (let i = 0; i < 16; i++) {
-        const w = (0.25 + R() * 0.45) * H, hgt = w * (0.16 + R() * 0.12), c = mk(w * 1.2, hgt * 2.2);
-        const m = c.getContext('2d'), n = 7 + Math.floor(R() * 8);
-        for (let k = 0; k < n; k++) {
-          const px = c.width * (0.12 + 0.76 * (k + R() * 0.8) / n), r = hgt * (0.35 + R() * 0.55) * (1 - Math.abs(k / n - 0.5) * 0.8);
-          const py = c.height * 0.62 - r * 0.35 + (R() - 0.5) * hgt * 0.2;
-          const gr = m.createRadialGradient(px, py, 0, px, py, r);
-          gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-          m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 1.35, r, 0, 0, TAU); m.fill();
-        }
-        G.clouds.push({ mask: c, tint: mk(c.width, c.height), x: R() * (W * 1.6) - W * 0.3, y: (0.05 + R() * 0.36) * H, rank: R(), sp: 0.7 + R() * 0.6 });
-      }
-      G.clouds.sort((a, b) => a.rank - b.rank); }
-    // low cloud / fog bands
-    G.bands = [0.585, 0.64, 0.7].map((y, i) => {
-      const c = mk(W * 1.5, 0.08 * H), m = c.getContext('2d'), R = rngFor('band' + i);
-      for (let k = 0; k < 40; k++) {
-        const px = R() * c.width, r = (0.03 + R() * 0.05) * H, py = c.height / 2 + (R() - 0.5) * c.height * 0.3;
-        const gr = m.createRadialGradient(px, py, 0, px, py, r); gr.addColorStop(0, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 3, r * 0.6, 0, 0, TAU); m.fill();
-      }
-      return { mask: c, tint: mk(c.width, c.height), y: y * H, x: -R() * W * 0.5, sp: (i + 1) * 0.004 * H };
-    });
+    buildClouds(G);
+    buildBands(G);
     // layer caches
     for (const k of ['far', 'mid', 'shore', 'spit', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
     this.sprites = {};
@@ -1133,6 +1173,582 @@ const Up = {
   },
 };
 Director.views.up = Up;
+
+// =====================================================================
+//  WEST VIEW — Cascade peaks (Phase 3), winter. Heading 270. The sun sets here:
+//  winter sunset (~235°) drops into the notch between the two big peaks, behind the
+//  forested foothills. Afterglow lights the snow, rays fan from the low sun, cold
+//  air pools as valley mist, and storms show as slanting veils over the crest.
+//  Reuses the lake view's sky, stars, sun/moon, cloud and band code.
+// =====================================================================
+// [lx, top y, slope]: the two hero peaks (-0.78, 0.05) leave a broad notch (lx -0.52 .. -0.24) where the winter sun (lx ≈ -0.35) sets
+const WEST_FAR = [[-1.42, 0.40, 1.0], [-1.15, 0.31, 1.2], [-0.78, 0.17, 1.7], [0.05, 0.12, 1.7], [0.42, 0.30, 1.2],
+  [0.68, 0.36, 1.1], [0.92, 0.32, 1.15], [1.15, 0.39, 1.0], [1.42, 0.41, 1.0]];
+const WEST_MID = [[-1.3, 0.545, 0.4], [-0.9, 0.56, 0.35], [-0.5, 0.605, 0.3], [-0.12, 0.605, 0.3], [0.3, 0.562, 0.35], [0.7, 0.576, 0.3], [1.1, 0.55, 0.35]];
+const wLowY = lx => 0.735 + 0.035 * (fbm(lx * 2.4 + 7, 171, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 4.1) - 0.03 * smooth(0.6, 1.3, Math.abs(lx));
+const wNearEdge = lx => 0.915 + 0.025 * (fbm(lx * 3 + 2, 29, 3) - 0.5) * 2 - 0.15 * smooth(0.5, 1.2, Math.abs(lx)) + 0.006 * Math.sin(lx * 8.0);
+const ALPEN = [255, 150, 125];
+
+const West = {
+  id: 'west', heading: 270,
+  par: { far: 1.0, mid: 1.05, low: 1.15, near: 1.5 },
+  clockAnchor: { lx: 0.62, y: 0.15 },                          // right of the notch, clear of the winter sun and the tall peaks
+  previewMoon: { alt: 22, az: 235 },
+  G: null, layers: {}, sprites: {}, dirtyQueue: [],
+  // shared with the lake view: same sky engine, same projection
+  paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
+  drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
+  camera: North.camera, coniferSprite: North.coniferSprite, refresh: North.refresh, refreshSome: North.refreshSome,
+  refreshAll: North.refreshAll, paint_mid: North.paint_mid,
+
+  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'low', 'clouds', 'near', 'trees']; },
+
+  build() {
+    const G = this.G = {};
+    G.yW = 0.64 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;     // no lake: precipitation never makes rings
+    G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
+    G.far = { y0: 0.06 * H, y1: G.yW + 0.02 * H, pts: mtnProfile(G, WEST_FAR, 0.61, 0.085, 111) };
+    Object.assign(G.far, mtnFaces(G, G.far.pts, WEST_FAR, 0.61 * H, 131)); mtnStreaks(G);
+    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: mtnProfile(G, WEST_MID, 0.625, 0.022, 141) };
+    Object.assign(G.mid, mtnFaces(G, G.mid.pts, WEST_MID, 0.63 * H, 151)); mtnSerr(G);
+    { const R = rngFor('westlow'), edge = [], st = 0.008 * H;                      // foothill forest: jagged treetops, snowy clearings
+      for (let x = 0, i = 0; x <= G.LW + st; x += st, i++) { const lx = (x - G.LW / 2) / H; edge.push([x, wLowY(lx) * H - (R() * 0.011 + (i % 2 ? 0.006 : 0)) * H]); }
+      G.low = { y0: 0.66 * H, y1: 1.06 * H, edge, clear: [] };
+      for (let i = 0; i < 6; i++) G.low.clear.push({ lx: -1.1 + i * 0.42 + R() * 0.2, y: (0.82 + R() * 0.1) * H, rx: (0.06 + R() * 0.07) * H, ry: (0.008 + R() * 0.01) * H });
+      G.lights = []; for (let i = 0; i < 7; i++) { const lx = -1.0 + R() * 2.0; G.lights.push({ lx, y: wLowY(lx) + 0.022 + R() * 0.05, ph: R() * TAU }); }
+      G.veils = []; for (let i = 0; i < 4; i++) G.veils.push({ x: R() * W * 1.4, y0: (0.16 + R() * 0.14) * H, w: (0.28 + R() * 0.2) * H, h: (0.3 + R() * 0.12) * H, sp: 0.6 + i * 0.22 }); }
+    G.near = { y0: 0.76 * H, y1: 1.06 * H };
+    G.nearTrees = [{ lx: -1.0, base: 1.0, h: 0.95, w: 0.32, s: 11 }, { lx: 0.98, base: 1.0, h: 1.0, w: 0.35, s: 13 }, { lx: -0.7, base: 0.97, h: 0.5, w: 0.17, s: 17 }, { lx: 0.72, base: 0.97, h: 0.42, w: 0.15, s: 19 }];
+    { const R = rngFor('westlowtrees'); G.spitTrees = []; G.lowTrees = [];   // mid-ground conifers on the foothill slope (5 sprite variants)
+      for (let i = 0; i < 5; i++) { const h = 0.09 + R() * 0.07; G.spitTrees.push({ s: 21 + i, h, w: h * (0.36 + R() * 0.1) }); }
+      for (let i = 0; i < 22; i++) { const lx = -1.05 + (i + R() * 0.8) * 0.1, v = G.spitTrees[Math.floor(R() * 5)]; G.lowTrees.push({ lx, base: (wLowY(lx) + 0.07 + R() * 0.12), v, ph: R() * TAU }); } }
+    buildClouds(G); buildBands(G);
+    for (const k of ['far', 'mid', 'low', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
+    this.sprites = {};
+    this.markDirty();
+  },
+
+  paint_far(c) {
+    North.paint_far.call(this, c);                                  // base snow, lit/shaded faces, couloirs, forest haze
+    const G = this.G, f = G.far, s = L.alpStr;
+    if (s > 0.02) {                                                 // alpenglow: the high snow holds the colour, the valleys go dark
+      c.save(); c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.clip();
+      const gr = c.createLinearGradient(0, f.y0, 0, G.yW);
+      gr.addColorStop(0, rgb(ALPEN, 0.62 * s)); gr.addColorStop(0.55, rgb(ALPEN, 0.3 * s)); gr.addColorStop(1, rgb(ALPEN, 0));
+      c.fillStyle = gr; c.fillRect(0, f.y0, G.LW, G.yW - f.y0 + 10); c.restore();
+    }
+    const k = smooth(16, 3, L.alt) * smooth(-5, -0.5, L.alt) * (1 - L.oc);   // low sun in front: warm rim along the crest nearest the sun
+    if (k > 0.02) {
+      const sx = G.LW / 2 + L.sunRel * pxPerDeg, g = c.createLinearGradient(sx - 0.55 * H, 0, sx + 0.55 * H, 0);
+      g.addColorStop(0, 'rgba(255,170,100,0)'); g.addColorStop(0.5, rgb([255, 176, 104], 0.8 * k)); g.addColorStop(1, 'rgba(255,170,100,0)');
+      c.strokeStyle = g; c.lineWidth = 0.004 * H; c.lineJoin = 'round'; c.beginPath(); f.pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+    }
+  },
+
+  paint_low(c) {
+    const G = this.G, a = 0.02 + L.hazeAmt * 0.3 + S.wx.fog * 0.3, e = G.low.edge;
+    const forest = aer(shade([22, 38, 36], [0, 0.7, 0.7]), a), deep = aer(shade([14, 26, 26], [0, 0.7, 0.6]), a * 0.6), snow = aer(shade(SNOW, [0, 0.4, 0.9]), a * 0.9);
+    c.beginPath(); c.moveTo(0, G.low.y1 + 2); for (const p of e) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.low.y1 + 2); c.closePath();
+    const gr = c.createLinearGradient(0, 0.68 * H, 0, H); gr.addColorStop(0, rgb(forest)); gr.addColorStop(1, rgb(deep));
+    c.fillStyle = gr; c.fill();
+    c.save(); c.clip(); c.fillStyle = rgb(mix(forest, snow, 0.5), 0.6);                  // snowy clearings
+    for (const o of G.low.clear) { c.beginPath(); c.ellipse(G.X(o.lx), o.y, o.rx, o.ry, 0, 0, TAU); c.fill(); }
+    c.restore();
+    c.strokeStyle = rgb(snow, 0.5); c.lineWidth = 0.0035 * H; c.lineJoin = 'round';     // snow dusting the treetops
+    c.beginPath(); e.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+  },
+
+  paint_near(c) {                                                  // the lookout's own snowy slope, framing the bottom of the view
+    const G = this.G, snow = shade(SNOW, [0, 0.3, 0.95]), shadow = mulc(shade(SNOW, [0, 0.2, 0.6]), [0.82, 0.88, 1.06]);
+    c.beginPath(); c.moveTo(0, 1.07 * H);
+    for (let px = 0; px <= G.LW; px += 0.008 * H) c.lineTo(px, wNearEdge((px - G.LW / 2) / H) * H);
+    c.lineTo(G.LW, 1.07 * H); c.closePath();
+    const gr = c.createLinearGradient(0, 0.8 * H, 0, H); gr.addColorStop(0, rgb(snow)); gr.addColorStop(1, rgb(mix(snow, shadow, 0.55)));
+    c.fillStyle = gr; c.fill(); c.save(); c.clip();
+    const R = rngFor('westdrifts'); c.fillStyle = rgb(shadow, 0.28);
+    for (let i = 0; i < 9; i++) { const lx = -1.1 + i * 0.27 + R() * 0.1; c.beginPath(); c.ellipse(G.X(lx), (0.95 + R() * 0.05) * H, (0.08 + R() * 0.1) * H, 0.012 * H, 0, 0, TAU); c.fill(); }
+    c.restore();
+  },
+
+  drawRays(t) {                                                    // crepuscular rays fanning up from the low sun
+    const k = smooth(16, 4, L.alt) * smooth(-3, 0, L.alt) * (1 - L.oc) * (0.45 + 0.55 * S.wx.cover) * 0.9; if (k < 0.02) return;
+    const p = project(S.sun.v, {}); if (!p) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const R = 1.5 * H;
+    for (let i = -6; i <= 6; i++) {
+      const a = -PI / 2 + i * 0.15 + Math.sin(t * 0.05 + i * 1.7) * 0.02, w = 0.045 + 0.02 * Math.abs(Math.sin(i * 2.3));
+      const g = ctx.createLinearGradient(p.x, p.y, p.x + Math.cos(a) * R, p.y + Math.sin(a) * R); g.addColorStop(0, rgb(L.glow, 0.13 * k)); g.addColorStop(1, rgb(L.glow, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(a - w) * R, p.y + Math.sin(a - w) * R); ctx.lineTo(p.x + Math.cos(a + w) * R, p.y + Math.sin(a + w) * R); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  },
+
+  drawSquall(t) {                                                  // distant rain or snow: soft slanted veils drifting with the real wind
+    const wx = S.wx; if (wx.precip === 'none') return;
+    const a = clamp(wx.intensity * 0.55), dir = Math.sign(windX() || 1), col = mix(L.cloudShade, L.haze, 0.5), span = W * 1.4;
+    for (const v of this.G.veils) {
+      const x = (((v.x + t * dir * 0.012 * H * v.sp) % span) + span) % span - 0.2 * W;
+      ctx.save(); ctx.translate(x, v.y0 + cam.dy); ctx.transform(1, 0, -0.18 * dir, 1, 0, 0);
+      const g = ctx.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, rgb(col, 0)); g.addColorStop(0.25, rgb(col, a * 0.7)); g.addColorStop(1, rgb(col, a * 0.25));
+      ctx.fillStyle = g; ctx.fillRect(-v.w / 2, 0, v.w, v.h);
+      ctx.strokeStyle = rgb(mix(col, [255, 255, 255], 0.2), a * 0.3); ctx.lineWidth = 1.5 * HS; ctx.beginPath();
+      for (let i = 0; i < 14; i++) { const lx = (i / 13 - 0.5) * v.w * 0.9, y0 = v.h * (0.2 + 0.5 * noise1(i * 1.7 + v.sp * 9, 7)); ctx.moveTo(lx, y0); ctx.lineTo(lx - 0.012 * H * dir, y0 + v.h * 0.35); }
+      ctx.stroke(); ctx.restore();
+    }
+  },
+
+  drawLights(t) {                                                  // a few cabin windows in the valley after dark
+    const on = smooth(2, -4, S.sun.alt) * (1 - S.wx.fog * 0.5); if (on < 0.02) return;
+    const par = this.par.low;
+    for (const l of this.G.lights) {
+      const x = this.sx(l.lx, par), y = l.y * H + cam.dy * par, tw = 0.85 + 0.15 * Math.sin(t * 1.1 + l.ph), r = 0.0045 * H;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 4); g.addColorStop(0, `rgba(255,190,110,${(0.4 * on * tw).toFixed(3)})`); g.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+      ctx.fillStyle = `rgba(255,208,134,${(on * tw).toFixed(3)})`; ctx.fillRect(x - r * 0.7, y - r * 0.5, r * 1.4, r);
+    }
+  },
+};
+Director.views.west = West;
+
+function drawSceneWest(t, dt) {
+  const V = VIEW, wx = S.wx, G = V.G, par = V.par;
+  V.drawSky();
+  { const y0 = G.yW - 0.02 * H, g = ctx.createLinearGradient(0, y0, 0, H);           // valley floor below the horizon: mist fading to dark forest
+    g.addColorStop(0, rgb(L.haze)); g.addColorStop(0.35, rgb(mix(L.haze, shade([22, 38, 36], [0, 0.7, 0.7]), 0.65))); g.addColorStop(1, rgb(shade([14, 26, 26], [0, 0.7, 0.6])));
+    ctx.fillStyle = g; ctx.fillRect(0, y0, W, H - y0 + 2); }
+  V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
+  V.drawRays(t);
+  V.drawClouds(dt); Sky.drawBolt();
+  V.layer('far', par.far);
+  V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
+  V.drawSquall(t);
+  V.layer('mid', par.mid);
+  V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.12 * smooth(8, -2, S.sun.alt) * (1 - wx.cover)), dt);   // cold-air mist in the valley, most at dusk and dawn
+  V.layer('low', par.low);
+  { const sw = 0.004 + clamp(wx.wind / 30) * 0.02, pl = par.low;
+    for (const tr of G.lowTrees) { const sp = V.sprites['s' + tr.v.s]; if (!sp) continue;
+      ctx.save(); ctx.translate(V.sx(tr.lx, pl), tr.base * H + cam.dy * pl); ctx.transform(1, 0, Math.sin(t * 0.6 + tr.ph) * sw * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); } }
+  V.drawLights(t);
+  V.drawBand(2, clamp(wx.fog * 0.55), dt);
+  V.layer('near', par.near);
+  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  for (const tr of G.nearTrees) {
+    const sp = V.sprites['n' + tr.s]; if (!sp) continue;
+    ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+  }
+  Precip.draw();
+  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// =====================================================================
+//  EAST VIEW — the valley (Phase 4), winter. Heading 90. Sunrise over the low plateau
+//  hills, forested ridges either side, a river valley below with orchards, the
+//  highway, the rail line and a small logging-and-ski town (modelled on the 1980s, no
+//  tourist attractions). The town is seen from far above, so it is drawn big and bold.
+//  Routines: mill steam and lights at shift change, school bus on weekday mornings,
+//  freight trains a few times a day, log trucks and cars, ski hill lit on winter evenings,
+//  Friday-night stadium lights in autumn, December lights on the main street.
+// =====================================================================
+const pathMake = pts => { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, len: cum[cum.length - 1] }; };
+const pathAt = (p, s) => {
+  s = clamp(s, 0, p.len); let i = 1; while (i < p.pts.length - 1 && p.cum[i] < s) i++;
+  const a = p.pts[i - 1], b = p.pts[i], t = (s - p.cum[i - 1]) / ((p.cum[i] - p.cum[i - 1]) || 1);
+  return { x: lerp(a[0], b[0], t), y: lerp(a[1], b[1], t), ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+};
+const pathY = (p, lx) => { let i = 1; while (i < p.pts.length - 1 && p.pts[i][0] < lx) i++; const a = p.pts[i - 1], b = p.pts[i]; return lerp(a[1], b[1], clamp((lx - a[0]) / ((b[0] - a[0]) || 1))); };
+// all in "H units": x = lx, y = fraction of screen height
+const E_HWY = [[-1.55, 0.84], [-1.0, 0.79], [-0.55, 0.745], [-0.2, 0.722], [0.2, 0.712], [0.7, 0.692], [1.1, 0.672], [1.6, 0.657]];
+const E_RAIL = [[-1.55, 0.70], [-0.9, 0.672], [-0.2, 0.655], [0.5, 0.645], [1.0, 0.64], [1.6, 0.634]];
+const E_RIVER = [[-1.0, 1.0], [-0.7, 0.9], [-0.35, 0.8], [0.05, 0.75], [0.45, 0.724], [0.85, 0.69], [1.25, 0.654], [1.6, 0.638]];
+const eRiverW = y => 0.006 + 0.09 * (y - 0.63);
+const eRidgeY = lx => {                                              // tall on the left (ski hill), lower on the right, open in the middle
+  const l = smooth(-0.3, -1.3, lx), r = smooth(0.8, 1.55, lx);
+  return Math.min(0.625, 0.64 - 0.42 * Math.pow(l, 1.15) - 0.17 * Math.pow(r, 1.1) + 0.03 * (fbm(lx * 4 + 11, 201, 4) - 0.5) * (l + r));
+};
+const eHillY = lx => 0.598 - 0.03 * fbm(lx * 2.6 + 5, 211, 4) - 0.05 * Math.exp(-Math.pow((lx + 0.6) / 0.25, 2)) - 0.022 * Math.exp(-Math.pow((lx - 0.1) / 0.3, 2)) - 0.045 * Math.exp(-Math.pow((lx - 0.85) / 0.3, 2));
+const EZ = 1.5;                                                    // the valley is drawn zoomed about the horizon so the distant town reads from the couch
+const WALLS = [[128, 96, 70], [110, 84, 64], [140, 72, 58], [150, 88, 72], [196, 190, 180], [86, 104, 88], [120, 110, 100]];
+
+const East = {
+  id: 'east', heading: 90,
+  par: { far: 1.0, mid: 1.05, valley: 1.1, near: 1.5 },
+  clockAnchor: { lx: 0.62, y: 0.15 },                          // upper right: clear of the winter sunrise (lx ≈ +0.35) and the low right ridge
+  previewMoon: { alt: 34, az: 112 },
+  G: null, layers: {}, sprites: {}, dirtyQueue: [], puffs: [], acc: [], vehicles: [], nextCar: 3,
+  paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
+  drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
+  camera: North.camera, coniferSprite: North.coniferSprite, refresh: North.refresh, refreshSome: North.refreshSome,
+  refreshAll: North.refreshAll, drawRays: West.drawRays, paint_near: West.paint_near,
+
+  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'valley', 'clouds', 'near', 'trees']; },
+
+  build() {
+    const G = this.G = {}, R = rngFor('easttown');
+    G.yW = 0.62 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
+    G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
+    const prof = (fn, amp, seed) => { const pts = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H; pts.push([px, (fn(lx) + (noise1(lx * 60, seed) - 0.5) * amp) * H]); } return pts; };
+    G.far = { y0: 0.5 * H, y1: G.yW + 0.02 * H, pts: prof(eHillY, 0.004, 213) };
+    G.mid = { y0: 0.2 * H, y1: G.yW + 0.02 * H, pts: prof(eRidgeY, 0.006, 221), faces: [] }; mtnSerr(G);
+    G.valley = { y0: 0.6 * H, y1: 1.0 * H };
+    G.near = { y0: 0.76 * H, y1: 1.06 * H };
+    G.hwy = pathMake(E_HWY); G.rail = pathMake(E_RAIL); G.river = pathMake(E_RIVER);
+    // ---- the ski hill on the left ridge: three groomed runs, a rope tow, a base lodge, a ski jump
+    { const runs = [], tops = [-0.95, -0.8, -0.68];
+      tops.forEach((lx, i) => { const topY = eRidgeY(lx) + 0.025, botX = lx + 0.1 + i * 0.045, botY = 0.605; runs.push({ x0: lx, y0: topY, x1: botX, y1: botY, w0: 0.007, w1: 0.018 + i * 0.003 }); });
+      G.ski = { runs, lodge: { lx: -0.5, y: 0.612 }, tow: { x0: -0.6, y0: 0.607, x1: -0.84, y1: eRidgeY(-0.84) + 0.03 }, jump: { lx: -0.4, y: 0.612 }, lights: [] };
+      for (const r of runs) for (let k = 0; k < 6; k++) { const t = k / 5; G.ski.lights.push({ lx: lerp(r.x0, r.x1, t) - lerp(r.w0, r.w1, t) * 0.5, y: lerp(r.y0, r.y1, t), ph: R() * TAU }); } }
+    // ---- orchards: rows of bare trees on the flats
+    G.orchards = [{ x0: -0.35, x1: -0.12, y0: 0.748, y1: 0.775 }, { x0: -1.5, x1: -0.3, y0: 0.62, y1: 0.652 }, { x0: 0.3, x1: 1.6, y0: 0.618, y1: 0.632 }];
+    // ---- the town
+    const B = G.bldgs = [], add = (k, lx, row, w, h, extra) => { const hy = pathY(G.hwy, lx), y = hy - 0.009 - row * 0.03; B.push(Object.assign({ k, lx, y, w, h, wall: R() * 7 | 0, lit: R() < 0.55, ph: R() * TAU, wins: [] }, extra)); };
+    const sp = [['church', -0.28, 1, 0.03, 0.03], ['diner', -0.17, 0, 0.04, 0.02], ['grange', -0.05, 1, 0.05, 0.03], ['gas', 0.07, 0, 0.04, 0.018], ['school', 0.25, 1, 0.09, 0.026]];
+    sp.forEach(s => add(s[0], s[1], s[2], s[3], s[4]));
+    for (let lx = -0.34; lx < 0.2; lx += 0.045 + R() * 0.02) { if (sp.some(s => Math.abs(s[1] - lx) < 0.045)) continue; add('store', lx, R() < 0.5 ? 0 : 1, 0.03 + R() * 0.018, 0.022 + R() * 0.012, { flat: R() < 0.55 }); }
+    for (let lx = -1.25; lx < -0.62; lx += 0.05 + R() * 0.05) add('house', lx, 0.3 + R() * 1.4, 0.022 + R() * 0.01, 0.015 + R() * 0.008);
+    for (let lx = 0.7; lx < 1.5; lx += 0.06 + R() * 0.06) add('house', lx, 0.3 + R() * 1.2, 0.022 + R() * 0.01, 0.015 + R() * 0.008);
+    const put = (k, lx, y, w, h, extra) => B.push(Object.assign({ k, lx, y, w, h, wall: R() * 7 | 0, lit: R() < 0.75, ph: R() * TAU, wins: [] }, extra));
+    const BARN = [150, 58, 46], SILO = [150, 156, 162];
+    put('farmhouse', 0.12, 0.805, 0.034, 0.022, { wall: 4 }); put('barn', 0.185, 0.8, 0.054, 0.03, { alb: BARN }); put('silo', 0.232, 0.8, 0.011, 0.052, { alb: SILO }); put('shed', 0.068, 0.812, 0.02, 0.012);   // farmstead A
+    put('farmhouse', 0.43, 0.785, 0.032, 0.02, { wall: 1 }); put('barn', 0.5, 0.778, 0.046, 0.027, { alb: [96, 112, 92] }); put('shed', 0.545, 0.79, 0.022, 0.012); put('shed', 0.4, 0.8, 0.016, 0.01);  // farmstead C
+    put('farmhouse', -0.47, 0.785, 0.03, 0.02, { wall: 2 }); put('barn', -0.4, 0.782, 0.04, 0.025, { alb: BARN }); put('shed', -0.525, 0.797, 0.018, 0.011);     // farmstead D
+    G.yard = B.filter(b => b.k === 'barn').map(b => ({ lx: b.lx - b.w * 0.7, y: b.y - 0.034 }));
+    const hyAt = lx => pathY(G.hwy, lx), rvAt = lx => pathY(G.river, lx);
+    G.lanes = [[[0.12, 0.792], [0.14, rvAt(0.14) + 0.007], [0.15, hyAt(0.15) + 0.004]], [[0.46, 0.77], [0.43, rvAt(0.43) + 0.007], [0.4, hyAt(0.4) + 0.004]], [[-0.47, 0.778], [-0.47, hyAt(-0.47) + 0.004]]];
+    G.bridges = [0.14, 0.43];
+    G.fences = [];
+    { const road = []; for (let lx = -0.62; lx <= 0.17; lx += 0.05) road.push([lx, hyAt(lx) + 0.014]); G.fences.push(road);               // roadside fence along the highway
+      G.fences.push([[0.265, 0.79], [0.395, 0.79], [0.395, 0.826], [0.265, 0.826], [0.265, 0.79]]);                                        // pasture
+      G.fences.push([[0.055, 0.828], [0.262, 0.828], [0.262, 0.79]]); G.fences.push([[0.395, 0.806], [0.57, 0.806], [0.57, 0.77]]);       // farmyards A and C
+      G.fences.push([[-0.56, 0.81], [-0.355, 0.81], [-0.355, 0.775]]); }
+    G.cows = []; for (let i = 0; i < 8; i++) G.cows.push({ lx: 0.285 + R() * 0.095, y: 0.797 + R() * 0.022, col: [[44, 36, 32], [86, 56, 40], [214, 208, 196], [60, 48, 40]][R() * 4 | 0], face: R() < 0.5 ? 1 : -1, patch: R() < 0.4 });
+    G.bales = [[0.415, 0.808], [0.43, 0.81], [0.515, 0.806], [0.003, 0.837], [-0.37, 0.812]];
+    B.sort((a, b) => a.y - b.y);
+    for (const b of B) { if (b.k === 'barn' || b.k === 'shed' || b.k === 'silo') { b.wins = b.k === 'barn' ? [{ dx: 0, dy: 0.2, on: true }] : []; continue; } const nc = Math.max(1, Math.round(b.w / 0.012)), nr = b.k === 'house' ? 1 : Math.max(1, Math.round(b.h / 0.011));
+      for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) b.wins.push({ dx: (c + 0.5) / nc - 0.5, dy: (r + 0.55) / nr, on: R() < 0.6 }); }
+    G.field = { lx0: -0.56, lx1: -0.42, y0: 0.668, y1: 0.686 };
+    G.mill = { lx: 0.5, y: 0.678, burner: { lx: 0.39, y: 0.678 } };
+    G.pond = { lx: 0.52, y: 0.703, rx: 0.065, ry: 0.011 };
+    G.emitters = [{ lx: G.mill.lx - 0.02, y: G.mill.y - 0.05, kind: 'mill' }, { lx: G.mill.lx + 0.03, y: G.mill.y - 0.05, kind: 'mill' }, { lx: G.mill.burner.lx, y: G.mill.y - 0.085, kind: 'burner' }];
+    for (const b of B) if (b.k === 'house' && R() < 0.5 && G.emitters.length < 14) G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
+    for (const b of B) if (b.k === 'farmhouse') G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
+    this.puffs = []; this.acc = G.emitters.map(() => R() * 2);
+    G.nearTrees = [{ lx: 1.02, base: 1.0, h: 0.95, w: 0.32, s: 31 }, { lx: -1.0, base: 1.0, h: 1.0, w: 0.35, s: 33 }, { lx: 0.97, base: 0.97, h: 0.5, w: 0.17, s: 35 }, { lx: -0.7, base: 0.97, h: 0.4, w: 0.14, s: 37 }];
+    G.spitTrees = [];
+    buildClouds(G); buildBands(G);
+    for (const k of ['far', 'mid', 'valley', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
+    this.sprites = {};
+    this.markDirty();
+    this.vehicles = []; this.nextCar = 2; for (let i = 0; i < 260; i++) this.update(0.1, 0, 0);       // pre-warm
+  },
+
+  // ---------- cached layers ----------
+  paint_far(c) {                                                   // the dry plateau hills far down the valley, dusted with snow
+    const G = this.G, f = G.far, a = 0.4 + L.hazeAmt * 0.5, col = aer(shade([118, 100, 84], [0.2, 0.5, 0.8]), a), snow = aer(shade(SNOW, [0, 0.4, 0.9]), a);
+    c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath();
+    const gr = c.createLinearGradient(0, 0.54 * H, 0, G.yW); gr.addColorStop(0, rgb(mix(col, snow, 0.55))); gr.addColorStop(1, rgb(mix(col, L.haze, 0.4)));
+    c.fillStyle = gr; c.fill();
+    c.strokeStyle = rgb(snow, 0.55); c.lineWidth = 0.006 * H; c.lineJoin = 'round'; c.beginPath(); f.pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+    const s = L.alpStr;
+    if (s > 0.02) { c.save(); c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.clip();
+      const g2 = c.createLinearGradient(0, 0.54 * H, 0, G.yW); g2.addColorStop(0, rgb(ALPEN, 0.45 * s)); g2.addColorStop(1, rgb(ALPEN, 0)); c.fillStyle = g2; c.fillRect(0, 0.5 * H, G.LW, 0.14 * H); c.restore(); }
+    const k = smooth(16, 3, L.alt) * smooth(-5, -0.5, L.alt) * (1 - L.oc);        // low sun in front: warm rim along the skyline
+    if (k > 0.02) { const sx = G.LW / 2 + L.sunRel * pxPerDeg, g = c.createLinearGradient(sx - 0.5 * H, 0, sx + 0.5 * H, 0);
+      g.addColorStop(0, 'rgba(255,170,100,0)'); g.addColorStop(0.5, rgb([255, 176, 104], 0.8 * k)); g.addColorStop(1, 'rgba(255,170,100,0)');
+      c.strokeStyle = g; c.lineWidth = 0.004 * H; c.beginPath(); f.pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); }
+  },
+
+  paint_mid(c) {                                                   // forested ridges, then the ski hill cut into the left one
+    North.paint_mid.call(this, c);
+    const G = this.G, X = G.X, k = G.ski, a = 0.1 + L.hazeAmt * 0.5, snow = aer(shade(SNOW, [0, 0.5, 0.9]), a), edge = aer(shade([40, 56, 54], [0, 0.6, 0.7]), a);
+    { const R = rngFor('eastforest'), pts = G.mid.pts, forest = aer(shade([22, 38, 36], [0, 0.7, 0.7]), a), cap = aer(shade(SNOW, [0, 0.4, 0.9]), a);
+      for (let i = 0; i < 1500; i++) {                                                     // conifers on the ridge: depth and texture
+        const px = R() * G.LW, top = pts[Math.min(pts.length - 1, Math.max(0, Math.round((px + G.step) / G.step)))][1]; if (top > G.yW - 0.03 * H) continue;
+        const y = top + 0.012 * H + R() * (G.yW - top - 0.012 * H), s2 = (0.012 + 0.02 * R()) * H;
+        c.fillStyle = rgb(forest, 0.85); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.36, y); c.lineTo(px + s2 * 0.36, y); c.closePath(); c.fill();
+        c.fillStyle = rgb(cap, 0.6); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.16, y - s2 * 0.62); c.lineTo(px + s2 * 0.16, y - s2 * 0.62); c.closePath(); c.fill();
+      } }
+    for (const r of k.runs) {
+      c.beginPath(); c.moveTo(X(r.x0) - r.w0 * H / 2, r.y0 * H); c.lineTo(X(r.x0) + r.w0 * H / 2, r.y0 * H); c.lineTo(X(r.x1) + r.w1 * H / 2, r.y1 * H); c.lineTo(X(r.x1) - r.w1 * H / 2, r.y1 * H); c.closePath();
+      c.fillStyle = rgb(snow, 0.92); c.fill(); c.strokeStyle = rgb(edge, 0.6); c.lineWidth = 0.003 * H; c.stroke();
+    }
+    c.strokeStyle = rgb(edge, 0.9); c.lineWidth = 0.0022 * H;                                  // rope tow
+    c.beginPath(); c.moveTo(X(k.tow.x0), k.tow.y0 * H); c.lineTo(X(k.tow.x1), k.tow.y1 * H); c.stroke();
+    for (let i = 0; i <= 6; i++) { const t = i / 6, x = X(lerp(k.tow.x0, k.tow.x1, t)), y = lerp(k.tow.y0, k.tow.y1, t) * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 0.008 * H); c.stroke(); }
+    const j = k.jump, jx = X(j.lx), jy = j.y * H, wood = aer(shade([100, 82, 64], [0, 0.8, 0.5]), a);   // ski jump: inrun trestle + landing hill
+    c.strokeStyle = rgb(wood); c.lineWidth = 0.004 * H; c.beginPath(); c.moveTo(jx - 0.05 * H, jy - 0.075 * H); c.lineTo(jx - 0.012 * H, jy - 0.022 * H); c.lineTo(jx + 0.004 * H, jy - 0.02 * H); c.stroke();
+    c.lineWidth = 0.002 * H; for (let i = 0; i < 6; i++) { const t = i / 5, x = jx - 0.05 * H + t * 0.038 * H, y = jy - 0.075 * H + t * 0.053 * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x, jy); c.stroke(); }
+    c.fillStyle = rgb(snow, 0.9); c.beginPath(); c.moveTo(jx + 0.004 * H, jy - 0.02 * H); c.lineTo(jx + 0.09 * H, jy + 0.002 * H); c.lineTo(jx + 0.004 * H, jy + 0.002 * H); c.closePath(); c.fill();
+    const lo = k.lodge; c.fillStyle = rgb(aer(shade([120, 80, 60], [0, 0.9, 0.4]), a)); c.fillRect(X(lo.lx) - 0.016 * H, lo.y * H - 0.014 * H, 0.032 * H, 0.014 * H);
+    c.fillStyle = rgb(snow); c.beginPath(); c.moveTo(X(lo.lx) - 0.02 * H, lo.y * H - 0.013 * H); c.lineTo(X(lo.lx), lo.y * H - 0.027 * H); c.lineTo(X(lo.lx) + 0.02 * H, lo.y * H - 0.013 * H); c.closePath(); c.fill();
+  },
+
+  paint_valley(c) {
+    const G = this.G, X = G.X, v = G.valley, snow = shade(SNOW, [0, 0.3, 0.95]), shadow = mulc(shade(SNOW, [0, 0.2, 0.6]), [0.82, 0.88, 1.06]);
+    c.save(); c.translate(G.LW / 2, G.yW); c.scale(EZ, EZ); c.translate(-G.LW / 2, -G.yW);
+    const gr = c.createLinearGradient(0, G.yW - 0.006 * H, 0, 0.9 * H);                      // snowy valley floor, hazier in the distance
+    gr.addColorStop(0, rgb(mix(L.haze, snow, 0.3))); gr.addColorStop(0.2, rgb(snow)); gr.addColorStop(1, rgb(mix(snow, shadow, 0.5)));
+    c.fillStyle = gr; c.fillRect(-G.LW, G.yW - 0.006 * H, 3 * G.LW, 0.6 * H);
+    const R = rngFor('fields'); c.fillStyle = rgb(shadow, 0.22);                              // field boundaries and drifts
+    for (let i = 0; i < 26; i++) { const lx = -1.5 + R() * 3.1, y = 0.63 + R() * 0.3; c.beginPath(); c.ellipse(X(lx), y * H, (0.04 + R() * 0.1) * H, (0.003 + (y - 0.62) * 0.02) * H, 0, 0, TAU); c.fill(); }
+    // orchards: bare winter trees in rows
+    const trunk = shade([70, 56, 48], [0, 0.8, 0.5]), cr = mix(shade([78, 66, 62], [0, 0.8, 0.5]), shadow, 0.2);
+    for (const o of G.orchards) {
+      const nr = Math.max(3, Math.round((o.y1 - o.y0) / 0.0065)), Ro = rngFor('orch' + o.x0 + o.y0);
+      for (let r = 0; r < nr; r++) {
+        const y = lerp(o.y0, o.y1, r / (nr - 1 || 1)), k = 0.4 + (y - 0.6) * 3.4, spx = 0.016 * k * H;
+        for (let x = X(o.x0); x < X(o.x1); x += spx) {
+          const jx = x + (Ro() - 0.5) * spx * 0.25, yy = y * H + (Ro() - 0.5) * 0.001 * H;
+          c.fillStyle = rgb(shadow, 0.35); c.fillRect(jx - 0.003 * k * H, yy, 0.007 * k * H, 0.0014 * k * H);
+          c.fillStyle = rgb(trunk); c.fillRect(jx - 0.0008 * k * H, yy - 0.006 * k * H, 0.0016 * k * H, 0.006 * k * H);
+          c.fillStyle = rgb(cr, 0.85); c.beginPath(); c.arc(jx, yy - 0.0075 * k * H, 0.0038 * k * H, 0, TAU); c.fill();
+        }
+      }
+    }
+    // river (partly frozen at the edges in a cold snap), highway, rail
+    const ribbon = (path, widthFn, fill) => {
+      const Lp = [], Rp = []; for (let i = 0; i < path.pts.length; i++) { const p = path.pts[i], q = path.pts[Math.min(i + 1, path.pts.length - 1)], o = path.pts[Math.max(i - 1, 0)];
+        const a = Math.atan2(q[1] - o[1], q[0] - o[0]) + PI / 2, w = widthFn(p) / 2; Lp.push([X(p[0]) + Math.cos(a) * w, p[1] * H + Math.sin(a) * w]); Rp.push([X(p[0]) - Math.cos(a) * w, p[1] * H - Math.sin(a) * w]); }
+      c.beginPath(); Lp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = Rp.length - 1; i >= 0; i--) c.lineTo(Rp[i][0], Rp[i][1]); c.closePath(); c.fillStyle = rgb(fill); c.fill(); };
+    const rw = p => eRiverW(p[1]) * H;
+    ribbon(G.river, p => rw(p) * (1.0 + S.ice * 0.5), mix(snow, shadow, 0.3));                 // snowy banks / ice shelf
+    ribbon(G.river, p => rw(p) * (1.0 - S.ice * 0.35), mix(mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), L.haze, 0.4));
+    ribbon(G.river, p => rw(p) * 0.5 * (1.0 - S.ice * 0.35), mix(mix(L.h, [235, 240, 250], 0.15), mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), 0.45));
+    ribbon(G.rail, () => 0.0075 * H, mix(snow, shadow, 0.4));
+    c.strokeStyle = rgb(shade([46, 42, 40], [0, 0.8, 0.5])); c.lineWidth = 0.0018 * H; c.beginPath(); G.rail.pts.forEach((p, i) => i ? c.lineTo(X(p[0]), p[1] * H) : c.moveTo(X(p[0]), p[1] * H)); c.stroke();
+    ribbon(G.hwy, p => (0.0075 + (p[1] - 0.65) * 0.05) * H, mix(snow, shadow, 0.3));            // plowed highway with snowy shoulders
+    ribbon(G.hwy, p => (0.0055 + (p[1] - 0.65) * 0.04) * H, shade([58, 58, 62], [0, 0.8, 0.6]));
+    for (const ln of G.lanes) ribbon(pathMake(ln), p => (0.0042 + (p[1] - 0.65) * 0.02) * H, mix(snow, shadow, 0.55));           // plowed farm lanes
+    for (const bx of G.bridges) { const by = pathY(G.river, bx) * H, bw = eRiverW(pathY(G.river, bx)) * H * 1.5; c.fillStyle = rgb(shade([150, 128, 100], [0, 0.8, 0.6])); c.fillRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); c.strokeStyle = rgb(shade([92, 76, 62], [0, 0.8, 0.5]), 0.8); c.lineWidth = 0.001 * H; c.strokeRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); }
+    // buildings, back to front
+    const a = 0.03 + L.hazeAmt * 0.25, roofSnow = aer(shade(SNOW, [0, 0.3, 0.95]), a);
+    for (const b of G.bldgs) {
+      const x = X(b.lx), y = b.y * H, w = b.w * H, h = b.h * H, wall = aer(shade(b.alb || WALLS[b.k === 'church' ? 4 : b.k === 'school' ? 3 : b.wall], [0, 0.9, 0.45]), a), dark = scl(wall, 0.45);
+      c.fillStyle = rgb(wall); c.fillRect(x - w / 2, y - h, w, h);
+      c.fillStyle = rgb(dark, 0.55); c.fillRect(x - w / 2, y - h * 0.08, w, h * 0.08);
+      if (b.k === 'church') { const sh = 0.07 * H; c.fillStyle = rgb(wall); c.fillRect(x - w * 0.12, y - h - sh * 0.45, w * 0.24, sh * 0.45); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.16, y - h - sh * 0.45); c.lineTo(x, y - h - sh); c.lineTo(x + w * 0.16, y - h - sh * 0.45); c.closePath(); c.fill();
+        c.beginPath(); c.moveTo(x - w * 0.6, y - h); c.lineTo(x, y - h - 0.016 * H); c.lineTo(x + w * 0.6, y - h); c.closePath(); c.fill(); }
+      else if (b.k === 'barn') {
+        const rh = h * 0.72; c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x - w * 0.34, y - h - rh * 0.62); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.34, y - h - rh * 0.62); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill();
+        c.fillStyle = rgb(aer(shade([226, 220, 206], [0, 0.9, 0.5]), a)); c.fillRect(x - w * 0.17, y - h * 0.62, w * 0.34, h * 0.62);
+        c.strokeStyle = rgb(wall, 0.9); c.lineWidth = 0.0015 * H; c.beginPath(); c.moveTo(x - w * 0.17, y - h * 0.62); c.lineTo(x + w * 0.17, y); c.moveTo(x + w * 0.17, y - h * 0.62); c.lineTo(x - w * 0.17, y); c.stroke();
+      }
+      else if (b.k === 'silo') {
+        c.fillStyle = rgb(scl(wall, 0.85)); c.beginPath(); c.ellipse(x, y - h, w / 2, w * 0.4, 0, PI, TAU); c.fill();
+        c.strokeStyle = rgb(dark, 0.5); c.lineWidth = 0.0012 * H; for (let i = 1; i < 5; i++) { c.beginPath(); c.moveTo(x - w / 2, y - h * i / 5); c.lineTo(x + w / 2, y - h * i / 5); c.stroke(); }
+      }
+      else if (b.flat || b.k === 'school' || b.k === 'diner' || b.k === 'gas') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h - 0.004 * H, w * 1.12, 0.006 * H); }
+      else { const rh = Math.min(w * 0.4, 0.016 * H); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill(); }
+      if (b.k === 'grange') { c.fillStyle = rgb(wall); c.fillRect(x - w * 0.1, y - h - 0.018 * H, w * 0.2, 0.018 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.13, y - h - 0.021 * H, w * 0.26, 0.004 * H); }
+      if (b.k === 'gas') { c.fillStyle = rgb(shade([180, 60, 50], [0, 0.9, 0.5])); c.fillRect(x - w * 0.62, y - h - 0.012 * H, w * 1.24, 0.004 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); c.fillRect(x + w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); }
+      c.fillStyle = rgb(scl(wall, 0.35), 0.9);
+      for (const wn of b.wins) c.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - h + wn.dy * h * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H);
+    }
+    // fences: posts + two rails, perspective-scaled
+    { const wood = shade([112, 96, 80], [0, 0.8, 0.5]), kf = y => 0.8 + (y - 0.62) * 3.2;
+      for (const pl of G.fences) {
+        const posts = [];
+        for (let i = 1; i < pl.length; i++) { const a0 = pl[i - 1], b0 = pl[i], n = Math.max(1, Math.ceil(Math.hypot(b0[0] - a0[0], b0[1] - a0[1]) / 0.02)); for (let k = i === 1 ? 0 : 1; k <= n; k++) { const t = k / n, y = lerp(a0[1], b0[1], t); posts.push({ x: X(lerp(a0[0], b0[0], t)), y: y * H, h: 0.0068 * kf(y) * H, k: kf(y) }); } }
+        c.lineCap = 'butt';
+        for (const r of [0.4, 0.85]) { c.strokeStyle = rgb(wood, 0.9); c.beginPath(); posts.forEach((q, i) => i ? c.lineTo(q.x, q.y - q.h * r) : c.moveTo(q.x, q.y - q.h * r)); c.lineWidth = 0.0013 * H; c.stroke(); }
+        for (const q of posts) { c.strokeStyle = rgb(wood); c.lineWidth = 0.002 * H * q.k; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x, q.y - q.h); c.stroke(); c.fillStyle = rgb(shadow, 0.5); c.fillRect(q.x - 0.002 * H * q.k, q.y, 0.004 * H * q.k, 0.0012 * H * q.k); }
+      } }
+    for (const bl of G.bales) { const k = 0.8 + (bl[1] - 0.62) * 3.2, x = X(bl[0]), y = bl[1] * H, r = 0.0045 * k * H;     // round hay bales with snow caps
+      c.fillStyle = rgb(shadow, 0.45); c.beginPath(); c.ellipse(x, y, r * 1.1, r * 0.3, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(shade([176, 146, 90], [0, 0.9, 0.6])); c.beginPath(); c.arc(x, y - r, r, 0, TAU); c.fill();
+      c.strokeStyle = rgb(shade([120, 94, 60], [0, 0.9, 0.5]), 0.8); c.lineWidth = 0.0009 * H; c.beginPath(); c.arc(x, y - r, r * 0.55, 0, TAU); c.stroke();
+      c.fillStyle = rgb(snow, 0.85); c.beginPath(); c.ellipse(x, y - r * 1.8, r * 0.8, r * 0.35, 0, 0, TAU); c.fill(); }
+    for (const cw of G.cows) { const k = 0.8 + (cw.y - 0.62) * 3.2, x = X(cw.lx), y = cw.y * H, s2 = k * H, col = shade(cw.col, [0, 0.85, 0.5]);   // cattle grazing on the snow
+      c.fillStyle = rgb(shadow, 0.4); c.beginPath(); c.ellipse(x, y, 0.0062 * s2, 0.0016 * s2, 0, 0, TAU); c.fill();
+      c.strokeStyle = rgb(scl(col, 0.6)); c.lineWidth = 0.0009 * s2; c.beginPath(); for (const o of [-0.004, -0.0015, 0.0015, 0.004]) { c.moveTo(x + o * s2, y - 0.003 * s2); c.lineTo(x + o * s2, y); } c.stroke();
+      c.fillStyle = rgb(col); c.beginPath(); c.ellipse(x, y - 0.0043 * s2, 0.0056 * s2, 0.0033 * s2, 0, 0, TAU); c.fill();
+      if (cw.patch) { c.fillStyle = rgb(shade([226, 220, 210], [0, 0.85, 0.5])); c.beginPath(); c.ellipse(x - cw.face * 0.001 * s2, y - 0.0046 * s2, 0.0022 * s2, 0.0016 * s2, 0, 0, TAU); c.fill(); }
+      c.fillStyle = rgb(scl(col, 0.8)); c.beginPath(); c.arc(x + cw.face * 0.0062 * s2, y - 0.0036 * s2, 0.0019 * s2, 0, TAU); c.fill(); }
+    // football field (lines show faintly under the snow)
+    const f = G.field; c.fillStyle = rgb(mix(snow, [90, 120, 80], 0.22)); c.fillRect(X(f.lx0), f.y0 * H, (f.lx1 - f.lx0) * H, (f.y1 - f.y0) * H);
+    c.strokeStyle = rgb(snow, 0.7); c.lineWidth = 0.0012 * H; for (let i = 0; i <= 8; i++) { const x = X(lerp(f.lx0, f.lx1, i / 8)); c.beginPath(); c.moveTo(x, f.y0 * H); c.lineTo(x, f.y1 * H); c.stroke(); }
+    // sawmill: log pond with floating logs, lumber stacks, the mill shed, the teepee burner
+    const P = G.pond, mill = G.mill, mx = X(mill.lx), my = mill.y * H, ma = 0.03 + L.hazeAmt * 0.25;
+    c.fillStyle = rgb(mix(mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), snow, 0.15)); c.beginPath(); c.ellipse(X(P.lx), P.y * H, P.rx * H, P.ry * H, 0, 0, TAU); c.fill();
+    c.strokeStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5]), 0.9); c.lineWidth = 0.002 * H; const Rp = rngFor('logs');
+    for (let i = 0; i < 22; i++) { const a2 = Rp() * TAU, rr = Math.sqrt(Rp()) * 0.9, lx = X(P.lx) + Math.cos(a2) * rr * P.rx * H, ly = P.y * H + Math.sin(a2) * rr * P.ry * H; c.beginPath(); c.moveTo(lx - 0.006 * H, ly); c.lineTo(lx + 0.006 * H, ly); c.stroke(); }
+    for (let i = 0; i < 5; i++) { const sx = mx + (-0.06 + i * 0.026) * H, sy = my + 0.016 * H; c.fillStyle = rgb(aer(shade([190, 160, 110], [0, 0.9, 0.6]), ma)); c.fillRect(sx, sy - 0.014 * H, 0.013 * H, 0.014 * H); c.fillStyle = rgb(roofSnow); c.fillRect(sx - 0.001 * H, sy - 0.017 * H, 0.015 * H, 0.004 * H); }
+    c.fillStyle = rgb(aer(shade([100, 96, 92], [0, 0.9, 0.5]), ma)); c.fillRect(mx - 0.06 * H, my - 0.034 * H, 0.12 * H, 0.034 * H);
+    c.fillStyle = rgb(aer(shade([70, 66, 64], [0, 0.9, 0.5]), ma)); c.fillRect(mx - 0.03 * H, my - 0.05 * H, 0.05 * H, 0.016 * H);
+    c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(mx - 0.065 * H, my - 0.032 * H); c.lineTo(mx - 0.03 * H, my - 0.052 * H); c.lineTo(mx + 0.03 * H, my - 0.052 * H); c.lineTo(mx + 0.065 * H, my - 0.032 * H); c.closePath(); c.fill();
+    const bx = X(mill.burner.lx), by = mill.burner.y * H; c.fillStyle = rgb(aer(shade([84, 76, 72], [0, 0.9, 0.5]), ma)); c.beginPath(); c.moveTo(bx - 0.022 * H, by); c.lineTo(bx - 0.006 * H, by - 0.08 * H); c.lineTo(bx + 0.006 * H, by - 0.08 * H); c.lineTo(bx + 0.022 * H, by); c.closePath(); c.fill();
+    for (const o of [{ lx: 0.58, y: 0.69 }]) { for (let i = 0; i < 9; i++) { const lx = X(o.lx) + (R() - 0.5) * 0.05 * H, ly = o.y * H + (R() - 0.5) * 0.004 * H; c.fillStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5])); c.beginPath(); c.arc(lx, ly, 0.003 * H, 0, TAU); c.fill(); } }
+    // haze over the whole far valley
+    const hz = c.createLinearGradient(0, G.yW - 0.006 * H, 0, 0.74 * H); hz.addColorStop(0, rgb(L.haze, 0.62)); hz.addColorStop(1, rgb(L.haze, 0));
+    c.fillStyle = hz; c.fillRect(-G.LW, G.yW - 0.006 * H, 3 * G.LW, 0.14 * H);
+    c.restore();
+  },
+
+  // ---------- routines ----------
+  millSteam() {                                                    // 0..1: bursts at the 6:45, 14:45, 22:45 shift changes; quieter on weekends
+    if (PV.moment === 'steam') return 1;
+    const h = S.t.getHours() + S.t.getMinutes() / 60, wd = S.t.getDay(), bump = x => Math.exp(-Math.pow(h - x, 2) / (2 * 0.45 * 0.45)), weekend = wd === 0 || wd === 6;
+    const shift = Math.max(bump(6.75), bump(14.75), bump(22.75)), run = weekend ? 0.15 : 0.4;
+    return clamp(run + (1 - run) * shift * (weekend ? 0.35 : 1));
+  },
+  millLit() { const wd = S.t.getDay(); return (wd > 0 && wd < 6) || PV.moment === 'steam' ? 1 : 0.25; },
+
+  update(dt, ms, t) {
+    const G = this.G, wnd = windX(), steam = this.millSteam();
+    G.emitters.forEach((e, i) => {
+      this.acc[i] += dt; const gap = e.kind === 'house' ? 2.4 : e.kind === 'burner' ? 0.9 : lerp(2.2, 0.35, steam);
+      while (this.acc[i] > gap) { this.acc[i] -= gap; if (this.puffs.length < 260) this.puffs.push({ lx: e.lx, y: e.y, r: e.kind === 'house' ? 0.003 : 0.006, u: 0, ph: Math.random() * TAU, kind: e.kind, a: e.kind === 'house' ? 0.3 : e.kind === 'burner' ? 0.2 : 0.2 + 0.3 * steam }); }
+    });
+    for (const p of this.puffs) {
+      const life = p.kind === 'house' ? 14 : p.kind === 'burner' ? 13 : 16; p.u += dt / life;
+      p.y -= (p.kind === 'house' ? 0.006 : 0.009) * dt * (1 - Math.min(0.5, Math.abs(wnd) * 0.015));
+      p.lx += (wnd * 0.0016 + Math.sin(p.u * 6 + p.ph) * 0.002) * dt; p.r += (p.kind === 'house' ? 0.0015 : 0.0034) * dt;
+    }
+    this.puffs = this.puffs.filter(p => p.u < 1);
+    // traffic: cars, pickups and log trucks, real-time, on the highway
+    const hr = S.t.getHours() + S.t.getMinutes() / 60, day = smooth(4.5, 7, hr) * (1 - smooth(21, 23.5, hr));
+    this.nextCar -= dt;
+    if (this.nextCar <= 0 && this.vehicles.length < 6) {
+      this.nextCar = lerp(90, 22, day) * (0.6 + Math.random() * 0.8);
+      const kind = Math.random() < 0.3 ? 'logtruck' : Math.random() < 0.4 ? 'pickup' : 'car', dir = Math.random() < 0.5 ? 1 : -1;
+      this.vehicles.push({ kind, dir, s: dir > 0 ? -0.05 : G.hwy.len + 0.05, v: 0.03 + Math.random() * 0.02, col: [[150, 60, 50], [60, 90, 130], [200, 190, 170], [90, 110, 80], [170, 150, 90]][Math.random() * 5 | 0] });
+    }
+    for (const v of this.vehicles) v.s += v.dir * v.v * dt;
+    this.vehicles = this.vehicles.filter(v => v.s > -0.1 && v.s < G.hwy.len + 0.1);
+  },
+
+  activeTrains(ms, t) {
+    const out = [];
+    for (const e of S.events) if (e.kind === 'train' && ms >= e.start && ms <= e.start + e.dur) out.push({ u: (ms - e.start) / e.dur, dir: e.seed % 2 ? 1 : -1, seed: e.seed });
+    if (PV.moment === 'train') out.push({ u: ((ms / 1000) % 45) / 45, dir: 1, seed: 5 });
+    return out;
+  },
+  activeBuses(ms, t) {
+    const out = [];
+    for (const e of S.events) if (e.kind === 'bus' && ms >= e.start && ms <= e.start + e.dur) out.push({ u: (ms - e.start) / e.dur, dir: e.seed % 2 ? 1 : -1 });
+    if (PV.moment === 'bus') out.push({ u: ((ms / 1000) % 30) / 30, dir: 1 });
+    return out;
+  },
+
+  // ---------- per-frame drawing ----------
+  wpos(lx, y) { return [this.G.X(lx), y * H]; },
+  zoomOn(par) { const G = this.G; ctx.save(); ctx.translate(-G.M + this.shift(par), cam.dy * par); ctx.translate(G.LW / 2, G.yW); ctx.scale(EZ, EZ); ctx.translate(-G.LW / 2, -G.yW); },
+
+  drawTrains(t, ms) {
+    const G = this.G, par = this.par.valley, dusk = S.sun.alt < 5;
+    for (const tr of this.activeTrains(ms, t)) {
+      const R = mulberry32(tr.seed), n = 8 + (tr.seed % 7), L0 = 0.028, LC = 0.022, total = 2 * L0 + n * LC;
+      const head = lerp(-0.02, G.rail.len + total + 0.02, tr.u);                // arc length of the leading end
+      for (let i = 0; i < n + 2; i++) {
+        const loco = i < 2, len = loco ? L0 : LC, s = head - (loco ? i * L0 : 2 * L0 + (i - 2) * LC) - len / 2;
+        const kind = loco ? 0 : (R() < 0.2 ? 1 : R() < 0.5 ? 2 : 3);
+        if (s < -0.03 || s > G.rail.len + 0.03) continue;
+        const p = pathAt(G.rail, tr.dir > 0 ? s : G.rail.len - s), [x, y] = this.wpos(p.x, p.y, par), sc = 0.8 + (p.y - 0.62) * 3, w = len * H * sc, h = 0.012 * H * sc;
+        const col = loco ? shade([34, 72, 52], [0, 0.85, 0.4]) : kind === 1 ? shade([110, 108, 106], [0, 0.85, 0.4]) : kind === 2 ? shade([124, 66, 48], [0, 0.85, 0.4]) : shade([96, 82, 70], [0, 0.85, 0.4]);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(p.ang);
+        ctx.fillStyle = rgb(col);
+        if (kind === 1) { ctx.fillRect(-w / 2, -h * 0.35, w, h * 0.35); ctx.fillStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5])); for (let k = 0; k < 4; k++) ctx.fillRect(-w / 2 + k * w * 0.24, -h * 0.75, w * 0.2, h * 0.4); }   // flatcar of logs
+        else ctx.fillRect(-w / 2, -h, w, h);
+        if (loco) { ctx.fillStyle = rgb(shade([200, 170, 60], [0, 0.9, 0.5])); ctx.fillRect(-w / 2, -h * 0.35, w, h * 0.14); }
+        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(-w / 2, -0.0012 * H, w, 0.0024 * H);
+        ctx.restore();
+        if (i === 0 && dusk) {                                                  // headlight, bright against the dusk
+          const a = smooth(5, -2, S.sun.alt), hx = x + tr.dir * w * 0.5, hy = y - h * 0.6, g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 0.03 * H);
+          g.addColorStop(0, `rgba(255,244,210,${(0.85 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,230,180,0)'); ctx.fillStyle = g; ctx.fillRect(hx - 0.04 * H, hy - 0.04 * H, 0.08 * H, 0.08 * H);
+        }
+      }
+    }
+  },
+
+  drawTraffic(t, ms) {
+    const G = this.G, par = this.par.valley, dark = smooth(6, -2, S.sun.alt), list = this.vehicles.map(v => ({ kind: v.kind, dir: v.dir, s: v.s, col: v.col }));
+    for (const b of this.activeBuses(ms, t)) list.push({ kind: 'bus', dir: b.dir, s: lerp(-0.05, G.hwy.len + 0.05, b.u), col: [232, 178, 40] });
+    for (const o of list) {
+      const p = pathAt(G.hwy, o.dir > 0 ? o.s : G.hwy.len - o.s), [x, y] = this.wpos(p.x, p.y - 0.002, par), sc = 0.75 + (p.y - 0.62) * 3.2;
+      const w = (o.kind === 'logtruck' ? 0.034 : o.kind === 'bus' ? 0.024 : o.kind === 'pickup' ? 0.016 : 0.014) * H * sc, h = (o.kind === 'logtruck' || o.kind === 'bus' ? 0.011 : 0.0075) * H * sc, fx = o.dir;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(p.ang); if (o.dir < 0) ctx.scale(-1, 1);
+      if (o.kind === 'logtruck') { ctx.fillStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5])); ctx.fillRect(-w / 2, -h * 0.9, w * 0.72, h * 0.5); ctx.fillStyle = rgb(shade(o.col, [0, 0.85, 0.4])); ctx.fillRect(w * 0.22, -h, w * 0.28, h); }
+      else { ctx.fillStyle = rgb(shade(o.col, [0, 0.85, 0.4])); ctx.fillRect(-w / 2, -h, w, h); if (o.kind === 'bus') { ctx.fillStyle = rgb(scl(shade([232, 178, 40], [0, 0.85, 0.4]), 0.4)); ctx.fillRect(-w / 2 + w * 0.06, -h * 0.82, w * 0.88, h * 0.28); } }
+      ctx.restore();
+      if (dark > 0.02) {
+        const hx = x + fx * w * 0.5, hy = y - h * 0.4;
+        ctx.fillStyle = `rgba(255,236,190,${(0.9 * dark).toFixed(3)})`; ctx.beginPath(); ctx.arc(hx, hy, 0.0022 * H * sc, 0, TAU); ctx.fill();
+        const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 0.014 * H); g.addColorStop(0, `rgba(255,236,190,${(0.4 * dark).toFixed(3)})`); g.addColorStop(1, 'rgba(255,230,170,0)'); ctx.fillStyle = g; ctx.fillRect(hx - 0.014 * H, hy - 0.014 * H, 0.028 * H, 0.028 * H);
+        ctx.fillStyle = `rgba(255,60,50,${(0.8 * dark).toFixed(3)})`; ctx.fillRect(x - fx * w * 0.5 - 0.0012 * H, y - h * 0.5, 0.0024 * H, 0.0024 * H);
+      }
+    }
+  },
+
+  drawPlumes() {
+    const par = this.par.valley, col = mix(shade([220, 220, 224], [0, 0.5, 0.8]), L.haze, 0.25);
+    for (const p of this.puffs) {
+      const [x, y] = this.wpos(p.lx, p.y, par), a = p.a * (1 - p.u) * Math.min(1, p.u * 8), c = p.kind === 'burner' ? mix(scl(col, 0.6), [70, 66, 66], 0.35) : col, r = p.r * H;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgb(c, a)); g.addColorStop(0.55, rgb(c, a * 0.6)); g.addColorStop(1, rgb(c, 0));      // soft-edged puffs blend into a plume
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  },
+
+  drawSkiLights(t) {                                               // ski hill lit on winter evenings (on the ridge layer, so no valley zoom)
+    const G = this.G, h = S.t.getHours() + S.t.getMinutes() / 60, ski = S.season === 'winter' && h < 22 ? smooth(2, -5, S.sun.alt) : 0; if (ski < 0.02) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const l of G.ski.lights) {
+      const xm = this.sx(l.lx, this.par.mid), ym = l.y * H + cam.dy * this.par.mid, tw = 0.85 + 0.15 * Math.sin(t * 0.9 + l.ph), g = ctx.createRadialGradient(xm, ym, 0, xm, ym, 0.013 * H);
+      g.addColorStop(0, `rgba(255,244,220,${(0.8 * ski * tw).toFixed(3)})`); g.addColorStop(0.3, `rgba(220,235,255,${(0.3 * ski).toFixed(3)})`); g.addColorStop(1, 'rgba(200,220,255,0)'); ctx.fillStyle = g; ctx.fillRect(xm - 0.013 * H, ym - 0.013 * H, 0.026 * H, 0.026 * H);
+    }
+    ctx.restore();
+  },
+
+  drawNight(t) {                                                   // windows, street lights, mill and burner glow, ski lights, holiday lights, stadium lights
+    const G = this.G, X = G.X, dy = 0, night = smooth(3, -4, S.sun.alt), h = S.t.getHours() + S.t.getMinutes() / 60;
+    const wd = S.t.getDay(), millOn = clamp(Math.max(night, this.millSteam() * smooth(8, 0, S.sun.alt)) * this.millLit());
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    if (night > 0.02 || millOn > 0.02) {
+      for (const b of G.bldgs) {
+        if (!b.lit && (b.k === 'house' || b.k === 'farmhouse')) continue; const x = X(b.lx), y = b.y * H + dy, w = b.w * H, ht = b.h * H, flick = 0.85 + 0.15 * Math.sin(t * 0.7 + b.ph);
+        for (const wn of b.wins) { if (!wn.on) continue; ctx.fillStyle = `rgba(255,196,118,${(0.8 * night * flick).toFixed(3)})`; ctx.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - ht + wn.dy * ht * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H); }
+        if (b.k === 'diner' || b.k === 'gas') { const g = ctx.createRadialGradient(x, y - ht * 0.6, 0, x, y - ht * 0.6, 0.03 * H); g.addColorStop(0, `rgba(255,${b.k === 'diner' ? 70 : 200},${b.k === 'diner' ? 60 : 120},${(0.35 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.03 * H, y - ht * 0.6 - 0.03 * H, 0.06 * H, 0.06 * H); }
+        if (S.hol.has('winterLights') && night > 0.02 && !['house', 'church', 'barn', 'shed', 'silo'].includes(b.k)) {
+          const cols = [[255, 70, 60], [80, 220, 110], [255, 196, 70], [90, 150, 255]], n = Math.max(3, Math.round(w / (0.006 * H)));
+          for (let i = 0; i < n; i++) { const c = cols[(i + b.wall) % 4], tw = 0.7 + 0.3 * Math.sin(t * 1.3 + i * 1.7 + b.ph); ctx.fillStyle = rgb(c, 0.9 * night * tw); ctx.fillRect(x - w * 0.55 + (i / (n - 1)) * w * 1.1, y - ht - 0.003 * H, 0.0026 * H, 0.0026 * H); }
+        }
+      }
+      for (const yl of G.yard) { const x = X(yl.lx), y = yl.y * H + dy, g = ctx.createRadialGradient(x, y, 0, x, y, 0.024 * H); g.addColorStop(0, `rgba(255,214,140,${(0.8 * night).toFixed(3)})`); g.addColorStop(0.25, `rgba(255,200,120,${(0.3 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.024 * H, y - 0.024 * H, 0.048 * H, 0.048 * H); }   // dusk-to-dawn yard lights
+      for (let lx = -0.34; lx < 0.34; lx += 0.07) { const x = X(lx), y = (pathY(G.hwy, lx) - 0.003) * H + dy, g = ctx.createRadialGradient(x, y - 0.01 * H, 0, x, y - 0.01 * H, 0.014 * H); g.addColorStop(0, `rgba(255,200,130,${(0.42 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.014 * H, y - 0.024 * H, 0.028 * H, 0.028 * H); }
+      const m = G.mill, mx = X(m.lx), my = m.y * H + dy;                                          // mill: yard lights + lit shed
+      ctx.fillStyle = `rgba(255,200,120,${(0.75 * millOn).toFixed(3)})`; for (let i = 0; i < 6; i++) ctx.fillRect(mx - 0.05 * H + i * 0.018 * H, my - 0.024 * H, 0.006 * H, 0.005 * H);
+      for (const o of [-0.07, 0, 0.07, 0.15]) { const x = mx + o * H, g = ctx.createRadialGradient(x, my - 0.004 * H, 0, x, my - 0.004 * H, 0.03 * H); g.addColorStop(0, `rgba(255,214,150,${(0.45 * millOn).toFixed(3)})`); g.addColorStop(1, 'rgba(255,200,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.03 * H, my - 0.034 * H, 0.06 * H, 0.06 * H); }
+      const bx = X(m.burner.lx), by = m.burner.y * H + dy - 0.08 * H, gb = ctx.createRadialGradient(bx, by, 0, bx, by, 0.026 * H); gb.addColorStop(0, `rgba(255,140,60,${(0.7 * night * (0.8 + 0.2 * Math.sin(t * 5))).toFixed(3)})`); gb.addColorStop(1, 'rgba(255,100,40,0)'); ctx.fillStyle = gb; ctx.fillRect(bx - 0.03 * H, by - 0.03 * H, 0.06 * H, 0.06 * H);
+    }
+    if (S.season === 'autumn' && wd === 5 && h > 17.5 && h < 22) {                               // Friday night football
+      const f = G.field, a = night * 0.9;
+      for (const [lx, y] of [[f.lx0, f.y0], [f.lx1, f.y0], [f.lx0, f.y1], [f.lx1, f.y1]]) { const x = X(lx), yy = y * H + dy, g = ctx.createRadialGradient(x, yy - 0.03 * H, 0, x, yy - 0.03 * H, 0.05 * H); g.addColorStop(0, `rgba(255,250,230,${a.toFixed(3)})`); g.addColorStop(0.25, `rgba(255,248,225,${(a * 0.4).toFixed(3)})`); g.addColorStop(1, 'rgba(255,245,220,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.05 * H, yy - 0.08 * H, 0.1 * H, 0.1 * H); }
+      const g = ctx.createLinearGradient(0, (f.y0 - 0.03) * H, 0, (f.y1 + 0.01) * H); g.addColorStop(0, 'rgba(255,248,225,0)'); g.addColorStop(1, `rgba(255,248,225,${(a * 0.35).toFixed(3)})`); ctx.fillStyle = g; ctx.fillRect(X(f.lx0) - 0.02 * H, (f.y0 - 0.03) * H + dy, (f.lx1 - f.lx0 + 0.04) * H, 0.05 * H);
+    }
+    ctx.restore();
+  },
+};
+Director.views.east = East;
+
+function drawSceneEast(t, dt, ms) {
+  const V = VIEW, wx = S.wx, G = V.G, par = V.par;
+  V.drawSky();
+  V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
+  V.drawRays(t);
+  V.drawClouds(dt); Sky.drawBolt();
+  V.layer('far', par.far);
+  V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
+  V.layer('mid', par.mid);
+  V.layer('valley', par.valley);
+  V.zoomOn(par.valley); V.drawTrains(t, ms); V.drawTraffic(t, ms); V.drawPlumes(); V.drawNight(t); ctx.restore();
+  V.drawSkiLights(t);
+  V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.16 * smooth(6, -4, S.sun.alt) * (1 - wx.cover)), dt);        // river mist, thickest before and after sunrise
+  V.layer('near', par.near);
+  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  for (const tr of G.nearTrees) {
+    const sp = V.sprites['n' + tr.s]; if (!sp) continue;
+    ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+  }
+  Precip.draw();
+  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+}
 
 // ---------------------------------------------------------------- wind helper
 function windX() { const toward = (S.wx.windDir + 180) * RAD, rel = toward - VIEW.heading * RAD; return Math.sin(rel) * S.wx.wind; } // mph, +right
@@ -1653,11 +2269,13 @@ function updateWorld(ms, realT, dt) {
   if (S.wx.precip !== 'none' && S.wx.intensity < 0.05) S.wx.intensity = 0.05;
   S.ice = S.look.ice ? clamp((35 - S.wx.temp24) / 26) * 0.85 + 0.08 : 0;
   S.night = nightState(S.t);
+  S.front = frontNow();
   { const k = kpNow(), target = smooth(TUNE.auroraKpLow, TUNE.auroraKpHigh, k.kp);
     S.kp = k.kp; S.kpSource = k.source; S.aurora = (realT < 0.5 || k.source === 'preview') ? target : lerp(S.aurora, target, Math.min(1, dt / 60)); }
   // spawn scheduled + forced events
   for (const e of S.events) {
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
+    if (e.kind === 'train' || e.kind === 'bus') continue;        // east-view routines are drawn straight from the plan
     if (e.kind === 'fireball') { if (L.starVis > 0.2) Sky.spawnMeteor(true); S.spawned.add(e.id); continue; }
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
     if (wildCount() >= TUNE.maxWildlife) continue;
@@ -1697,6 +2315,7 @@ function frame(now) {
   VIEW.refreshSome(2);
 
   if (VIEW.id === 'north') { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); }   // wildlife lives in the lake view
+  if (VIEW.update) VIEW.update(dt, ms, realT);
   Sky.update(dt); Precip.update(dt);
 
   const black = S.night.black;
@@ -1724,6 +2343,8 @@ function drawSceneUp(t, dt) {
 
 function drawScene(t, dt) {
   if (VIEW.id === 'up') return drawSceneUp(t, dt);
+  if (VIEW.id === 'west') return drawSceneWest(t, dt);
+  if (VIEW.id === 'east') return drawSceneEast(t, dt, S.ms);
   const N = VIEW, wx = S.wx;
   N.drawSky();
   N.drawStars(t);
@@ -1785,7 +2406,7 @@ function drawDebug() {
   const t = S.t, wx = S.wx;
   debugTxt = (S.err ? 'ERROR: ' + S.err + '  |  ' : '') + `${t.toLocaleString()}  ${S.season}  sun ${S.sun.alt.toFixed(1)}° @${S.sun.az.toFixed(0)}  moon ${S.moon.alt.toFixed(1)}° @${S.moon.az.toFixed(0)} ${(S.moon.frac * 100) | 0}%` +
     `  |  wx ${wx.cond} (${wx.source}) cover ${(wx.cover * 100) | 0}% ${wx.precip} ${wx.temp.toFixed(0)}°F wind ${wx.wind.toFixed(0)}  ice ${(S.ice * 100) | 0}%` +
-    `  |  dim ${S.night.dim.toFixed(2)} black ${S.night.black.toFixed(2)}  |  ${Actors.list.map(a => a.kind).join(',')}  showers ${S.shower.rate.toFixed(2)}/min  |  kp ${S.kp.toFixed(1)} (${S.kpSource}) aurora ${(S.aurora * 100) | 0}%`;
+    `  |  dim ${S.night.dim.toFixed(2)} black ${S.night.black.toFixed(2)}  |  ${Actors.list.map(a => a.kind).join(',')}  showers ${S.shower.rate.toFixed(2)}/min  |  kp ${S.kp.toFixed(1)} (${S.kpSource}) aurora ${(S.aurora * 100) | 0}%  |  front ${(S.front.level * 100) | 0}% eta ${S.front.eta}h`;
   ctx.font = `${Math.round(0.016 * H)}px monospace`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H - 0.03 * H, W, 0.03 * H);
   ctx.fillStyle = '#ddd'; ctx.fillText(debugTxt, 0.01 * H, H - 0.009 * H);
 }
