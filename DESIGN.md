@@ -139,7 +139,7 @@ Burn-in: the clock is the only element that doesn't pan, so it drifts slowly wit
 Burn-in and night behavior
 Constant slow camera movement is the main burn-in protection: no part of the world holds the same pixels for more than a few minutes.
 • Nothing fixed: no static overlays or frames. The clock drifts (see Clock).
-• Late night: from 8 pm the whole scene dims to a lower brightness. At 8:30 pm it settles on a dim star view and fades to near-black with only faint stars and the clock. It brightens again at real civil dawn, so the end time follows the season instead of a fixed hour.
+• Late night: from 10:30 pm the whole scene dims to a lower brightness. At 11 pm it settles on a dim star view and fades to near-black with only faint stars and the clock. It brightens again at real civil dawn, so the end time follows the season instead of a fixed hour.
 • Panel type: the TV is believed to be OLED, so burn-in protection is a firm requirement. The clock gets extra care: capped brightness (never pure white) and a wider drift range, since it's the only element that doesn't pan.
 • Power: the near-black night mode also cuts power use if the TV stays on.
 Technical approach
@@ -164,6 +164,6 @@ The build goes one view at a time, each finished for the current season and runn
 Seasons are added to every finished view before each season arrives, rather than all four up front. Scope guard: no second view until the lake looks right on the actual TV from the couch.
 Open questions
 [ ] Confirm the TV is OLED (model number settles it).
-[ ] Near-black start time: decided, 8:30 pm.
+[ ] Near-black start time: decided, 11 pm (moved from 8:30 pm so the night sky, meteors and aurora stay visible while it's dark).
 [ ] Which free data feeds are reliable for aurora and air quality? Not yet checked.
 [ ] Which screensaver tool on Windows: Lively Wallpaper or another option? To be tested on the PC.
