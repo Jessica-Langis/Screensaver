@@ -1084,8 +1084,7 @@ const Up = {
 
   build() {
     this.G = { yW: H, lakeBottom: H };                              // precip lands at the bottom edge, no lake
-    const R = rngFor('uptrees'), n = 720; this.tree = [];           // treeline altitude (deg) every 0.5° of azimuth
-    for (let i = 0; i < n; i++) this.tree.push(3.5 + 5 * fbm(i / 18, 81, 3) + (i % 2 ? R() * 2.8 : R() * 0.8));
+    this.buildTrees(); this.buildCirrus();
     { const c = mk(128, 128), m = c.getContext('2d'), g = m.createRadialGradient(64, 64, 0, 64, 64, 64);
       g.addColorStop(0, 'rgba(205,218,255,1)'); g.addColorStop(0.5, 'rgba(205,218,255,0.35)'); g.addColorStop(1, 'rgba(205,218,255,0)');
       m.fillStyle = g; m.fillRect(0, 0, 128, 128); this.mwSprite = c; }
@@ -1105,6 +1104,7 @@ const Up = {
   refreshSome() { if (this.dirty) this.refreshAll(); },
   refreshAll() {
     this.dirty = false;
+    this.refreshTrees(); this.tintCirrus();
     for (const c of this.clouds) {                                  // tint the cloud masks with the current light
       const t = c.tint.getContext('2d'); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, c.tint.width, c.tint.height);
       t.drawImage(c.mask, 0, 0); t.globalCompositeOperation = 'source-in';
@@ -1195,16 +1195,196 @@ const Up = {
     if (L.oc > 0.35) { ctx.fillStyle = rgb(mix(L.cloudShade, L.u, 0.5), clamp((L.oc - 0.35) * 0.9)); ctx.fillRect(0, 0, W, H); }
   },
 
-  drawGround() {                                                    // everything outside the treeline circle is forest
-    const p = {}, n = this.tree.length, dark = shade([20, 34, 32], [0, 0.7, 0.7]), tip = shade(SNOW, [0, 0.5, 0.85]);
-    const pts = [];
-    for (let i = 0; i < n; i++) { const q = project(vecOf(this.tree[i] * RAD, (i / 2) * RAD), p); if (q) pts.push([q.x, q.y]); }
-    if (pts.length < 3) return;
-    ctx.beginPath(); ctx.rect(-50, -50, W + 100, H + 100);
-    pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath();
-    ctx.fillStyle = rgb(dark); ctx.fill('evenodd');
-    ctx.strokeStyle = rgb(tip, 0.55); ctx.lineWidth = 0.0035 * H; ctx.lineJoin = 'round';          // snow-dusted treetops
-    ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.stroke();
+  // ---------------------------------------------------------------- sky depth (up view only; the shared sky is untouched)
+  drawSkyGrade(wu) {                                                // darker zenith, hazier rim, warm glow toward the low sun
+    const c = ctx, p = {}, zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, day = smooth(-6, 10, L.alt), dark = [2, 6, 26];
+    c.save(); c.globalAlpha = wu;
+    const g = c.createRadialGradient(zp.x, zp.y, 0, zp.x, zp.y, 0.95 * H);
+    g.addColorStop(0, rgb(dark, 0.2 + 0.1 * day)); g.addColorStop(0.5, rgb(dark, 0)); g.addColorStop(0.5, rgb(L.h, 0)); g.addColorStop(1, rgb(L.h, 0.26 * (0.4 + 0.6 * day)));
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (L.glowStr > 0.02 && project(vecOf(clamp(S.sun.alt, 1, 12) * RAD, S.sun.az * RAD), p)) {
+      const a = clamp(L.glowStr), g2 = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 1.15 * H);
+      g2.addColorStop(0, rgb(L.glow, a * 0.55)); g2.addColorStop(0.45, rgb(L.glow, a * 0.2)); g2.addColorStop(1, rgb(L.glow, 0));
+      c.fillStyle = g2; c.fillRect(0, 0, W, H);
+      const hot = mix(L.glow, [255, 110, 50], 0.5), g3 = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 0.55 * H);
+      g3.addColorStop(0, rgb(hot, a * 0.35)); g3.addColorStop(1, rgb(hot, 0));
+      c.fillStyle = g3; c.fillRect(0, 0, W, H);
+    }
+    c.restore();
+  },
+
+  drawDepth(t, wu) {                                                // cloud undersides catch the low sun; thin high cirrus; birds
+    if (!this.cirrus) return;
+    const k = clamp(L.glowStr * 1.25) * (1 - L.oc * 0.5);
+    if (k > 0.03) this.underlight(k, wu);
+    this.drawCirrus(t, wu);
+    this.drawBirds(t, wu);
+  },
+  underlight(k, wu) {
+    const c = ctx, f = BASIS.f, sizeK = RSKY / (0.58 * H), tmp = {}, key = L.glow.map(v => v >> 4).join();
+    let budget = 3;
+    c.save(); c.globalCompositeOperation = 'lighter';
+    for (const cl of SkyClouds.list) {
+      if (cl.a < 0.02) continue;
+      const v = vecOf(cl.el * RAD, cl.az * RAD), d = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+      if (!project(v, tmp)) continue;
+      const s = clamp(2 / (1 + d), 1, 1.3) * sizeK, w = cl.tint.width * s;
+      if (tmp.x < -w || tmp.x > W + w || tmp.y < -cl.tint.height * s || tmp.y > H + cl.tint.height * s) continue;
+      if (cl.wKey !== key) { if (!cl.warm && budget <= 0) continue; if (budget-- > 0) { this.paintWarm(cl); cl.wKey = key; } }
+      const sf = 0.3 + 0.7 * Math.pow(Math.cos(wrap180(cl.az - S.sun.az) * RAD / 2), 2), lowK = 0.55 + 0.45 * (1 - cl.el / 75);
+      c.globalAlpha = wu * k * sf * lowK * cl.a * 0.7;
+      c.save(); c.translate(tmp.x, tmp.y); c.scale(s, s); c.drawImage(cl.warm, -cl.tint.width / 2, -cl.tint.height * 0.6); c.restore();
+    }
+    c.restore();
+  },
+  paintWarm(cl) {
+    if (!cl.warm) cl.warm = mk(cl.mask.width, cl.mask.height);
+    const t = cl.warm.getContext('2d'), h = cl.warm.height; t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, cl.warm.width, h);
+    t.drawImage(cl.mask, 0, 0); t.globalCompositeOperation = 'source-in';
+    const g = t.createLinearGradient(0, 0, 0, h); g.addColorStop(0.3, rgb(L.glow, 0)); g.addColorStop(1, rgb(mix(L.glow, [255, 200, 140], 0.3)));
+    t.fillStyle = g; t.fillRect(0, 0, cl.warm.width, h); t.globalCompositeOperation = 'source-over';
+  },
+
+  buildCirrus() {
+    const R = rngFor('upcirrus'); this.cirrus = [];
+    for (let i = 0; i < 5; i++) {
+      const w = (0.55 + R() * 0.4) * H, h = w * 0.16, m = mk(w, h), x = m.getContext('2d');
+      x.filter = 'blur(' + Math.max(2, 0.004 * H).toFixed(1) + 'px)'; x.fillStyle = 'rgba(255,255,255,0.1)';
+      for (let j = 0; j < 22; j++) { x.beginPath(); x.ellipse(w * (0.2 + 0.6 * R()), h * (0.3 + 0.4 * R()), w * (0.08 + 0.2 * R()), h * (0.04 + 0.1 * R()), (R() - 0.5) * 0.12, 0, TAU); x.fill(); }
+      this.cirrus.push({ mask: m, tint: mk(m.width, m.height), az: R() * 360, el: 58 + R() * 28, rot: R() * TAU });
+    }
+  },
+  tintCirrus() {
+    const col = mix(L.cloudLit, L.glow, clamp(L.glowStr * 0.9) * 0.8);
+    for (const q of this.cirrus) {
+      const t = q.tint.getContext('2d'); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, q.tint.width, q.tint.height);
+      t.drawImage(q.mask, 0, 0); t.globalCompositeOperation = 'source-in'; t.fillStyle = rgb(col); t.fillRect(0, 0, q.tint.width, q.tint.height); t.globalCompositeOperation = 'source-over';
+    }
+  },
+  drawCirrus(t, wu) {                                               // the highest layer: faint streaks near the zenith, only when the weather has cloud
+    const cov = clamp(S.wx.cover * 1.5 - 0.1); if (cov < 0.02) return;
+    const dir = Math.sign(Math.sin((S.wx.windDir + 180) * RAD)) || 1, tmp = {}, c = ctx;
+    this.cirrus.forEach((q, i) => {
+      const a = clamp(cov * this.cirrus.length - i) * 0.5 * (1 - L.oc * 0.6) * wu; if (a < 0.02) return;
+      const az = (((q.az + dir * (0.1 + 0.02 * S.wx.wind) * t) % 360) + 360) % 360;
+      if (!project(vecOf(q.el * RAD, az * RAD), tmp)) return;
+      const w = q.tint.width; if (tmp.x < -w || tmp.x > W + w || tmp.y < -w || tmp.y > H + w) return;
+      c.globalAlpha = a; c.save(); c.translate(tmp.x, tmp.y); c.rotate(q.rot); c.drawImage(q.tint, -w / 2, -q.tint.height / 2); c.restore();
+    });
+    c.globalAlpha = 1;
+  },
+
+  drawBirds(t, wu) {                                                // a small flight crosses overhead now and then (stateless: a pure function of the clock)
+    if (L.alt < -3 || L.oc > 0.6 || Fauna.quiet()) return;
+    const P = 200e3, b = Math.floor(S.ms / P); if (hash1(b, 909) > 0.55) return;
+    const dur = 38e3 + hash1(b, 910) * 20e3, u = (S.ms - b * P - hash1(b, 911) * (P - dur)) / dur; if (u < 0 || u > 1) return;
+    const phi = hash1(b, 912) * TAU, off = (hash1(b, 913) - 0.5) * 0.5 * H, span = Math.hypot(W, H) * 1.1, n = 1 + Math.floor(hash1(b, 914) * 3);
+    const zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, dx = Math.cos(phi), dy = Math.sin(phi), c = ctx, sz = 0.014 * H;
+    c.save(); c.strokeStyle = rgb(mix([6, 10, 16], L.u, 0.15), 0.85 * wu); c.lineWidth = Math.max(1.2, sz * 0.22); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (let i = 0; i < n; i++) {
+      const along = (u - 0.5) * span - i * 0.05 * H, side = off + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.03 * H;
+      c.save(); c.translate(zp.x + dx * along - dy * side, zp.y + dy * along + dx * side); c.rotate(phi);
+      const fl = Math.sin(t * 8 + i * 1.7), wy = sz * (0.55 + 0.45 * fl), wx = -sz * (0.35 + 0.3 * (1 - Math.abs(fl)));
+      c.beginPath(); c.moveTo(wx, -wy); c.quadraticCurveTo(-sz * 0.2, -wy * 0.35, sz * 0.2, 0); c.quadraticCurveTo(-sz * 0.2, wy * 0.35, wx, wy); c.stroke();
+      c.restore();
+    }
+    c.restore();
+  },
+
+  // ---------------------------------------------------------------- the canopy: individual Ponderosa pines and Douglas firs round the frame
+  // Each tree is painted once into masks (body, snow); refreshTrees tints them to the light. Seasons change foliage and snow only through treeSeason().
+  treeSeason() { return { snow: (S.season === 'winter' || S.snowpack > 0.15) ? clamp(0.4 + S.snowpack * 0.8) : 0, density: 1 }; },
+  buildTrees() {
+    const R = rngFor('uptrees2'), vx = W / 2, vy = this.cyFrac * H, T = this.treeSeason(), pad = 0.03 * H;
+    // th: direction (deg, 0 = right, 90 = down) from the vanishing point to the trunk's base; reach: how far toward it the tree grows
+    const spec = [
+      { th: 170, kind: 'fir', reach: 0.32, wB: 0.026, far: 1 }, { th: 258, kind: 'fir', reach: 0.3, wB: 0.022, far: 1 }, { th: 305, kind: 'pine', reach: 0.32, wB: 0.024, far: 1 },
+      { th: 352, kind: 'fir', reach: 0.3, wB: 0.024, far: 1 }, { th: 80, kind: 'pine', reach: 0.3, wB: 0.026, far: 1 },
+      { th: 148, kind: 'fir', reach: 0.55, wB: 0.07 }, { th: 112, kind: 'pine', reach: 0.42, wB: 0.05 }, { th: 52, kind: 'fir', reach: 0.6, wB: 0.075 },
+      { th: 12, kind: 'pine', reach: 0.5, wB: 0.06 }, { th: 326, kind: 'fir', reach: 0.52, wB: 0.06 }, { th: 290, kind: 'pine', reach: 0.5, wB: 0.045 }, { th: 243, kind: 'fir', reach: 0.55, wB: 0.05 }];
+    let mw = 1, mh = 1;
+    this.trees = spec.map((sp, i) => {
+      const th = sp.th * RAD, dx = Math.cos(th), dy = Math.sin(th), k = 1.06 + R() * 0.06;
+      const te = Math.min(dx > 1e-6 ? (W - vx) / dx : dx < -1e-6 ? -vx / dx : 1e9, dy > 1e-6 ? (H - vy) / dy : dy < -1e-6 ? -vy / dy : 1e9);
+      const L = te * (k - 1 + sp.reach), res = sp.far ? 0.5 : 0.7, span = clamp(L * 0.27, 0.05 * H, 0.17 * H) * (sp.kind === 'pine' ? 0.85 : 1);
+      const cw = Math.ceil((span * 2.6 + pad) * res), ch = Math.ceil((L + pad * 2) * res); mw = Math.max(mw, cw); mh = Math.max(mh, ch);
+      return { ...sp, th, te, k, L, res, span, cw, ch, ax: cw / 2, ay: ch - pad * res, seed: 1000 + i * 77, lean: (R() - 0.5) * 0.22, bend: R() - 0.5, ph: R() * TAU,
+        mask: mk(cw, ch), snow: mk(cw, ch), out: mk(cw, ch), ready: false };
+    });
+    this.scr = mk(mw, mh); this.seasonKey = null;
+  },
+  paintTree(s, T) {
+    const R = mulberry32(s.seed), cs = [s.mask.getContext('2d'), s.snow.getContext('2d')], m = cs[0], sn = cs[1];
+    for (const c of cs) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, s.cw, s.ch); c.setTransform(s.res, 0, 0, s.res, s.ax, s.ay); c.fillStyle = c.strokeStyle = '#fff'; c.lineCap = c.lineJoin = 'round'; }
+    const L = s.L, wB = s.wB * H, pine = s.kind === 'pine', far = s.far, tuftR = H * (far ? 0.016 : 0.021) * (pine ? 1.25 : 1), needle = Math.max(1.1 / s.res, H * 0.0022 * (far ? 1.4 : 1));
+    const bendAt = t => s.bend * L * 0.06 * Math.sin(t * 2.4), widthAt = t => wB * Math.max(0.05, 1 - 0.88 * Math.pow(Math.max(t, 0), 0.75)) * 0.5;
+    m.beginPath();                                                  // trunk: strongly tapered, running on below the frame edge
+    for (let i = 0; i <= 16; i++) { const t = -0.06 + 1.06 * i / 16; (i ? m.lineTo(bendAt(t) - widthAt(t), -t * L) : m.moveTo(bendAt(t) - widthAt(t), -t * L)); }
+    for (let i = 16; i >= 0; i--) { const t = -0.06 + 1.06 * i / 16; m.lineTo(bendAt(t) + widthAt(t), -t * L); }
+    m.closePath(); m.fill();
+    const spray = (x, y, r, sw) => {                                // a tuft of needles: pines radiate, firs hang
+      m.beginPath(); const n = 8 + Math.floor(R() * 5);
+      for (let i = 0; i < n; i++) { const a = pine ? R() * TAU : Math.PI / 2 + (R() - 0.5) * 2.5 + (R() < 0.2 ? Math.PI : 0), l = r * (0.6 + 0.7 * R()); m.moveTo(x, y); m.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); }
+      m.lineWidth = needle; m.stroke(); m.beginPath(); m.ellipse(x, y, r * 0.55, r * 0.4, 0, 0, TAU); m.fill();
+      if (sw > 0.15) { sn.beginPath(); sn.ellipse(x, y - r * 0.32, r * (0.45 + 0.5 * sw), r * (0.14 + 0.2 * sw), 0, 0, TAU); sn.fill(); }
+    };
+    const t0 = pine ? 0.42 + R() * 0.08 : 0.08 + R() * 0.06, step = (pine ? 0.062 : 0.045) * T.density * (far ? 1.5 : 1);
+    if (pine && !far) for (let i = 0; i < 4; i++) { const t = 0.05 + R() * (t0 - 0.08), sd = R() < 0.5 ? -1 : 1; m.lineWidth = Math.max(1.2, widthAt(t) * 0.3); m.beginPath(); m.moveTo(bendAt(t), -t * L); m.lineTo(bendAt(t) + sd * s.span * 0.12, -t * L - s.span * 0.04); m.stroke(); }
+    for (let t = t0; t < 0.985; t += step * (0.7 + R() * 0.6)) {
+      const u = (t - t0) / (1 - t0), prof = pine ? (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, u * 0.85 + 0.12))) * 0.85 : Math.pow(1 - u, 0.8) * 0.9 + 0.1, nb = 2 + (R() < 0.45 ? 1 : 0);
+      for (let b = 0; b < nb; b++) {
+        const side = b === 2 ? (R() < 0.5 ? -1 : 1) * 0.35 : (b ? 1 : -1), len = s.span * prof * (0.55 + 0.6 * R()) * (b === 2 ? 0.45 : 1);
+        const elev = pine ? 0.1 + 0.5 * u + R() * 0.3 : -0.15 + 0.85 * Math.pow(u, 1.2) + R() * 0.2;
+        const x0 = bendAt(t), y0 = -t * L, ex = x0 + side * Math.cos(elev) * len, ey = y0 - Math.sin(elev) * len;
+        const qx = x0 + side * Math.cos(elev) * len * 0.55, qy = y0 - Math.sin(elev) * len * 0.4 + len * (pine ? 0.06 : 0.16);
+        const pt = q => ({ x: (1 - q) * (1 - q) * x0 + 2 * (1 - q) * q * qx + q * q * ex, y: (1 - q) * (1 - q) * y0 + 2 * (1 - q) * q * qy + q * q * ey });
+        const bw = Math.max(1.2 / s.res, widthAt(t) * 0.55 * (0.5 + 0.5 * len / s.span)), snowW = clamp(T.snow * R() * 1.3 - 0.2 + 0.15 * (1 - u));
+        for (let q = 0; q < 3; q++) { const a = pt(q / 3), e = pt((q + 1) / 3); m.lineWidth = bw * (1 - q * 0.28); m.beginPath(); m.moveTo(a.x, a.y); m.lineTo(e.x, e.y); m.stroke(); }
+        if (snowW > 0.3) { const a = pt(0.12), e = pt(0.8); sn.lineWidth = bw * 1.1; sn.beginPath(); sn.moveTo(a.x, a.y - bw * 0.6); sn.lineTo(e.x, e.y - bw * 0.6); sn.stroke(); }
+        const nT = Math.max(2, Math.round(len / (tuftR * 1.1)));
+        for (let k = 0; k < nT; k++) { const p = pt(0.28 + 0.72 * (k + R() * 0.6) / nT); spray(p.x, p.y, tuftR * (0.65 + 0.7 * R()) * (1 - 0.35 * u), snowW); }
+      }
+    }
+    spray(bendAt(1), -L, tuftR * 1.1, T.snow * R());                // the leader
+    if (!pine) { m.lineWidth = needle * 1.4; m.beginPath(); m.moveTo(bendAt(1), -L); m.lineTo(bendAt(1), -L - tuftR * 1.6); m.stroke(); }
+  },
+  refreshTrees() {
+    const T = this.treeSeason(), key = T.snow.toFixed(1) + S.season;
+    if (key !== this.seasonKey) { this.seasonKey = key; for (const s of this.trees) this.paintTree(s, T); }
+    const base = shade([20, 34, 32], [0, 0.7, 0.7]), snowC = shade(SNOW, [0, 0.5, 0.85]), sc = this.scr.getContext('2d');
+    const moonK = L.moonUp * smooth(0, -9, L.alt) * (1 - L.oc * 0.8) * 0.75, glowK = clamp(L.glowStr * 0.55), rimA = clamp(moonK + glowK), rimC = mix([185, 205, 255], L.glow, glowK / (glowK + moonK + 1e-3));
+    for (const s of this.trees) {
+      const top = s.far ? mix(base, [2, 5, 8], 0.45) : mix(base, L.u, 0.16), bot = mix(base, [2, 5, 8], s.far ? 0.6 : 0.35), o = s.out.getContext('2d');
+      o.setTransform(1, 0, 0, 1, 0, 0); o.globalAlpha = 1; o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, s.cw, s.ch);
+      o.filter = s.far ? 'blur(1.4px)' : 'none'; o.drawImage(s.mask, 0, 0); o.filter = 'none';
+      o.globalCompositeOperation = 'source-in'; const g = o.createLinearGradient(0, 0, 0, s.ch); g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(bot)); o.fillStyle = g; o.fillRect(0, 0, s.cw, s.ch);
+      o.globalCompositeOperation = 'source-atop';
+      if (T.snow > 0) {                                             // uneven snow along the upper side of the branches
+        sc.globalCompositeOperation = 'source-over'; sc.clearRect(0, 0, s.cw, s.ch); sc.drawImage(s.snow, 0, 0);
+        sc.globalCompositeOperation = 'source-in'; sc.fillStyle = rgb(snowC, 0.92); sc.fillRect(0, 0, s.cw, s.ch); o.drawImage(this.scr, 0, 0, s.cw, s.ch, 0, 0, s.cw, s.ch);
+      }
+      if (rimA > 0.03 && !s.far) {                                  // moonlight (or the low sun) edges the sky-facing side of the foliage
+        sc.globalCompositeOperation = 'source-over'; sc.clearRect(0, 0, s.cw, s.ch); sc.drawImage(s.mask, 0, 0);
+        sc.globalCompositeOperation = 'destination-out'; sc.drawImage(s.mask, 0, Math.max(1.5, 0.004 * H * s.res));
+        sc.globalCompositeOperation = 'source-in'; sc.fillStyle = rgb(rimC); sc.fillRect(0, 0, s.cw, s.ch);
+        o.globalAlpha = rimA; o.drawImage(this.scr, 0, 0, s.cw, s.ch, 0, 0, s.cw, s.ch); o.globalAlpha = 1;
+      }
+      o.globalCompositeOperation = 'source-over'; s.ready = true;
+    }
+    sc.globalCompositeOperation = 'source-over';
+  },
+  drawGround(t, ra) {                                               // the canopy: far trees first; slides in from the edges as the camera tilts up
+    if (!this.trees) return;
+    ra = ra == null ? 1 : ra;
+    const c = ctx, ga = c.globalAlpha, vx = cx, vy = SKY_CY, enter = (1 - ra) * 0.45 * H;
+    const sway = (0.004 + clamp(S.wx.wind / 30) * 0.02) * Ambient.gust(t), lean = clamp(windX() / 40, -1, 1) * 0.01;
+    for (const s of this.trees) {
+      if (!s.ready) continue;
+      const D = s.te * s.k + enter, rot = Math.atan2(-Math.cos(s.th), Math.sin(s.th)) + s.lean + lean + Math.sin(t * 0.5 + s.ph) * sway * (s.far ? 0.7 : 1);
+      c.save(); c.translate(vx + Math.cos(s.th) * D, vy + Math.sin(s.th) * D); c.rotate(rot); c.scale(1 / s.res, 1 / s.res);
+      c.globalAlpha = ga * (s.far ? 0.92 : 1); c.drawImage(s.out, -s.ax, -s.ay); c.restore();
+    }
+    c.globalAlpha = ga;
   },
 };
 Director.views.up = Up;
@@ -3223,6 +3403,7 @@ function skyPass(t) {                                               // the whole
     }
     c.restore();
   }
+  if (wu > 0.01) Up.drawSkyGrade(wu);                               // up view: darker zenith, warm glow toward the low sun
   if (wu > 0.01) { SKYMUL = wu; Up.drawMilkyWay(); SKYMUL = 1; }
   North.drawStars(t);
   if (wu > 0.01) { SKYMUL = wu; Up.drawAurora(t); SKYMUL = 1; }
@@ -3232,6 +3413,7 @@ function skyPass(t) {                                               // the whole
   if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);   // Christmas Eve: the sleigh crosses the sky, whichever way we are facing
   SkyClouds.draw();
+  if (wu > 0.01) Up.drawDepth(t, wu);                               // up view: sunlit cloud undersides, cirrus, birds
   if (L.oc > 0.35) {                                                // overcast deck
     const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
     if (wu < 0.999 && yh > 0) {
@@ -3243,7 +3425,7 @@ function skyPass(t) {                                               // the whole
   }
   Sky.drawBolt();
   const ra = smooth(0.72, 0.95, wu);                                // the treeline ring around the zenith view
-  if (ra > 0.01) { c.save(); c.globalAlpha = ra; Up.drawGround(); c.restore(); }
+  if (ra > 0.01) { c.save(); c.globalAlpha = ra; Up.drawGround(t, ra); c.restore(); }
 }
 
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
