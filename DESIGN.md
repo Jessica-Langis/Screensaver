@@ -163,7 +163,7 @@ The build goes one view at a time, each finished for the current season and runn
 9.  The town up close. The close-up version for arrival.
 Seasons are added to every finished view before each season arrives, rather than all four up front. Scope guard: no second view until the lake looks right on the actual TV from the couch.
 Open questions
-[ ] Confirm the TV is OLED (model number settles it).
+[ ] Confirm the TV is OLED (model number settles it) . Decided: TV is QLED.
 [ ] Near-black start time: decided, 11 pm (moved from 8:30 pm so the night sky, meteors and aurora stay visible while it's dark).
 [ ] Which free data feeds are reliable for aurora and air quality? Not yet checked.
 [ ] Which screensaver tool on Windows: Lively Wallpaper or another option? To be tested on the PC.

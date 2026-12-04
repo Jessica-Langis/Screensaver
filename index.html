@@ -458,6 +458,14 @@ function project(v, out) {                       // stereographic sky projection
   return out;
 }
 
+// ---- shared sky state (Phase 1 / Session A): one sky for every view, drawn once per frame
+const HOR = 0.635;                                          // every side view puts its horizon here, so it never moves during a turn
+let NOSKY = false, SKYMUL = 1, SKYBACK = null, SKYRAYS = null;   // NOSKY: draw land only (turns); SKYBACK: the finished sky, for lake reflections; SKYRAYS: ray strength while turning
+let FRONTCTX = null, FRONTBASE = null;                               // while turning, the near trees go to their own buffer so tall trees move as one piece
+const frontOn = () => { if (FRONTCTX && !FRONTBASE) { FRONTBASE = ctx; ctx = FRONTCTX; } };
+const frontOff = () => { if (FRONTBASE) { ctx = FRONTBASE; FRONTBASE = null; } };
+const horizonY = () => SKY_CY + 2 * RSKY * Math.tan(cam.alt * RAD / 2);   // screen y of the horizon for the current camera
+
 // ---------------------------------------------------------------- light state
 const SKYK = [
   [-90, { z: [3, 5, 11], u: [5, 8, 17], h: [9, 13, 25], g: [0, 0, 0], gs: 0, a: [0, 0, 0], as: 0 }],
@@ -537,8 +545,19 @@ const MID_PEAKS = [[-1.32, 0.52, 0.35], [-1.0, 0.545, 0.3], [-0.68, 0.556, 0.25]
   [0.33, 0.53, 0.32], [0.62, 0.552, 0.3], [0.92, 0.516, 0.35], [1.28, 0.532, 0.3]];
 const SPIT_TOP = [[-1.5, 0.716], [-1.0, 0.726], [-0.75, 0.736], [-0.5, 0.747], [-0.35, 0.756], [-0.25, 0.763], [-0.19, 0.769]];
 const SPIT_FRONT = [[-1.5, 0.794], [-1.0, 0.786], [-0.75, 0.78], [-0.5, 0.776], [-0.35, 0.774], [-0.25, 0.7725], [-0.19, 0.769]];
-const nearEdge = lx => 0.888 + 0.014 * (fbm(lx * 2.3 + 5, 21, 3) - 0.5) * 2 - 0.026 * smooth(0.45, 1.05, lx) + 0.012 * smooth(-0.3, -1.0, lx)
+// ---- shared edges: where one view ends and its neighbour begins (N-E, E-S, S-W, W-N) the skyline, tree line and ground line meet
+//      at the same height, so a turn reads as one landscape and not two pictures. Each profile eases to its target over the outer 0.3H.
+const edgeBlend = (lx, y, tl, tr, zone = 0.3) => {                 // y and targets in H units; a null target leaves that side alone
+  const hw = W / (2 * H); let r = y;
+  if (tl != null) r += (tl - y) * smooth(-hw + zone, -hw, lx);
+  if (tr != null) r += (tr - y) * smooth(hw - zone, hw, lx);
+  return r;
+};
+const edgeWarp = (pts, G, tl, tr) => pts.map(p => [p[0], edgeBlend((p[0] - G.LW / 2) / H, p[1] / H, tl, tr) * H]);
+const EDGE_NEAR = 0.85;                                           // the snowy bank in front of the lake and the valleys, at every seam
+const nearEdge0 = lx => 0.888 + 0.014 * (fbm(lx * 2.3 + 5, 21, 3) - 0.5) * 2 - 0.026 * smooth(0.45, 1.05, lx) + 0.012 * smooth(-0.3, -1.0, lx)
   + 0.006 * Math.sin(lx * 9.0);
+const nearEdge = lx => edgeBlend(lx, nearEdge0(lx), EDGE_NEAR, EDGE_NEAR);
 
 // ---- shared scene builders (used by the north and west views)
 function mtnProfile(G, peaks, ymax, nAmp, seed) {
@@ -640,18 +659,18 @@ const North = {
   // ---------- geometry (once per resize; all stable, seeded) ----------
   build() {
     const G = this.G = {};
-    G.yW = 0.635 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = 0.935 * H;
+    G.yW = HOR * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = 0.935 * H;
     const X = lx => G.LW / 2 + lx * H, step = Math.max(2, Math.round(H / 360));
     G.X = X;
     G.step = step;
     const profile = (peaks, ymax, nAmp, seed) => mtnProfile(G, peaks, ymax, nAmp, seed);
     const facesFor = (pts, peaks, base, seed) => mtnFaces(G, pts, peaks, base, seed);
     // far Cascade range
-    G.far = { y0: 0.16 * H, y1: G.yW + 0.02 * H, pts: profile(FAR_PEAKS, 0.61, 0.05, 11) };
+    G.far = { y0: 0.16 * H, y1: G.yW + 0.02 * H, pts: edgeWarp(profile(FAR_PEAKS, 0.61, 0.05, 11), G, 0.44, 0.42) };
     Object.assign(G.far, facesFor(G.far.pts, FAR_PEAKS, 0.61 * H, 31));
     mtnStreaks(G);
     // mid forested ridges
-    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: profile(MID_PEAKS, 0.625, 0.022, 41) };
+    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: edgeWarp(profile(MID_PEAKS, 0.625, 0.022, 41), G, 0.58, 0.54) };
     Object.assign(G.mid, facesFor(G.mid.pts, MID_PEAKS, 0.63 * H, 51));
     mtnSerr(G);
     // far shore forest + cabin
@@ -935,7 +954,7 @@ const North = {
     ctx.fillStyle = '#e8ecff';
     for (const s of STARS) {
       if (s.mag > lim || s.v[2] < 0.01) continue;
-      if (!project(s.v, p) || p.x < -5 || p.x > W + 5 || p.y < -5 || p.y > this.G.yW + cam.dy) continue;
+      if (!project(s.v, p) || p.x < -5 || p.x > W + 5 || p.y < -5 || p.y > horizonY()) continue;
       let a = clamp((lim - s.mag) / 1.2) * vis;
       if (s.mag < 2.5) a *= 0.86 + 0.14 * Math.sin(t * 2.3 + s.tw);
       const r = clamp(2.9 - 0.42 * s.mag, 0.9, 3.4) * HS;
@@ -1113,7 +1132,7 @@ const Up = {
   },
 
   drawMilkyWay() {
-    const vis = L.starVis * (1 - L.moonUp * 0.75) * 0.13; if (vis < 0.004) return;
+    const vis = L.starVis * (1 - L.moonUp * 0.75) * 0.13 * SKYMUL; if (vis < 0.004) return;
     const p = {}; ctx.globalAlpha = vis;
     for (const m of MW) {
       if (m.v[2] < -0.1 || !project(m.v, p)) continue;
@@ -1126,7 +1145,7 @@ const Up = {
 
   drawAurora(t) {
     const A = S.aurora, vis = (1 - smooth(-14, -6, L.alt)) * (1 - clamp(S.wx.cover * 1.1 + S.wx.fog));   // dark sky, cloud cover allowing
-    const a = A * vis; if (a < 0.02) return;
+    const a = A * vis * SKYMUL; if (a < 0.02) return;
     const half = 26 + 64 * A, n = 220, p0 = {}, p1 = {};
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'butt';
     const gp = project(vecOf((14 + 14 * A) * RAD, 0), p0);                    // broad glow behind the curtains
@@ -1194,8 +1213,10 @@ Director.views.up = Up;
 const WEST_FAR = [[-1.42, 0.40, 1.0], [-1.15, 0.31, 1.2], [-0.78, 0.17, 1.7], [0.05, 0.12, 1.7], [0.42, 0.30, 1.2],
   [0.68, 0.36, 1.1], [0.92, 0.32, 1.15], [1.15, 0.39, 1.0], [1.42, 0.41, 1.0]];
 const WEST_MID = [[-1.3, 0.545, 0.4], [-0.9, 0.56, 0.35], [-0.5, 0.605, 0.3], [-0.12, 0.605, 0.3], [0.3, 0.562, 0.35], [0.7, 0.576, 0.3], [1.1, 0.55, 0.35]];
-const wLowY = lx => 0.735 + 0.035 * (fbm(lx * 2.4 + 7, 171, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 4.1) - 0.03 * smooth(0.6, 1.3, Math.abs(lx));
-const wNearEdge = lx => 0.915 + 0.025 * (fbm(lx * 3 + 2, 29, 3) - 0.5) * 2 - 0.15 * smooth(0.5, 1.2, Math.abs(lx)) + 0.006 * Math.sin(lx * 8.0);
+const wLowY0 = lx => 0.735 + 0.035 * (fbm(lx * 2.4 + 7, 171, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 4.1) - 0.03 * smooth(0.6, 1.3, Math.abs(lx));
+const wNearEdge0 = lx => 0.915 + 0.025 * (fbm(lx * 3 + 2, 29, 3) - 0.5) * 2 - 0.15 * smooth(0.5, 1.2, Math.abs(lx)) + 0.006 * Math.sin(lx * 8.0);
+const wNearEdge = lx => edgeBlend(lx, wNearEdge0(lx), EDGE_NEAR, EDGE_NEAR);
+const wLowY = lx => edgeBlend(lx, wLowY0(lx), 0.70, null);
 const ALPEN = [255, 150, 125];
 
 const West = {
@@ -1203,7 +1224,7 @@ const West = {
   par: { far: 1.0, mid: 1.05, low: 1.15, near: 1.5 },
   clockAnchor: { lx: 0.62, y: 0.15 },                          // right of the notch, clear of the winter sun and the tall peaks
   previewMoon: { alt: 22, az: 235 },
-  G: null, layers: {}, sprites: {}, dirtyQueue: [],
+  G: null, layers: {}, sprites: {}, dirtyQueue: [], hasRays: true,
   // shared with the lake view: same sky engine, same projection
   paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
   drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
@@ -1214,11 +1235,11 @@ const West = {
 
   build() {
     const G = this.G = {};
-    G.yW = 0.64 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;     // no lake: precipitation never makes rings
+    G.yW = HOR * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;     // no lake: precipitation never makes rings
     G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
-    G.far = { y0: 0.06 * H, y1: G.yW + 0.02 * H, pts: mtnProfile(G, WEST_FAR, 0.61, 0.085, 111) };
+    G.far = { y0: 0.06 * H, y1: G.yW + 0.02 * H, pts: edgeWarp(mtnProfile(G, WEST_FAR, 0.61, 0.085, 111), G, 0.46, 0.44) };
     Object.assign(G.far, mtnFaces(G, G.far.pts, WEST_FAR, 0.61 * H, 131)); mtnStreaks(G);
-    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: mtnProfile(G, WEST_MID, 0.625, 0.022, 141) };
+    G.mid = { y0: 0.47 * H, y1: G.yW + 0.02 * H, pts: edgeWarp(mtnProfile(G, WEST_MID, 0.625, 0.022, 141), G, 0.60, 0.58) };
     Object.assign(G.mid, mtnFaces(G, G.mid.pts, WEST_MID, 0.63 * H, 151)); mtnSerr(G);
     { const R = rngFor('westlow'), edge = [], st = 0.008 * H;                      // foothill forest: jagged treetops, snowy clearings
       for (let x = 0, i = 0; x <= G.LW + st; x += st, i++) { const lx = (x - G.LW / 2) / H; edge.push([x, wLowY(lx) * H - (R() * 0.011 + (i % 2 ? 0.006 : 0)) * H]); }
@@ -1320,13 +1341,10 @@ Director.views.west = West;
 
 function drawSceneWest(t, dt) {
   const V = VIEW, wx = S.wx, G = V.G, par = V.par;
-  V.drawSky();
+  skyPass(t);
   { const y0 = G.yW - 0.02 * H, g = ctx.createLinearGradient(0, y0, 0, H);           // valley floor below the horizon: mist fading to dark forest
     g.addColorStop(0, rgb(L.haze)); g.addColorStop(0.35, rgb(mix(L.haze, shade([22, 38, 36], [0, 0.7, 0.7]), 0.65))); g.addColorStop(1, rgb(shade([14, 26, 26], [0, 0.7, 0.6])));
     ctx.fillStyle = g; ctx.fillRect(0, y0, W, H - y0 + 2); }
-  V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
-  V.drawRays(t);
-  V.drawClouds(dt); Sky.drawBolt();
   V.layer('far', par.far);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.drawSquall(t);
@@ -1340,12 +1358,12 @@ function drawSceneWest(t, dt) {
   V.drawBand(2, clamp(wx.fog * 0.55), dt);
   V.layer('near', par.near);
   const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
-  Precip.draw();
-  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  frontOff();
 }
 
 // =====================================================================
@@ -1369,11 +1387,13 @@ const E_HWY = [[-1.55, 0.84], [-1.0, 0.79], [-0.55, 0.745], [-0.2, 0.722], [0.2,
 const E_RAIL = [[-1.55, 0.70], [-0.9, 0.672], [-0.2, 0.655], [0.5, 0.645], [1.0, 0.64], [1.6, 0.634]];
 const E_RIVER = [[-1.0, 1.0], [-0.7, 0.9], [-0.35, 0.8], [0.05, 0.75], [0.45, 0.724], [0.85, 0.69], [1.25, 0.654], [1.6, 0.638]];
 const eRiverW = y => 0.006 + 0.09 * (y - 0.63);
-const eRidgeY = lx => {                                              // tall on the left (ski hill), lower on the right, open in the middle
+const eRidgeY0 = lx => {                                              // tall on the left (ski hill), lower on the right, open in the middle
   const l = smooth(-0.3, -1.3, lx), r = smooth(0.8, 1.55, lx);
   return Math.min(0.625, 0.64 - 0.42 * Math.pow(l, 1.15) - 0.17 * Math.pow(r, 1.1) + 0.03 * (fbm(lx * 4 + 11, 201, 4) - 0.5) * (l + r));
 };
-const eHillY = lx => 0.598 - 0.03 * fbm(lx * 2.6 + 5, 211, 4) - 0.05 * Math.exp(-Math.pow((lx + 0.6) / 0.25, 2)) - 0.022 * Math.exp(-Math.pow((lx - 0.1) / 0.3, 2)) - 0.045 * Math.exp(-Math.pow((lx - 0.85) / 0.3, 2));
+const eRidgeY = lx => edgeBlend(lx, eRidgeY0(lx), 0.42, 0.60);
+const eHillY0 = lx => 0.598 - 0.03 * fbm(lx * 2.6 + 5, 211, 4) - 0.05 * Math.exp(-Math.pow((lx + 0.6) / 0.25, 2)) - 0.022 * Math.exp(-Math.pow((lx - 0.1) / 0.3, 2)) - 0.045 * Math.exp(-Math.pow((lx - 0.85) / 0.3, 2));
+const eHillY = lx => edgeBlend(lx, eHillY0(lx), 0.55, 0.52);
 const EZ = 1.5;                                                    // the valley is drawn zoomed about the horizon so the distant town reads from the couch
 const WALLS = [[128, 96, 70], [110, 84, 64], [140, 72, 58], [150, 88, 72], [196, 190, 180], [86, 104, 88], [120, 110, 100]];
 
@@ -1382,7 +1402,7 @@ const East = {
   par: { far: 1.0, mid: 1.05, valley: 1.1, near: 1.5 },
   clockAnchor: { lx: 0.62, y: 0.15 },                          // upper right: clear of the winter sunrise (lx ≈ +0.35) and the low right ridge
   previewMoon: { alt: 34, az: 112 },
-  G: null, layers: {}, sprites: {}, dirtyQueue: [], puffs: [], acc: [], vehicles: [], nextCar: 3,
+  G: null, layers: {}, sprites: {}, dirtyQueue: [], puffs: [], acc: [], vehicles: [], nextCar: 3, hasRays: true,
   paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
   drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
   camera: North.camera, coniferSprite: North.coniferSprite, refresh: North.refresh, refreshSome: North.refreshSome,
@@ -1392,7 +1412,7 @@ const East = {
 
   build() {
     const G = this.G = {}, R = rngFor('easttown');
-    G.yW = 0.62 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
+    G.yW = HOR * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
     G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
     const prof = (fn, amp, seed) => { const pts = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H; pts.push([px, (fn(lx) + (noise1(lx * 60, seed) - 0.5) * amp) * H]); } return pts; };
     G.far = { y0: 0.5 * H, y1: G.yW + 0.02 * H, pts: prof(eHillY, 0.004, 213) };
@@ -1738,10 +1758,7 @@ Director.views.east = East;
 
 function drawSceneEast(t, dt, ms) {
   const V = VIEW, wx = S.wx, G = V.G, par = V.par;
-  V.drawSky();
-  V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
-  V.drawRays(t);
-  V.drawClouds(dt); Sky.drawBolt();
+  skyPass(t);
   V.layer('far', par.far);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.layer('mid', par.mid);
@@ -1751,12 +1768,12 @@ function drawSceneEast(t, dt, ms) {
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.16 * smooth(6, -4, S.sun.alt) * (1 - wx.cover)), dt);        // river mist, thickest before and after sunrise
   V.layer('near', par.near);
   const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
-  Precip.draw();
-  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  frontOff();
 }
 
 // =====================================================================
@@ -1781,10 +1798,13 @@ function ribbonFill(c, X, pts, widthFn, style) {                    // a ribbon 
   }
   c.beginPath(); Lp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = Rp.length - 1; i >= 0; i--) c.lineTo(Rp[i][0], Rp[i][1]); c.closePath(); c.fillStyle = style; c.fill();
 }
-const sFarY = lx => 0.55 - 0.03 * fbm(lx * 2.2 + 3, 301, 4) - 0.035 * Math.exp(-Math.pow((lx + 0.7) / 0.35, 2)) - 0.02 * Math.exp(-Math.pow((lx - 0.8) / 0.3, 2));
+const sFarY0 = lx => 0.55 - 0.03 * fbm(lx * 2.2 + 3, 301, 4) - 0.035 * Math.exp(-Math.pow((lx + 0.7) / 0.35, 2)) - 0.02 * Math.exp(-Math.pow((lx - 0.8) / 0.3, 2));
 const sFar2Y = lx => 0.575 - 0.028 * fbm(lx * 2.8 + 8, 303, 4) - 0.02 * Math.exp(-Math.pow((lx - 0.4) / 0.35, 2));
-const sMidY = lx => 0.6 + 0.035 * fbm(lx * 3 + 4, 321, 4) - 0.03 * Math.exp(-Math.pow((lx - 0.25) / 0.4, 2)) + 0.012 * Math.sin(lx * 1.7) - 0.03 * smooth(0.7, 1.4, Math.abs(lx));
-const sSlopeY = lx => 0.705 + 0.03 * (fbm(lx * 2.5 + 9, 311, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 2.2 + 1) - 0.14 * smooth(0.55, 1.35, Math.abs(lx));
+const sFarY = lx => edgeBlend(lx, sFarY0(lx), 0.52, 0.46);
+const sMidY0 = lx => 0.6 + 0.035 * fbm(lx * 3 + 4, 321, 4) - 0.03 * Math.exp(-Math.pow((lx - 0.25) / 0.4, 2)) + 0.012 * Math.sin(lx * 1.7) - 0.03 * smooth(0.7, 1.4, Math.abs(lx));
+const sMidY = lx => edgeBlend(lx, sMidY0(lx), 0.60, 0.60);
+const sSlopeY0 = lx => 0.705 + 0.03 * (fbm(lx * 2.5 + 9, 311, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 2.2 + 1) - 0.14 * smooth(0.55, 1.35, Math.abs(lx));
+const sSlopeY = lx => edgeBlend(lx, sSlopeY0(lx), null, 0.70);
 const S_TRAIL = [[0.22, 1.04], [0.12, 0.95], [-0.2, 0.89], [-0.3, 0.84], [-0.05, 0.795], [0.28, 0.76], [0.2, 0.727], [-0.1, 0.705], [-0.02, 0.685], [0.0, 0.672]];
 const GRASS = [196, 158, 82], GRASS2 = [150, 118, 62];
 
@@ -1793,7 +1813,7 @@ const South = {
   par: { far: 1.0, mid: 1.05, slope: 1.25, near: 1.5 },
   clockAnchor: { lx: -0.62, y: 0.13 },
   previewMoon: { alt: 38, az: 165 },
-  G: null, layers: {}, sprites: {}, dirtyQueue: [],
+  G: null, layers: {}, sprites: {}, dirtyQueue: [], hasRays: true,
   paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
   drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
   camera: North.camera, refreshSome: North.refreshSome, refreshAll: North.refreshAll, drawRays: West.drawRays, drawSquall: West.drawSquall,
@@ -1806,7 +1826,7 @@ const South = {
 
   build() {
     const G = this.G = {}, R = rngFor('south');
-    G.yW = 0.6 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
+    G.yW = HOR * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
     G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
     const prof = (fn, amp, seed) => { const pts = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H; pts.push([px, (fn(lx) + (noise1(lx * 50, seed) - 0.5) * amp) * H]); } return pts; };
     G.far = { y0: 0.4 * H, y1: 0.82 * H, pts: prof(sFarY, 0.006, 331), pts2: prof(sFar2Y, 0.006, 333) };
@@ -1942,9 +1962,7 @@ Director.views.south = South;
 
 function drawSceneSouth(t, dt) {
   const V = VIEW, wx = S.wx, G = V.G, par = V.par;
-  V.drawSky(); V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
-  V.drawRays(t);
-  V.drawClouds(dt); Sky.drawBolt();
+  skyPass(t);
   V.layer('far', par.far);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.layer('mid', par.mid);
@@ -1955,12 +1973,12 @@ function drawSceneSouth(t, dt) {
   V.layer('slope', par.slope);
   V.drawBand(2, clamp(wx.fog * 0.45), dt);
   const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.5 + tr.s) * sway * 0.4, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
-  Precip.draw();
-  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  frontOff();
 }
 
 // =====================================================================
@@ -2191,7 +2209,7 @@ Director.views.down = Down;
 
 function drawSceneDown(t, dt) {
   const V = VIEW, G = V.G;
-  V.drawSky(); V.drawStars(t); V.drawSunMoon(); Sky.drawMeteors(); V.drawClouds(dt); Sky.drawBolt();
+  skyPass(t);
   const sx = V.shift(1.1), dy = cam.dy * 1.1, X = G.X, k = dGK();
   ctx.save(); ctx.translate(-G.M + sx, dy);
   ctx.drawImage(V.layers.closed.cv, 0, V.layers.closed.y0);
@@ -2204,12 +2222,10 @@ function drawSceneDown(t, dt) {
     if (rv < 0.995) { const g = ctx.createLinearGradient(0, yc - 0.05 * H, 0, yc + 0.012 * H); g.addColorStop(0, 'rgba(160,210,255,0)'); g.addColorStop(0.85, 'rgba(210,235,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0.95)'); ctx.fillStyle = g; ctx.fillRect(0, yc - 0.05 * H, G.LW, 0.062 * H); }   // the slice
   }
   const tx = X(G.tree.lx), ty = (dSurf(G.tree.lx) - S.snowpack * 0.075 * 0.8) * H, bark = shade([128, 78, 48], [0.4, 0.7, 0.6]), barkD = shade([84, 52, 36], [0, 0.8, 0.4]);    // the ponderosa's trunk rises out of the snow
-  ctx.fillStyle = rgb(bark); ctx.beginPath(); ctx.moveTo(tx - 0.03 * H, ty + 0.004 * H); ctx.lineTo(tx - 0.022 * H, -0.2 * H); ctx.lineTo(tx + 0.022 * H, -0.2 * H); ctx.lineTo(tx + 0.032 * H, ty + 0.004 * H); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = rgb(bark); ctx.beginPath(); ctx.moveTo(tx - 0.03 * H, ty + 0.004 * H); ctx.lineTo(tx - 0.022 * H, -2 * H); ctx.lineTo(tx + 0.022 * H, -2 * H); ctx.lineTo(tx + 0.032 * H, ty + 0.004 * H); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = rgb(barkD, 0.7); ctx.lineWidth = 0.003 * H; for (let i = 0; i < 6; i++) { const xx = tx + (i - 2.5) * 0.009 * H; ctx.beginPath(); ctx.moveTo(xx, ty); ctx.lineTo(xx + (i % 2 ? 1 : -1) * 0.002 * H, 0.02 * H + (i * 0.013) * H); ctx.stroke(); }
   ctx.fillStyle = rgb(shade(SNOW, [0, 0.4, 0.92]), 0.9); ctx.beginPath(); ctx.ellipse(tx, ty + 0.002 * H, 0.05 * H, 0.008 * H, 0, 0, TAU); ctx.fill();
   ctx.restore();
-  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, G.yW + cam.dy); ctx.clip(); Precip.draw(); ctx.restore();
-  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
 }
 
 // ---------------------------------------------------------------- wind helper
@@ -2514,7 +2530,8 @@ function drawLake(t, dt) {
   if (!Water.srcBand || Water.srcBand.width !== Math.ceil(W / 2) || Water.srcBand.height !== Math.ceil(lakeH / 2)) {
     Water.srcBand = mk(W / 2, lakeH / 2); Water.srcCtx = Water.srcBand.getContext('2d');
   }
-  const sb = Water.srcBand; Water.srcCtx.drawImage(cv, 0, yWs - lakeH, W, lakeH, 0, 0, sb.width, sb.height);
+  const sb = Water.srcBand; if (NOSKY && SKYBACK) Water.srcCtx.drawImage(SKYBACK, 0, yWs - lakeH, W, lakeH, 0, 0, sb.width, sb.height);   // turning: the land buffer has no sky, so reflect the shared one
+  Water.srcCtx.drawImage(cv, 0, yWs - lakeH, W, lakeH, 0, 0, sb.width, sb.height);
   const wg = ctx.createLinearGradient(0, yWs, 0, yWs + lakeH);
   wg.addColorStop(0, rgb(mix(L.water, L.h, 0.45))); wg.addColorStop(1, rgb(scl(L.water, 0.7)));
   ctx.fillStyle = wg; ctx.fillRect(0, yWs, W, lakeH + 2);
@@ -2707,14 +2724,134 @@ const ClockFace = {
 //  FRAME
 // =====================================================================
 // =====================================================================
-//  DIRECTOR (Phase 6) — the curious camera. Every few minutes it scores the five views and turns
-//  toward the most interesting one: a slow pan between compass views (20-40 s, eased, far layers
-//  slower than near ones), a tilt to and from the full-sky view, then a dwell of 3-8 minutes.
+//  DIRECTOR (Phase 6; turns reworked in Phase 1 Session A) — the curious camera. Every few minutes it scores the
+//  views and turns toward the most interesting one: a slow pan between compass views (20-40 s, eased; a half-turn
+//  passes through the view between), a tilt to and from the full-sky and cutaway views, then a dwell of 3-8 minutes.
+//  While it moves, ONE sky is drawn from an interpolated camera (skyPass), and each view's land is drawn without sky
+//  and slid over it: far rows slowest, near rows and near trees fastest, neighbouring views overlapping on a soft
+//  band where their skylines, tree lines and ground lines were built to meet (edgeBlend). The horizon stays at HOR.
 //  Scores are weighted, not fixed (DESIGN.md "What pulls the camera's attention"); a small stable
 //  random factor (seeded by weekday + hour + view) gives it habits that repeat week to week.
 //  A view given in the URL (?view=...) pins the camera there, so previews still work; add
 //  ?director=1 to keep the director running from that view. ?dwell=SECONDS and ?pan=SECONDS speed it up for testing.
 // =====================================================================
+// ---------------------------------------------------------------- the shared sky (Session A)
+// One sky serves every view. It is drawn from the camera state alone (heading, tilt, horizon height), so a turn
+// or a tilt just moves that state between two views and the sky glides with it: no seam, no jump in colour,
+// cloud or star. Clouds live at fixed compass bearings and drift with the wind, so they are the same in every view.
+const SkyClouds = {
+  key: '', list: [], tintKey: '', lastTint: -9,
+  ensure() {
+    const k = W + 'x' + H; if (k === this.key) return; this.key = k; this.tintKey = '';
+    const R = rngFor('skyclouds'); this.list = [];
+    for (let i = 0; i < 18; i++) {
+      const w = (0.25 + R() * 0.45) * H, hgt = w * (0.16 + R() * 0.12), c = mk(w * 1.2, hgt * 2.2), m = c.getContext('2d'), n = 7 + Math.floor(R() * 8);
+      for (let q = 0; q < n; q++) {
+        const px = c.width * (0.12 + 0.76 * (q + R() * 0.8) / n), r = hgt * (0.35 + R() * 0.55) * (1 - Math.abs(q / n - 0.5) * 0.8);
+        const py = c.height * 0.62 - r * 0.35 + (R() - 0.5) * hgt * 0.2;
+        const gr = m.createRadialGradient(px, py, 0, px, py, r);
+        gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 1.35, r, 0, 0, TAU); m.fill();
+      }
+      this.list.push({ mask: c, tint: mk(c.width, c.height), az: R() * 360, el: 12 + 62 * Math.pow(R(), 1.15), rank: R(), sp: 0.7 + R() * 0.6, a: null });
+    }
+    this.list.sort((a, b) => a.rank - b.rank);
+  },
+  retint(realT) {                                                   // repaint the cloud masks when the light has moved enough
+    const key = [...L.cloudLit, ...L.cloudShade].map(v => v >> 2).join();
+    if (key === this.tintKey || realT - this.lastTint < 0.5) return;
+    this.tintKey = key; this.lastTint = realT;
+    for (const c of this.list) {
+      const t = c.tint.getContext('2d'); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, c.tint.width, c.tint.height);
+      t.drawImage(c.mask, 0, 0); t.globalCompositeOperation = 'source-in';
+      const gr = t.createLinearGradient(0, 0, 0, c.tint.height);
+      gr.addColorStop(0.1, rgb(L.cloudLit)); gr.addColorStop(0.75, rgb(mix(L.cloudLit, L.cloudShade, 0.7))); gr.addColorStop(1, rgb(L.cloudShade));
+      t.fillStyle = gr; t.fillRect(0, 0, c.tint.width, c.tint.height); t.globalCompositeOperation = 'source-over';
+    }
+  },
+  update(dt) {
+    const n = Math.round(S.wx.cover * this.list.length), dir = Math.sign(Math.sin((S.wx.windDir + 180) * RAD)) || 1;
+    this.list.forEach((c, i) => {
+      c.az = (c.az + dir * (0.059 + 0.026 * S.wx.wind) * c.sp * dt + 360) % 360;
+      c.a = c.a == null ? (i < n ? 1 : 0) : lerp(c.a, i < n ? 1 : 0, Math.min(1, dt * 0.1));
+    });
+  },
+  draw() {
+    const f = BASIS.f, sizeK = RSKY / (0.58 * H), tmp = {};
+    for (const c of this.list) {
+      if (c.a < 0.01) continue;
+      const v = vecOf(c.el * RAD, c.az * RAD), d = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+      if (!project(v, tmp)) continue;
+      const s = clamp(2 / (1 + d), 1, 1.3) * sizeK, w = c.tint.width * s;
+      if (tmp.x < -w || tmp.x > W + w || tmp.y < -c.tint.height * s || tmp.y > H + c.tint.height * s) continue;
+      ctx.globalAlpha = c.a * (0.75 + 0.25 * S.wx.cover);
+      ctx.save(); ctx.translate(tmp.x, tmp.y); ctx.scale(s, s); ctx.drawImage(c.tint, -c.tint.width / 2, -c.tint.height * 0.6); ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  },
+};
+
+function skyPass(t) {                                               // the whole sky for the current camera (cam, BASIS, RSKY, SKY_CY)
+  if (NOSKY) return;
+  const c = ctx, alt = cam.alt, yh = horizonY(), wu = clamp((alt - 30) / 60);     // wu: how far the camera has tilted toward the zenith
+  const rel = wrap180(S.sun.az - cam.heading), arel = wrap180(rel + 180);
+  if (wu < 0.999) {                                                 // horizon sky: bands that follow the horizon, glow toward the sun and the opposite arch
+    const top = -0.04 * H + cam.dy, g = c.createLinearGradient(0, top, 0, yh);
+    g.addColorStop(0, rgb(L.z)); g.addColorStop(0.5, rgb(L.u)); g.addColorStop(0.86, rgb(mix(L.u, L.h, 0.65))); g.addColorStop(1, rgb(L.h));
+    c.fillStyle = g; c.fillRect(0, Math.min(top, 0), W, H - Math.min(top, 0));
+    c.save(); c.globalAlpha = 1 - wu;
+    if (L.glowStr > 0.01) {
+      const sf = clamp(1.25 - Math.abs(rel) / 140, 0.12, 1), gx = cx + clamp(rel, -170, 170) * pxPerDeg * 0.9, gl = c.createRadialGradient(0, 0, 0, 0, 0, W * 1.05);
+      gl.addColorStop(0, rgb(L.glow, L.glowStr * sf)); gl.addColorStop(0.35, rgb(L.glow, L.glowStr * sf * 0.45)); gl.addColorStop(1, rgb(L.glow, 0));
+      c.save(); c.translate(gx, yh); c.scale(1, 0.38); c.fillStyle = gl; c.fillRect(-W * 2.2, -H * 3, W * 4.4, H * 3.2); c.restore();
+    }
+    if (L.antiStr > 0.01) {
+      const asf = clamp(1.25 - Math.abs(arel) / 140, 0.15, 1), ax = cx + clamp(arel, -170, 170) * pxPerDeg * 0.9, an = c.createRadialGradient(0, 0, 0, 0, 0, W * 0.9);
+      an.addColorStop(0, rgb(L.anti, L.antiStr * asf)); an.addColorStop(1, rgb(L.anti, 0));
+      c.save(); c.translate(ax, yh); c.scale(1, 0.2); c.fillStyle = an; c.fillRect(-W * 2, -H * 5, W * 4, H * 5.2); c.restore();
+    }
+    c.restore();
+  }
+  if (wu > 0.001) {                                                 // zenith sky: rings round the point overhead, glow where the sun is
+    c.save(); c.globalAlpha = wu;
+    const zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, g = c.createRadialGradient(zp.x, zp.y, 0, zp.x, zp.y, 2 * RSKY);
+    g.addColorStop(0, rgb(L.z)); g.addColorStop(0.38, rgb(L.u)); g.addColorStop(0.78, rgb(mix(L.u, L.h, 0.6))); g.addColorStop(1, rgb(L.h));
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    const p = {};
+    if (L.glowStr > 0.01 && project(vecOf(Math.max(S.sun.alt, -12) * RAD, S.sun.az * RAD), p)) {
+      const gl = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 0.95 * H);
+      gl.addColorStop(0, rgb(L.glow, L.glowStr * 0.85)); gl.addColorStop(0.4, rgb(L.glow, L.glowStr * 0.35)); gl.addColorStop(1, rgb(L.glow, 0));
+      c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    }
+    if (L.antiStr > 0.01 && project(vecOf(Math.max(-S.sun.alt, -6) * RAD, (S.sun.az + 180) * RAD), p)) {
+      const gl = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 0.7 * H);
+      gl.addColorStop(0, rgb(L.anti, L.antiStr * 0.7)); gl.addColorStop(1, rgb(L.anti, 0));
+      c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    }
+    c.restore();
+  }
+  if (wu > 0.01) { SKYMUL = wu; Up.drawMilkyWay(); SKYMUL = 1; }
+  North.drawStars(t);
+  if (wu > 0.01) { SKYMUL = wu; Up.drawAurora(t); SKYMUL = 1; }
+  if (alt < 60 && yh > 0.4 * H) Sky.drawRainbow();
+  North.drawSunMoon(); Sky.drawMeteors();
+  const rk = SKYRAYS == null ? (VIEW.hasRays ? 1 : 0) : SKYRAYS;
+  if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
+  SkyClouds.draw();
+  if (L.oc > 0.35) {                                                // overcast deck
+    const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
+    if (wu < 0.999 && yh > 0) {
+      const g = c.createLinearGradient(0, 0, 0, yh); g.addColorStop(0, rgb(col, a)); g.addColorStop(0.7, rgb(col, a * 0.6)); g.addColorStop(1, rgb(col, 0));
+      c.globalAlpha = 1 - wu; c.fillStyle = g; c.fillRect(0, 0, W, yh);
+    }
+    if (wu > 0.001) { c.globalAlpha = wu; c.fillStyle = rgb(col, a); c.fillRect(0, 0, W, H); }
+    c.globalAlpha = 1;
+  }
+  Sky.drawBolt();
+  const ra = smooth(0.72, 0.95, wu);                                // the treeline ring around the zenith view
+  if (ra > 0.01) { c.save(); c.globalAlpha = ra; Up.drawGround(); c.restore(); }
+}
+
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
 function withView(v, fn) { const pv = VIEW; setView(v); try { return fn(); } finally { setView(pv); } }
 function lightRefresh(v, realT) {                                   // repaint a view's cached layers when the light has moved enough
@@ -2724,7 +2861,7 @@ function lightRefresh(v, realT) {                                   // repaint a
 }
 
 Object.assign(Director, {
-  on: DIR_ON, cur: null, next: null, state: 'idle', p: 0, startReal: 0, dur: 30, mode: 'pan', dir: 1, reason: '',
+  on: DIR_ON, cur: null, next: null, chain: [], state: 'idle', p: 0, startReal: 0, dur: 30, mode: 'pan', dir: 1, reason: '',
   dwellEnd: 0, minEnd: 0, lastEval: -99, lastLeft: {}, scores: {}, special: {}, why: {}, buf: null,
   ids: ['north', 'up', 'west', 'east', 'south', 'down'],
 
@@ -2732,8 +2869,9 @@ Object.assign(Director, {
   dwellMs(ms) { return PV.dwell != null ? PV.dwell * 1000 : (3 + 5 * hash1(Math.floor(ms / 6e4), 77)) * 60e3; },
   minDwellMs() { return PV.dwell != null ? PV.dwell * 500 : 3 * 60e3; },
   main() { return this.state === 'move' ? this.next : this.cur; },
-  active() { return this.next ? [this.cur, this.next] : [this.cur]; },
+  active() { return this.next ? this.chain : [this.cur]; },
   ready(v) { return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty; },
+  isSide(v) { return v.id !== 'up' && v.id !== 'down'; },
   ease() { const p = this.p; return p * p * p * (p * (6 * p - 15) + 10); },
   anchor() {                                                        // the clock stays put while the world turns, and glides to the new view's spot
     const a = this.cur.clockAnchor; if (this.state !== 'move') return a;
@@ -2742,10 +2880,12 @@ Object.assign(Director, {
   ensureBuilt(v) { const sz = W + 'x' + H; if (v._sz !== sz) { withView(v, () => { v.build(); computeLight(); }); v._sz = sz; v._lk = null; } },
   resized() {
     for (const id of this.ids) this.views[id]._sz = null;
-    this.buf = [0, 1].map(() => { const c = mk(W, H); return { cv: c, ctx: c.getContext('2d', { alpha: false }) }; });
-    this.state = 'idle'; this.next = null;
+    const tb = (w = W) => { const c = mk(w, H); return { cv: c, ctx: c.getContext('2d') }; };
+    this.FM = Math.round(0.45 * H);                                  // near trees spill past the screen edge, so their buffer has a margin each side
+    this.buf = [tb(), tb(), tb()]; this.bufF = [tb(W + 2 * this.FM), tb(W + 2 * this.FM), tb(W + 2 * this.FM)]; this.scratch = tb();     // transparent land and near-tree buffers (up to three views are in play on a half-turn)
+    this.state = 'idle'; this.next = null; this.chain = [];
   },
-  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.state = 'idle'; },
+  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.chain = []; this.state = 'idle'; },
 
   // ---- what is interesting right now
   score(ms) {
@@ -2791,13 +2931,20 @@ Object.assign(Director, {
     } else if (ms >= this.minEnd && bv >= sc[cur] + 5) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
   },
   go(v, reason) {
+    const C = this.cur;
+    if (!this.isSide(v) && this.isSide(C)) v.heading = C.heading;    // look up or down from wherever we are facing, so the sky does not spin
     this.ensureBuilt(v); v.markDirty(); this.next = v; this.state = 'prep'; this.reason = reason;
-    if (['up', 'down'].includes(this.cur.id) || ['up', 'down'].includes(v.id)) { this.mode = 'tilt'; this.dir = (v.id === 'up' || this.cur.id === 'down') ? 1 : -1; this.dur = 16; }   // look up: the world slides down; look down: it slides up
-    else { const d = wrap180(v.heading - this.cur.heading); this.mode = 'pan'; this.dir = d >= 0 ? 1 : -1; this.dur = lerp(20, 40, Math.min(1, Math.abs(d) / 180)); }
+    if (this.isSide(C) && this.isSide(v)) {                          // a turn: 90° is one hop, a half-turn passes through the view between
+      const dl = wrap180(v.heading - C.heading), hops = Math.max(1, Math.round(Math.abs(dl) / 90));
+      this.mode = 'pan'; this.dir = dl >= 0 ? 1 : -1; this.chain = [C];
+      for (let i = 1; i < hops; i++) { const hd = (C.heading + this.dir * 90 * i + 720) % 360; this.chain.push(this.ids.map(id => this.views[id]).find(m => this.isSide(m) && m.heading === hd)); }
+      this.chain.push(v); this.dur = lerp(20, 40, Math.min(1, Math.abs(dl) / 180));
+    } else { this.mode = 'tilt'; this.chain = [C, v]; this.dir = 1; this.dur = 16; }      // look up or down
+    for (const m of this.chain) if (m !== C && m !== v) { this.ensureBuilt(m); m.markDirty(); }
     if (PV.pan != null) this.dur = PV.pan;
   },
   finish(ms) {
-    this.lastLeft[this.cur.id] = ms; this.cur = this.next; this.next = null; this.state = 'idle';
+    this.lastLeft[this.cur.id] = ms; this.cur = this.next; this.next = null; this.chain = []; this.state = 'idle';
     this.dwellEnd = ms + this.dwellMs(ms); this.minEnd = ms + this.minDwellMs();
   },
   update(ms, realT, dt) {
@@ -2805,7 +2952,7 @@ Object.assign(Director, {
     const black = S.night.black;
     if (this.state === 'move') { this.p = clamp((realT - this.startReal) / this.dur); if (this.p >= 1) this.finish(ms); }
     if (black > 0.995 && !(this.cur.id === 'up' && this.state === 'idle')) { this.snapTo(this.views.up); return; }     // near-black: settle on the dim star view
-    if (this.state === 'prep') { if (this.ready(this.next) && (!this.cur.closed || this.cur.closed())) {      // the cutaway closes its slice before the camera tilts back up
+    if (this.state === 'prep') { if (this.chain.every(m => m === this.cur || this.ready(m)) && (!this.cur.closed || this.cur.closed())) {      // the cutaway closes its slice before the camera tilts back up
        this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
     if (this.state !== 'idle') return;
     if (black > 0.5) {
@@ -2815,25 +2962,93 @@ Object.assign(Director, {
     if (realT - this.lastEval >= (PV.dwell != null ? 2 : 10)) { this.lastEval = realT; this.evaluate(ms); }
   },
 
-  // ---- drawing a move: both scenes render off-screen, then slide past each other in parallax strips
-  renderMove(t, dt) {
-    try {
-      [[this.cur, this.buf[0]], [this.next, this.buf[1]]].forEach(([v, b]) => { cv = b.cv; ctx = b.ctx; setView(v); computeLight(); v.camera(t); drawScene(t, dt); });
-    } finally { cv = screenCv; ctx = screenCtx; }
-    setView(this.next); computeLight();
-    const g = screenCtx, A = this.buf[0].cv, B = this.buf[1].cv, e = this.ease(), d = this.dir;
-    if (this.mode === 'tilt') {                                      // look up: the world slides down, the sky comes in from the top (and back)
-      const o = Math.round(H * e); g.drawImage(A, 0, d * o); g.drawImage(B, 0, d * (o - H));
-      const sy = d > 0 ? o : H - o, gr = g.createLinearGradient(0, sy, 0, sy + (d > 0 ? -1 : 1) * 0.06 * H); gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, Math.min(sy, sy + (d > 0 ? -1 : 1) * 0.06 * H), W, 0.06 * H);
-    } else {                                                         // turn: strips move at different rates, so far layers drift slowly and near ones sweep past
-      const N = 108, hh = H / N;
-      for (let i = 0; i < N; i++) {
-        const y = Math.floor(i * hh), h = Math.ceil(hh) + 1, o = Math.round(W * Math.pow(e, lerp(1.22, 0.85, (i + 0.5) / N)));
-        g.drawImage(A, 0, y, W, h, -d * o, y, W, h); g.drawImage(B, 0, y, W, h, d * (W - o), y, W, h);
-        const sx = d > 0 ? W - o : o, w = 0.05 * H, x0 = d > 0 ? sx - w : sx, gr = g.createLinearGradient(sx, 0, sx - d * w, 0);   // soft shadow on the outgoing side of the seam
-        gr.addColorStop(0, 'rgba(0,0,0,0.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x0, y, w, h);
-      }
+  // ---- drawing a move. The sky is drawn once from an interpolated camera, so it is one continuous sky; the land of
+  //      each view is drawn without sky into a transparent buffer and slid over it. Far rows move slowest, near rows fastest.
+  snapCam(v, t) {                                                   // a view's own camera (heading, tilt, horizon) at this moment
+    return withView(v, () => { v.camera(t); return { heading: cam.heading, alt: cam.alt, dy: cam.dy, R: RSKY, yh: horizonY(), rays: v.hasRays ? 1 : 0 }; });
+  },
+  applyCam(cs) { cam.heading = cs.heading; cam.alt = cs.alt; cam.dy = cs.dy; RSKY = cs.R; pxPerDeg = RSKY * RAD; camBasis(cs.yh); },
+  drawLand(v, buf, front, t, dt) {                                  // one view's land only, on a transparent buffer (its near trees on a second one)
+    buf.ctx.setTransform(1, 0, 0, 1, 0, 0); buf.ctx.globalAlpha = 1; buf.ctx.clearRect(0, 0, W, H);
+    front.ctx.setTransform(1, 0, 0, 1, 0, 0); front.ctx.globalAlpha = 1; front.ctx.clearRect(0, 0, front.cv.width, H); front.ctx.setTransform(1, 0, 0, 1, this.FM, 0);
+    cv = buf.cv; ctx = buf.ctx; setView(v); computeLight(); v.camera(t); NOSKY = true; SKYBACK = screenCv; FRONTCTX = front.ctx; FRONTBASE = null;
+    try { drawScene(t, dt); } finally { frontOff(); NOSKY = false; SKYBACK = null; FRONTCTX = null; cv = screenCv; ctx = screenCtx; }
+  },
+  blit(img, xOf, yOf, alpha, rows, mx) {                            // draw an image in horizontal strips, each moved by its own offset (no gaps, no overlap)
+    const g = screenCtx, n = rows || 108, step = H / n, m = mx || 0, iw = W + 2 * m; g.globalAlpha = alpha;
+    const ys = []; for (let i = 0; i <= n; i++) ys.push(Math.round(i * step));
+    const dy = yOf ? ys.map(y => Math.round(yOf(y))) : null;
+    for (let i = 0; i < n; i++) {
+      const y0 = ys[i], y1 = ys[i + 1], x = (xOf ? xOf((i + 0.5) / n) : 0) - m, d0 = y0 + (dy ? dy[i] : 0), d1 = y1 + (dy ? dy[i + 1] : 0);
+      if (y1 <= y0 || d1 <= d0 || x >= W || x + iw <= 0 || d0 >= H || d1 <= 0) continue;
+      g.drawImage(img, 0, y0, iw, y1 - y0, x, d0, iw, d1 - d0);
     }
+    g.globalAlpha = 1;
+  },
+  renderMove(t, dt) {
+    const e = this.ease(), ch = this.chain, d = this.dir, cur = this.cur, nxt = this.next;
+    cv = screenCv; ctx = screenCtx;
+    const sn = ch.map(v => this.snapCam(v, t)), A = sn[0], B = sn[sn.length - 1];
+    let cs, clipY = null;
+    if (this.mode === 'pan') {
+      let dh = ((B.heading - A.heading) % 360 + 360) % 360; if (d < 0) dh -= 360;      // the way round that matches the turn
+      cs = { heading: A.heading + dh * e, alt: lerp(A.alt, B.alt, e), dy: lerp(A.dy, B.dy, e), R: lerp(A.R, B.R, e), yh: lerp(A.yh, B.yh, e) };
+    } else {
+      const dh = wrap180(B.heading - A.heading);
+      cs = { heading: A.heading + dh * e, alt: lerp(A.alt, B.alt, e), dy: lerp(A.dy, B.dy, e), R: lerp(A.R, B.R, e), yh: lerp(A.yh, B.yh, e) };
+    }
+    // 1. the sky, once, for the interpolated camera
+    this.applyCam(cs); SKYRAYS = lerp(A.rays, B.rays, e); SKYMUL = 1;
+    setView(nxt); computeLight();
+    skyPass(t); SKYRAYS = null;
+    // 2. the land
+    if (this.mode === 'pan') {
+      // The views overlap by a short feathered band, so the join is a soft blend between skylines that were built to meet,
+      // not a hard edge. Land rows move at their own speeds (far slowest); near trees move as whole pieces at the near speed.
+      const nHop = ch.length - 1, F = Math.round(0.12 * H), S1 = W - F, pF = 0.85;
+      const gOn = smooth(0, 0.08, e), gOut = 1 - smooth(0.9, 1, e), ramp = 1 - smooth(0.92, 1, e);
+      const oLand = ym => Math.round(nHop * S1 * Math.pow(e, lerp(1.22, 0.85, ym))), oFront = Math.round(nHop * W * Math.pow(e, pF));
+      const oLo = nHop * S1 * Math.pow(e, 1.22), oHi = nHop * S1 * Math.pow(e, 0.85);
+      ch.forEach((v, k) => {
+        const landOn = k * S1 > oLo - W && k * S1 < oHi + W, frontOn_ = Math.abs(k * W - oFront) < W + this.FM;
+        if (!landOn && !frontOn_) return;                              // only the views that are on screen
+        this.drawLand(v, this.buf[k], this.bufF[k], t, dt);
+        let img = this.buf[k].cv;
+        if (k > 0) {                                                   // the leading edge fades in over the previous view's edge
+          const sc = this.scratch.ctx; sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1; sc.clearRect(0, 0, W, H); sc.drawImage(img, 0, 0);
+          sc.globalCompositeOperation = 'destination-in'; const gr = sc.createLinearGradient(0, 0, F, 0); gr.addColorStop(0, `rgba(0,0,0,${1 - ramp})`); gr.addColorStop(1, 'rgba(0,0,0,1)');
+          sc.fillStyle = gr; sc.fillRect(0, 0, W, H); sc.globalCompositeOperation = 'source-over'; img = this.scratch.cv;
+        }
+        const aOut = k < nHop ? gOut : 1;                               // the edge of the view being left fades as the new one settles in
+        if (landOn) this.blit(img, ym => d * (k * S1 - oLand(ym)), null, (k > 0 ? gOn : 1) * aOut);
+        if (frontOn_) this.blit(this.bufF[k].cv, () => d * (k * W - oFront), null, (k > 0 ? gOn : 1) * aOut, 1, this.FM);
+      });
+    } else {
+      const isSide = v => v.id !== 'up' && v.id !== 'down', other = v => v === cur ? nxt : cur, csOf = v => sn[ch.indexOf(v)];
+      ch.forEach((v, k) => {
+        if (v.id === 'up') return;                                       // the zenith view is all sky
+        const o = other(v), co = csOf(o), cv0 = csOf(v);
+        this.drawLand(v, this.buf[k], this.bufF[k], t, dt);
+        if (isSide(v)) {                                                 // the horizon view slides away (up: down off the bottom; down: up off the top), thinning out
+          const lam = v === cur ? e : 1 - e, yhNow = lerp(cv0.yh, co.yh, lam), al = 1 - smooth(0.5, 0.92, lam);
+          let D = yhNow - cv0.yh; if (o.id === 'up') D += Math.max(0, H - (co.yh - cv0.yh)) * lam * lam * lam;
+          this.blit(this.buf[k].cv, null, y => D * (1 + 0.2 * smooth(HOR * H, H, y)), al);
+          this.blit(this.bufF[k].cv, null, () => D * 1.2, al, 108, this.FM);
+        } else {                                                         // the cutaway's ground rises from below until its surface is the horizon
+          const mu = v === nxt ? e : 1 - e, gap = Math.max(0, 1.05 * H - co.yh) * Math.pow(1 - mu, 1.8);
+          this.blit(this.buf[k].cv, null, () => gap, 1);
+          if (gap > 1) screenCtx.drawImage(this.buf[k].cv, 0, 0, W, 1, 0, 0, W, gap);      // the ponderosa's trunk keeps rising off the top of the screen
+          clipY = cs.yh;
+        }
+      });
+    }
+    // 3. weather in front, once
+    setView(nxt); computeLight();
+    ctx = screenCtx; cv = screenCv;
+    if (clipY != null) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, Math.max(0, clipY)); ctx.clip(); }
+    Precip.draw();
+    if (clipY != null) ctx.restore();
+    if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
   },
   debug() {
     const top = Object.entries(this.scores).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => id + ' ' + v.toFixed(1) + (this.why[id] ? ' (' + this.why[id][1] + ')' : '')).join(', ');
@@ -2913,6 +3128,7 @@ function frame(now) {
   if (North.G) withView(North, () => { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
   Sky.update(dt); Precip.update(dt);
+  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt);
 
   const black = S.night.black;
   if (black > 0.995) {                                    // near-black: faint stars + clock only
@@ -2920,7 +3136,7 @@ function frame(now) {
     if (S.wx.cover < 0.7) main.drawStars(realT, 0.32 * (1 - S.wx.cover), 3.2);
     ClockFace.draw(ms, realT, dt); drawDebug(); return;
   }
-  if (Director.state === 'move') Director.renderMove(realT, dt); else drawScene(realT, dt);
+  if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); drawOverlay(); }
   if (S.night.dim < 1 || black > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(1 - S.night.dim * (1 - black))})`; ctx.fillRect(0, 0, W, H); }
   if (black > 0.05 && S.wx.cover < 0.7) main.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
   ClockFace.draw(ms, realT, dt);
@@ -2928,13 +3144,7 @@ function frame(now) {
 }
 
 function drawSceneUp(t, dt) {
-  const U = VIEW;
-  U.drawSky(); U.drawMilkyWay(); U.drawStars(t); U.drawAurora(t);
-  U.drawSunMoon(); Sky.drawMeteors();
-  U.drawClouds(dt); Sky.drawBolt();
-  U.drawGround();
-  Precip.draw();
-  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  skyPass(t);                                                      // the full sky: gradient, Milky Way, stars, aurora, sun and moon, meteors, clouds, treeline ring
 }
 
 function drawScene(t, dt) {
@@ -2944,14 +3154,8 @@ function drawScene(t, dt) {
   if (VIEW.id === 'south') return drawSceneSouth(t, dt);
   if (VIEW.id === 'down') return drawSceneDown(t, dt);
   const N = VIEW, wx = S.wx;
-  N.drawSky();
-  N.drawStars(t);
-  Sky.drawRainbow();
-  N.drawSunMoon();
-  Sky.drawMeteors();
+  skyPass(t);
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);
-  N.drawClouds(dt);
-  Sky.drawBolt();
   N.layer('far', N.par.far);
   N.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   N.layer('mid', N.par.mid);
@@ -2991,11 +3195,19 @@ function drawScene(t, dt) {
   ctx.stroke(); ctx.fillStyle = rgb(cat);
   for (const r of G.reeds) if (r.cat) { const x = N.sx(r.lx, parN) + (r.lean + Math.sin(t * 1.4 + r.ph) * sway * 4) * r.h * H, y = r.base * H + cam.dy * parN - r.h * H; ctx.beginPath(); ctx.ellipse(x, y + 0.008 * H, 0.0035 * H, 0.011 * H, 0, 0, TAU); ctx.fill(); }
   const drawSprite = (sp, lx, baseY, k, phase) => { if (!sp) return; ctx.save(); ctx.translate(N.sx(lx, parN), baseY * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + phase) * k, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); };
+  frontOn();
   drawSprite(N.sprites.snag, G.snag.lx, G.snag.base, 0, 0);
   for (const a of Actors.list) if (a.kind === 'owl') a.draw(t);
   drawSprite(N.sprites.birch, G.birch.lx, G.birch.base, sway * 0.8, 2);
   for (const tr of G.nearTrees) drawSprite(N.sprites['n' + tr.s], tr.lx, tr.base, sway * 0.5, tr.s);
+  frontOff();
+}
+
+function drawOverlay() {                                           // weather in front of everything, drawn once on the finished frame
+  const clip = VIEW.id === 'down' ? VIEW.G.yW + cam.dy : null;     // the cutaway's rain and snow stay in the sky strip
+  if (clip != null) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, clip); ctx.clip(); }
   Precip.draw();
+  if (clip != null) ctx.restore();
   if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
 }
 
