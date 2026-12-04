@@ -231,14 +231,14 @@ const STARS = (() => {
 // Annual meteor showers: [month, day, peak rate/min on screen, RA, Dec, half-width days]
 const SHOWERS = [
   [1, 3, 0.7, 230, 49, 1.2], [4, 22, 0.25, 271, 34, 1.5], [5, 6, 0.3, 338, -1, 3], [8, 12, 0.9, 48, 58, 3],
-  [10, 21, 0.3, 95, 16, 3], [11, 17, 0.25, 152, 22, 2], [12, 14, 1.0, 112, 33, 2], [12, 22, 0.2, 217, 76, 1.2],
+  [10, 21, 0.3, 95, 16, 3], [11, 17, 0.25, 152, 22, 2], [12, 14, 2.4, 112, 33, 1.3], [12, 22, 0.2, 217, 76, 1.2],
 ];
 
 // ---------------------------------------------------------------- calendar
 function seasonOf(d) { const m = d.getMonth() + 1; return (m === 11 || m === 12 || m <= 2) ? 'winter' : m <= 5 ? 'spring' : m <= 8 ? 'summer' : 'autumn'; }
 function holidaysOf(d) {
   const m = d.getMonth() + 1, day = d.getDate(), s = new Set();
-  if (m === 12 || (m === 1 && day === 1)) s.add('winterLights');
+  if (m === 12) s.add('winterLights');                              // all of December, gone on the 1st of January
   if (m === 12 && day === 24) s.add('christmasEve');
   if (m === 10) s.add('pumpkins');
   if (m === 7 && day <= 5) s.add('flags');
@@ -2601,6 +2601,11 @@ const Ambient = {
       ctx.fillStyle = rgb(wall); ctx.fillRect(x - w / 2, y - 0.009 * H, w, 0.009 * H);
       ctx.fillStyle = rgb(roof); ctx.beginPath(); ctx.moveTo(x - w * 0.62, y - 0.008 * H); ctx.lineTo(x, y - 0.019 * H); ctx.lineTo(x + w * 0.62, y - 0.008 * H); ctx.closePath(); ctx.fill();
       this.smoke(x + w * 0.2, y - 0.017 * H, t, seed + i * 3, 1);
+      if (S.hol.has('winterLights') && S.sun.alt < 3) {                 // December lights under the eaves
+        const cols = [[255, 70, 60], [80, 220, 110], [255, 196, 70], [90, 150, 255]];
+        for (let k = 0; k < 5; k++) { const lx = x - w * 0.55 + k * w * 0.275, ly = y - 0.0085 * H + (k % 2) * 0.001 * H, tw = 0.75 + 0.25 * Math.sin(t * 1.3 + k * 1.7 + i);
+          ctx.fillStyle = rgb(cols[(k + i) % 4], 0.3 * tw); ctx.beginPath(); ctx.arc(lx, ly, 0.005 * H, 0, TAU); ctx.fill(); ctx.fillStyle = rgb(cols[(k + i) % 4], tw); ctx.beginPath(); ctx.arc(lx, ly, 0.0019 * H, 0, TAU); ctx.fill(); }
+      }
     }
   },
   shed(t, tr, x, baseY, hpx) {                                      // a load of snow slides off a tree now and then
@@ -2627,7 +2632,7 @@ const Sky = {
   },
   update(dt) {
     const can = L.starVis > 0.25 && S.night.black < 0.9;
-    const rate = (TUNE.meteorsPerMin + S.shower.rate) * (VIEW.meteorMul || 1) * (PV.moment === 'meteors' ? 12 : 1) / 60;
+    const rate = (TUNE.meteorsPerMin + S.shower.rate * (VIEW.id === 'up' ? 1 : 0.35)) * (VIEW.meteorMul || 1) * (PV.moment === 'meteors' ? 12 : 1) / 60;
     if (can && Math.random() < rate * dt) this.spawnMeteor(false);
     for (const m of this.meteors) m.u += dt / m.dur;
     this.meteors = this.meteors.filter(m => m.u < 1);
@@ -2992,6 +2997,7 @@ function skyPass(t) {                                               // the whole
   North.drawSunMoon(); Sky.drawMeteors();
   const rk = SKYRAYS == null ? (VIEW.hasRays ? 1 : 0) : SKYRAYS;
   if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
+  for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);   // Christmas Eve: the sleigh crosses the sky, whichever way we are facing
   SkyClouds.draw();
   if (L.oc > 0.35) {                                                // overcast deck
     const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
@@ -3063,6 +3069,7 @@ Object.assign(Director, {
     if (East.G && East.millSteam() > 0.7) add('east', 2, 'mill shift change');
     add('south', 1.5 * (1 - wx.cover) * smooth(3, 10, S.sun.alt), 'golden hills');
     add('east', 1.2 * night * (S.hol.has('winterLights') ? 1.6 : 1), 'town lights');
+    if (S.hol.has('winterLights') && night > 0.3 && S.t.getHours() < 22) add('east', 3.2 * night, 'December lights');          // December evenings: the valley, lit up
     add('north', 1.5 * night * L.moonUp, 'moonlit lake');
     const cold = S.season === 'winter' ? clamp((24 - wx.temp24) / 14) : 0;                                           // deep winter, cold snap: look down at the hibernators
     if (cold > 0.05) add('down', 7 * cold, 'cold snap');
@@ -3285,7 +3292,8 @@ function frame(now) {
 
   // each view in play: light state -> repaint cached layers when it moves enough, and tick its own routines
   for (const v of Director.active()) withView(v, () => { computeLight(); lightRefresh(v, realT); if (v.update) v.update(dt, ms, realT); });
-  if (North.G) withView(North, () => { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
+  for (const a of Actors.list) if (a.kind === 'santa') a.update(dt, ms);          // the sleigh flies over every view, so it doesn't wait for the lake to be built
+  if (North.G) withView(North, () => { for (const a of Actors.list) if (a.kind !== 'santa') a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
   Sky.update(dt); Precip.update(dt);
   SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms);
@@ -3315,7 +3323,6 @@ function drawScene(t, dt) {
   if (VIEW.id === 'down') return drawSceneDown(t, dt);
   const N = VIEW, wx = S.wx;
   skyPass(t);
-  for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);
   N.layer('far', N.par.far); Ambient.ridgeSnow(N, N.G.far.pts, N.par.far, t);
   N.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   N.layer('mid', N.par.mid);
