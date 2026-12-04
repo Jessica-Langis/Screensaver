@@ -21,13 +21,17 @@
               valley mist, distant squalls. Also scores incoming weather for the director.
    Phase 4: the east view (the valley): sunrise, orchards, the logging-and-ski town with its
               routines (mill steam, school bus, freight trains, log trucks, ski hill lights).
+   Phase 5: the south view (the foothills): golden hills, pines, sagebrush, the trail winding down.
+   Phase 6: the director: scores the views and turns the camera (pan / tilt / dwell) between them.
+               No ?view= means the director runs; ?view=east pins the camera; ?view=east&director=1 starts there
+               and keeps running; ?dwell=10&pan=6 (seconds) speeds it up for testing.
    Pipeline (see DESIGN.md "Technical approach"):
      1. Inputs     clock, home location, weather feed + Kp feed (cached)
      2. World      sun/moon/stars, light state, season, weather effects,
                    holidays, seeded wildlife + rare events   (updated ~1/s)
-     3. Director   picks the view ("north", "up", "west" or "east"; scoring lands in Phase 6)
+     3. Director   picks the view ("north", "up", "west", "east" or "south"; scoring lands in Phase 6)
      4. Renderer   layers back to front from world state + camera
-   Preview:  ?view=north|up|west|east&hour=21.5&date=2026-12-24&speed=60&season=winter
+   Preview:  ?view=north|up|west|east|south&hour=21.5&date=2026-12-24&speed=60&season=winter
              &weather=snow|rain|clear|partly|overcast|fog|wind|thunderstorm|freezing
              &temp=12&moon=full|new|first-quarter|...&moment=deer|owl|eagle|swans|
              fireball|meteors|aurora|train|bus|steam|santa|rainbow|tracks&kp=6.5&debug=1&res=1440
@@ -53,10 +57,11 @@ const PV = {
   hour: qn('hour'), date: Q.get('date'), speed: qn('speed') || 1,
   season: Q.get('season'), weather: Q.get('weather'), temp: qn('temp'),
   moon: Q.get('moon'), view: Q.get('view') || 'north', moment: Q.get('moment'),
-  debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'),
+  debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'),
 };
 if (PV.moment === 'aurora' && PV.hour == null) PV.hour = 19;   // aurora needs a dark sky; 11 pm onward is the near-black mode
 const IS_PREVIEW = [...Q.keys()].length > 0;            // previews never write the weather cache
+const DIR_ON = !Q.has('view') || Q.get('director') === '1';   // a view in the URL pins the camera; no view means the director runs
 
 // ---------------------------------------------------------------- math / color / rng
 const PI = Math.PI, TAU = PI * 2, RAD = PI / 180;
@@ -430,8 +435,9 @@ function planDay(day0) {
 }
 
 // ---------------------------------------------------------------- canvas, camera, projection
-const cv = document.getElementById('c');
-const ctx = cv.getContext('2d', { alpha: false });
+const screenCv = document.getElementById('c');
+const screenCtx = screenCv.getContext('2d', { alpha: false });
+let cv = screenCv, ctx = screenCtx;                         // draw target: the screen, or an off-screen buffer while the director pans
 let W = 1920, H = 1080, cx = 960, HS = 1, RSKY = 600, pxPerDeg = 10;
 const cam = { mapX: 0, mapY: 0, heading: 0, alt: 30, dy: 0 };   // location on the world map + facing + tilt
 let BASIS = null, SKY_CY = 0;
@@ -512,10 +518,10 @@ function shade(alb, n, hi) {
 }
 const aer = (c, a) => mix(c, L.haze, clamp(a));
 
-// ---------------------------------------------------------------- director (Phase 1: one view)
+// ---------------------------------------------------------------- director (state and scoring live in the DIRECTOR section below)
 const Director = {
-  views: {}, current: null,
-  pick() { return this.views[PV.view] || this.views.north; },     // scoring lands in phase 6
+  views: {},
+  pick() { return this.views[PV.view] || this.views.north; },     // the starting view
 };
 
 // =====================================================================
@@ -1750,6 +1756,210 @@ function drawSceneEast(t, dt, ms) {
   if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
 }
 
+// =====================================================================
+//  SOUTH VIEW — the foothills (Phase 5), winter. Heading 180. Dry golden grass hills
+//  dusted with snow, ponderosa pines, sagebrush, and the trail switchbacking down from
+//  the lookout into the distance (the first travel route: DESIGN.md "Travel"). The winter
+//  sun crosses the middle of this view all day; sunrise and sunset sit at the far edges.
+// =====================================================================
+const smoothPath = (pts, n = 8) => {                               // Catmull-Rom through the control points
+  const out = [], f = (a, b, c2, d, t) => 0.5 * (2 * b + (-a + c2) * t + (2 * a - 5 * b + 4 * c2 - d) * t * t + (-a + 3 * b - 3 * c2 + d) * t * t * t);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let k = 0; k < n; k++) { const t = k / n; out.push([f(p0[0], p1[0], p2[0], p3[0], t), f(p0[1], p1[1], p2[1], p3[1], t)]); }
+  }
+  out.push(pts[pts.length - 1]); return out;
+};
+function ribbonFill(c, X, pts, widthFn, style) {                    // a ribbon of varying width along a polyline (H units)
+  const Lp = [], Rp = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)], a = Math.atan2(q[1] - o[1], q[0] - o[0]) + PI / 2, w = widthFn(p) / 2 * H;
+    Lp.push([X(p[0]) + Math.cos(a) * w, p[1] * H + Math.sin(a) * w]); Rp.push([X(p[0]) - Math.cos(a) * w, p[1] * H - Math.sin(a) * w]);
+  }
+  c.beginPath(); Lp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = Rp.length - 1; i >= 0; i--) c.lineTo(Rp[i][0], Rp[i][1]); c.closePath(); c.fillStyle = style; c.fill();
+}
+const sFarY = lx => 0.55 - 0.03 * fbm(lx * 2.2 + 3, 301, 4) - 0.035 * Math.exp(-Math.pow((lx + 0.7) / 0.35, 2)) - 0.02 * Math.exp(-Math.pow((lx - 0.8) / 0.3, 2));
+const sFar2Y = lx => 0.575 - 0.028 * fbm(lx * 2.8 + 8, 303, 4) - 0.02 * Math.exp(-Math.pow((lx - 0.4) / 0.35, 2));
+const sMidY = lx => 0.6 + 0.035 * fbm(lx * 3 + 4, 321, 4) - 0.03 * Math.exp(-Math.pow((lx - 0.25) / 0.4, 2)) + 0.012 * Math.sin(lx * 1.7) - 0.03 * smooth(0.7, 1.4, Math.abs(lx));
+const sSlopeY = lx => 0.705 + 0.03 * (fbm(lx * 2.5 + 9, 311, 3) - 0.5) * 2 + 0.018 * Math.sin(lx * 2.2 + 1) - 0.14 * smooth(0.55, 1.35, Math.abs(lx));
+const S_TRAIL = [[0.22, 1.04], [0.12, 0.95], [-0.2, 0.89], [-0.3, 0.84], [-0.05, 0.795], [0.28, 0.76], [0.2, 0.727], [-0.1, 0.705], [-0.02, 0.685], [0.0, 0.672]];
+const GRASS = [196, 158, 82], GRASS2 = [150, 118, 62];
+
+const South = {
+  id: 'south', heading: 180,
+  par: { far: 1.0, mid: 1.05, slope: 1.25, near: 1.5 },
+  clockAnchor: { lx: -0.62, y: 0.13 },
+  previewMoon: { alt: 38, az: 165 },
+  G: null, layers: {}, sprites: {}, dirtyQueue: [],
+  paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,
+  drawClouds: North.drawClouds, drawBand: North.drawBand, shift: North.shift, sx: North.sx, layer: North.layer,
+  camera: North.camera, refreshSome: North.refreshSome, refreshAll: North.refreshAll, drawRays: West.drawRays, drawSquall: West.drawSquall,
+
+  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'slope', 'clouds', 'trees']; },
+  refresh(name) {
+    if (name === 'trees') { for (const t of this.G.nearTrees) this.sprites['n' + t.s] = this.pineSprite(t.h * H, t.w * H, t.s); return; }
+    return North.refresh.call(this, name);
+  },
+
+  build() {
+    const G = this.G = {}, R = rngFor('south');
+    G.yW = 0.6 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
+    G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
+    const prof = (fn, amp, seed) => { const pts = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H; pts.push([px, (fn(lx) + (noise1(lx * 50, seed) - 0.5) * amp) * H]); } return pts; };
+    G.far = { y0: 0.4 * H, y1: 0.82 * H, pts: prof(sFarY, 0.006, 331), pts2: prof(sFar2Y, 0.006, 333) };
+    G.mid = { y0: 0.5 * H, y1: 0.82 * H, pts: prof(sMidY, 0.008, 341) };
+    G.slope = { y0: 0.6 * H, y1: 1.06 * H, pts: prof(sSlopeY, 0.006, 351) };
+    G.nearTrees = [{ lx: -1.0, base: 1.0, h: 1.0, w: 0.36, s: 41 }, { lx: 0.98, base: 1.0, h: 0.95, w: 0.34, s: 43 }, { lx: -0.64, base: 0.985, h: 0.5, w: 0.2, s: 45 }, { lx: 0.66, base: 0.99, h: 0.42, w: 0.18, s: 47 }];
+    G.spitTrees = [];
+    G.lights = []; for (let i = 0; i < 4; i++) { const lx = -0.8 + R() * 1.6; G.lights.push({ lx, y: sMidY(lx) + 0.015 + R() * 0.03, ph: R() * TAU }); }      // far ranch lights
+    G.veils = []; for (let i = 0; i < 4; i++) G.veils.push({ x: R() * W * 1.4, y0: (0.14 + R() * 0.14) * H, w: (0.28 + R() * 0.2) * H, h: (0.3 + R() * 0.12) * H, sp: 0.6 + i * 0.22 });
+    buildClouds(G); buildBands(G);
+    for (const k of ['far', 'mid', 'slope']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
+    this.sprites = {}; this.markDirty();
+  },
+
+  // ---------- cached layers ----------
+  paint_far(c) {                                                   // two distant ridges of dry hills, snow in the gullies, heavy haze
+    const G = this.G, a = 0.5 + L.hazeAmt * 0.45, base = aer(shade([176, 146, 92], [0, 0.15, 0.95]), a), snow = aer(shade(SNOW, [0, 0.2, 0.95]), a), dark = aer(shade([96, 98, 74], [0, 0.4, 0.85]), a);
+    const poly = (pts, yb) => { c.beginPath(); c.moveTo(pts[0][0], yb); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(pts[pts.length - 1][0], yb); c.closePath(); };
+    poly(G.far.pts, G.far.y1); let gr = c.createLinearGradient(0, 0.45 * H, 0, 0.62 * H); gr.addColorStop(0, rgb(mix(base, snow, 0.4))); gr.addColorStop(1, rgb(mix(base, L.haze, 0.55))); c.fillStyle = gr; c.fill();
+    const R = rngFor('farsnow'); c.save(); poly(G.far.pts, G.far.y1); c.clip(); c.fillStyle = rgb(snow, 0.55);
+    for (let i = 0; i < 40; i++) { const px = R() * G.LW, top = G.far.pts[Math.min(G.far.pts.length - 1, Math.round((px + G.step) / G.step))][1]; c.beginPath(); c.ellipse(px, top + (0.012 + R() * 0.04) * H, (0.012 + R() * 0.03) * H, (0.004 + R() * 0.01) * H, 0.5 - R(), 0, TAU); c.fill(); }
+    c.restore();
+    poly(G.far.pts2, G.far.y1); gr = c.createLinearGradient(0, 0.5 * H, 0, 0.64 * H); gr.addColorStop(0, rgb(mix(dark, base, 0.45))); gr.addColorStop(1, rgb(mix(dark, L.haze, 0.45))); c.fillStyle = gr; c.fill();
+    const s = L.alpStr;
+    if (s > 0.02) { c.save(); poly(G.far.pts, G.far.y1); c.clip(); const g2 = c.createLinearGradient(0, 0.45 * H, 0, 0.62 * H); g2.addColorStop(0, rgb(ALPEN, 0.45 * s)); g2.addColorStop(1, rgb(ALPEN, 0)); c.fillStyle = g2; c.fillRect(0, 0.4 * H, G.LW, 0.25 * H); c.restore(); }
+    const k = smooth(16, 3, L.alt) * smooth(-5, -0.5, L.alt) * (1 - L.oc);        // sunrise and sunset sit at the far edges: warm rim along the skyline
+    if (k > 0.02) { const sx = G.LW / 2 + L.sunRel * pxPerDeg, g = c.createLinearGradient(sx - 0.5 * H, 0, sx + 0.5 * H, 0);
+      g.addColorStop(0, 'rgba(255,170,100,0)'); g.addColorStop(0.5, rgb([255, 176, 104], 0.8 * k)); g.addColorStop(1, 'rgba(255,170,100,0)');
+      c.strokeStyle = g; c.lineWidth = 0.004 * H; c.beginPath(); G.far.pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); }
+  },
+
+  paint_mid(c) {                                                   // the golden foothills: grass slopes, snow in the gullies, pine stands, a far trail
+    const G = this.G, a = 0.18 + L.hazeAmt * 0.5, gold = aer(shade(GRASS, [0, 0.15, 0.95]), a), olive = aer(shade([120, 104, 64], [0, 0.3, 0.9]), a), snow = aer(shade(SNOW, [0, 0.3, 0.95]), a);
+    const pine = aer(shade([30, 52, 40], [0, 0.6, 0.75]), a), cap = aer(shade(SNOW, [0, 0.4, 0.9]), a), pts = G.mid.pts;
+    c.beginPath(); c.moveTo(0, G.mid.y1); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.mid.y1); c.closePath();
+    const gr = c.createLinearGradient(0, 0.55 * H, 0, 0.76 * H); gr.addColorStop(0, rgb(gold)); gr.addColorStop(0.55, rgb(mix(gold, olive, 0.6))); gr.addColorStop(1, rgb(olive));
+    c.fillStyle = gr; c.fill(); c.save(); c.clip();
+    const R = rngFor('midpaint'), topAt = px => pts[Math.min(pts.length - 1, Math.max(0, Math.round((px + G.step) / G.step)))][1];
+    c.fillStyle = rgb(snow, 0.65);                                                           // snow lying in the gullies and on the shaded faces
+    for (let i = 0; i < 70; i++) { const px = R() * G.LW, y = topAt(px) + (0.01 + R() * 0.07) * H; c.beginPath(); c.ellipse(px, y, (0.015 + R() * 0.05) * H, (0.003 + R() * 0.008) * H, 0.25 - R() * 0.5, 0, TAU); c.fill(); }
+    for (let i = 0; i < 1100; i++) {                                                         // pine stands: clustered, thicker in the folds
+      const px = R() * G.LW, lx = (px - G.LW / 2) / H; if (fbm(lx * 3.4 + 2, 361, 3) < 0.5) continue;
+      const top = topAt(px), y = top + (0.012 + R() * 0.1) * H, s2 = (0.009 + R() * 0.014) * H * (0.7 + (y / H - 0.55) * 1.2);
+      c.fillStyle = rgb(pine, 0.92); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.34, y); c.lineTo(px + s2 * 0.34, y); c.closePath(); c.fill();
+      c.fillStyle = rgb(cap, 0.55); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.15, y - s2 * 0.6); c.lineTo(px + s2 * 0.15, y - s2 * 0.6); c.closePath(); c.fill();
+    }
+    c.restore();
+    const far = smoothPath([[0.0, 0.672], [0.07, 0.65], [0.02, 0.63], [0.08, 0.615]], 6);   // the trail keeps climbing over the first ridge
+    ribbonFill(c, G.X, far, p => 0.0035 + (p[1] - 0.6) * 0.03, rgb(mix(aer(shade([150, 114, 78], [0, 0.3, 0.9]), a), snow, 0.3)));
+    const k = smooth(16, 3, L.alt) * smooth(-5, -0.5, L.alt) * (1 - L.oc);
+    if (k > 0.02) { const sx = G.LW / 2 + L.sunRel * pxPerDeg, g = c.createLinearGradient(sx - 0.4 * H, 0, sx + 0.4 * H, 0);
+      g.addColorStop(0, 'rgba(255,190,110,0)'); g.addColorStop(0.5, rgb([255, 190, 110], 0.55 * k)); g.addColorStop(1, 'rgba(255,190,110,0)');
+      c.strokeStyle = g; c.lineWidth = 0.003 * H; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); }
+  },
+
+  paint_slope(c) {                                                 // the meadow in front: dry grass, snow drifts, sagebrush, rocks, and the switchbacking trail
+    const G = this.G, X = G.X, a = L.hazeAmt * 0.3, pts = G.slope.pts, gold = aer(shade(GRASS, [0, 0.15, 0.95]), a), g2 = aer(shade(GRASS2, [0, 0.15, 0.95]), a);
+    const snow = aer(shade(SNOW, [0, 0.3, 0.95]), a), shadow = aer(mulc(shade(SNOW, [0, 0.2, 0.6]), [0.82, 0.88, 1.06]), a), sage = aer(shade([128, 132, 100], [0, 0.4, 0.8]), a), rock = aer(shade([110, 106, 100], [0, 0.6, 0.7]), a);
+    c.beginPath(); c.moveTo(0, G.slope.y1); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.slope.y1); c.closePath();
+    const gr = c.createLinearGradient(0, 0.68 * H, 0, H); gr.addColorStop(0, rgb(mix(gold, L.haze, 0.18))); gr.addColorStop(0.4, rgb(gold)); gr.addColorStop(1, rgb(mix(g2, [60, 46, 30], 0.35)));
+    c.fillStyle = gr; c.fill(); c.save(); c.clip();
+    const R = rngFor('slopepaint'), edge = px => pts[Math.min(pts.length - 1, Math.max(0, Math.round((px + G.step) / G.step)))][1], kf = y => 0.55 + (y / H - 0.68) * 2.4;
+    c.fillStyle = rgb(snow, 0.72);                                                           // drifts and wind-scoured snow patches
+    for (let i = 0; i < 26; i++) { const px = R() * G.LW, y = edge(px) + (0.015 + R() * 0.3) * H, k = kf(y); c.beginPath(); c.ellipse(px, y, (0.03 + R() * 0.08) * H * k, (0.005 + R() * 0.009) * H * k, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(shadow, 0.5); c.beginPath(); c.ellipse(px, y + 0.004 * H * k, (0.04 + R() * 0.05) * H * k, 0.003 * H * k, 0, 0, TAU); c.fill(); c.fillStyle = rgb(snow, 0.72); }
+    const tuft = (px, y, k) => { const n = 3 + (R() * 3 | 0); c.lineWidth = 0.0017 * H * k; c.lineCap = 'round';
+      for (let j = 0; j < n; j++) { const dx = (j - n / 2) * 0.004 * H * k, len = (0.012 + R() * 0.014) * H * k, lean = (R() - 0.5) * 0.012 * H * k; c.strokeStyle = rgb(j % 2 ? gold : mix(g2, gold, 0.4)); c.beginPath(); c.moveTo(px + dx, y); c.quadraticCurveTo(px + dx + lean * 0.3, y - len * 0.6, px + dx + lean, y - len); c.stroke(); } };
+    for (let i = 0; i < 1300; i++) { const px = R() * G.LW, y = edge(px) + (0.01 + Math.pow(R(), 1.4) * 0.34) * H; tuft(px, y, kf(y)); }
+    for (let i = 0; i < 34; i++) { const px = R() * G.LW, y = edge(px) + (0.03 + R() * 0.3) * H, k = kf(y), r = (0.012 + R() * 0.012) * H * k;     // sagebrush mounds
+      c.fillStyle = rgb(shadow, 0.5); c.beginPath(); c.ellipse(px, y + r * 0.2, r * 1.3, r * 0.3, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(sage); c.beginPath(); c.ellipse(px, y - r * 0.4, r, r * 0.62, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(mix(sage, gold, 0.4), 0.8); c.beginPath(); c.ellipse(px + r * 0.2, y - r * 0.55, r * 0.55, r * 0.3, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(snow, 0.85); c.beginPath(); c.ellipse(px, y - r * 0.9, r * 0.6, r * 0.18, 0, 0, TAU); c.fill(); }
+    for (let i = 0; i < 16; i++) { const px = R() * G.LW, y = edge(px) + (0.05 + R() * 0.3) * H, k = kf(y), rx = (0.01 + R() * 0.02) * H * k, ry = rx * 0.55;   // rocks
+      c.fillStyle = rgb(rock); c.beginPath(); c.ellipse(px, y, rx, ry, 0, PI, TAU); c.fill(); c.fillRect(px - rx, y - 0.001 * H, rx * 2, 0.003 * H * k);
+      c.fillStyle = rgb(snow, 0.85); c.beginPath(); c.ellipse(px - rx * 0.1, y - ry * 0.8, rx * 0.7, ry * 0.4, 0, PI, TAU); c.fill(); }
+    c.restore();
+    // ---- the trail: worn dirt with snow dusting its edges, widening toward the camera
+    const tp = smoothPath(S_TRAIL, 10), tw = p => 0.006 + (p[1] - 0.64) * 0.115;
+    ribbonFill(c, X, tp, p => tw(p) * 1.35, rgb(snow, 0.55));                                // snowy edges
+    ribbonFill(c, X, tp, tw, rgb(aer(shade([150, 114, 78], [0, 0.3, 0.9]), a)));
+    ribbonFill(c, X, tp, p => tw(p) * 0.45, rgb(aer(shade([112, 84, 58], [0, 0.3, 0.9]), a), 0.8)); // worn centre
+    { const cx0 = X(-0.3), cy0 = 0.842 * H, k = kf(cy0);                                       // a cairn at the switchback
+      for (const [dx, dy, rx, ry] of [[0, 0, 0.011, 0.0065], [0.0005, -0.0085, 0.0085, 0.0055], [-0.0004, -0.0155, 0.0058, 0.0042]]) { c.fillStyle = rgb(rock); c.beginPath(); c.ellipse(cx0 + dx * H * k, cy0 + dy * H * k, rx * H * k, ry * H * k, 0, 0, TAU); c.fill(); c.fillStyle = rgb(snow, 0.7); c.beginPath(); c.ellipse(cx0 + dx * H * k, cy0 + (dy - ry * 0.6) * H * k, rx * 0.7 * H * k, ry * 0.3 * H * k, 0, PI, TAU); c.fill(); } }
+    { const px = X(0.34), py = 0.968 * H, k = kf(py), wood = aer(shade([112, 84, 60], [0, 0.8, 0.6]), a);   // trail sign
+      c.fillStyle = rgb(shadow, 0.5); c.beginPath(); c.ellipse(px, py + 0.002 * H, 0.012 * H * k, 0.003 * H * k, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(wood); c.fillRect(px - 0.0022 * H * k, py - 0.06 * H * k, 0.0044 * H * k, 0.06 * H * k);
+      c.fillRect(px - 0.02 * H * k, py - 0.062 * H * k, 0.042 * H * k, 0.016 * H * k); c.fillStyle = rgb(snow, 0.85); c.fillRect(px - 0.021 * H * k, py - 0.065 * H * k, 0.044 * H * k, 0.004 * H * k);
+      c.fillStyle = rgb(scl(wood, 0.55)); c.fillRect(px - 0.012 * H * k, py - 0.057 * H * k, 0.024 * H * k, 0.0025 * H * k); }
+  },
+
+  pineSprite(h, w, seed) {                                         // ponderosa: tall orange trunk, a high ragged crown
+    const pad = w * 0.15, c = mk(w + pad * 2, h + pad), m = c.getContext('2d'), R = mulberry32(seed * 7919 + 3), x = c.width / 2, base = h + pad * 0.6;
+    const bark = shade([132, 78, 46], [0.4, 0.7, 0.6]), barkD = shade([84, 52, 36], [0, 0.8, 0.4]), needle = shade([36, 62, 40], [0, 0.7, 0.7]), needleL = shade([62, 96, 54], [0.5, 0.6, 0.6]), snow = shade(SNOW, [0, 0.4, 0.92]);
+    m.fillStyle = rgb(bark); m.beginPath(); m.moveTo(x - w * 0.05, base); m.lineTo(x - w * 0.024, base - h * 0.92); m.lineTo(x + w * 0.024, base - h * 0.92); m.lineTo(x + w * 0.055, base); m.closePath(); m.fill();
+    m.strokeStyle = rgb(barkD, 0.7); m.lineWidth = w * 0.012; for (let i = 0; i < 7; i++) { const t = i / 7, xx = x + (t - 0.5) * w * 0.07; m.beginPath(); m.moveTo(xx, base - h * (0.05 + R() * 0.1)); m.lineTo(xx + (R() - 0.5) * w * 0.01, base - h * (0.4 + R() * 0.45)); m.stroke(); }
+    m.lineCap = 'round';
+    const clump = (cx0, cy0, sz) => {
+      for (let k = 0; k < 6; k++) { const ex = cx0 + (R() - 0.5) * sz * 1.5, ey = cy0 + (R() - 0.5) * sz * 0.45; m.fillStyle = rgb(needle); m.beginPath(); m.ellipse(ex, ey, sz * (0.4 + R() * 0.25), sz * 0.2, 0, 0, TAU); m.fill(); }
+      m.fillStyle = rgb(needleL, 0.5); m.beginPath(); m.ellipse(cx0 + sz * 0.2, cy0 - sz * 0.12, sz * 0.55, sz * 0.13, 0, 0, TAU); m.fill();
+      m.fillStyle = rgb(snow, 0.85); m.beginPath(); m.ellipse(cx0 - sz * 0.1, cy0 - sz * 0.22, sz * 0.5, sz * 0.09, 0, 0, TAU); m.fill();
+    };
+    for (let i = 0; i < 8; i++) {
+      const t = 0.5 + 0.43 * (i / 7), side = i % 2 ? 1 : -1, reach = w * (0.2 + R() * 0.2) * (1 - (t - 0.5) * 0.9), by = base - h * t, bx = x + side * reach;
+      m.strokeStyle = rgb(barkD); m.lineWidth = w * 0.022 * (1.1 - t * 0.5); m.beginPath(); m.moveTo(x, by + h * 0.02); m.quadraticCurveTo(x + side * reach * 0.5, by - h * 0.01, bx, by - h * 0.012); m.stroke();
+      clump(bx, by - h * 0.018, w * (0.17 + R() * 0.05));
+    }
+    clump(x, base - h * 0.95, w * 0.2);
+    return { c, ax: x, ay: base };
+  },
+
+  drawLights(t) {                                                  // a few ranch windows far off in the folds of the hills
+    const on = smooth(2, -4, S.sun.alt) * (1 - S.wx.fog * 0.5); if (on < 0.02) return;
+    const par = this.par.mid;
+    for (const l of this.G.lights) {
+      const x = this.sx(l.lx, par), y = l.y * H + cam.dy * par, tw = 0.85 + 0.15 * Math.sin(t * 1.1 + l.ph), r = 0.0035 * H;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 4); g.addColorStop(0, `rgba(255,190,110,${(0.35 * on * tw).toFixed(3)})`); g.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8); ctx.fillStyle = `rgba(255,208,134,${(on * tw).toFixed(3)})`; ctx.fillRect(x - r * 0.7, y - r * 0.5, r * 1.4, r);
+    }
+  },
+
+  drawShadows(t) {                                                 // cloud shadows drifting across the hills in the real wind
+    const k = S.wx.cover * smooth(2, 12, S.sun.alt) * (S.wx.precip === 'none' ? 1 : 0.5) * (1 - S.wx.cover * 0.5); if (k < 0.04) return;
+    const dir = Math.sign(windX() || 1), span = W * 1.5;
+    for (let i = 0; i < 4; i++) {
+      const x = (((i * 0.37 * W + t * dir * 0.01 * H * (0.6 + i * 0.2)) % span) + span) % span - 0.25 * W, y = (0.66 + i * 0.07) * H + cam.dy;
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.16); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.42 * H);
+      g.addColorStop(0, `rgba(10,16,30,${(0.26 * k).toFixed(3)})`); g.addColorStop(1, 'rgba(10,16,30,0)'); ctx.fillStyle = g; ctx.fillRect(-0.42 * H, -0.42 * H, 0.84 * H, 0.84 * H); ctx.restore();
+    }
+  },
+};
+Director.views.south = South;
+
+function drawSceneSouth(t, dt) {
+  const V = VIEW, wx = S.wx, G = V.G, par = V.par;
+  V.drawSky(); V.drawStars(t); Sky.drawRainbow(); V.drawSunMoon(); Sky.drawMeteors();
+  V.drawRays(t);
+  V.drawClouds(dt); Sky.drawBolt();
+  V.layer('far', par.far);
+  V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
+  V.layer('mid', par.mid);
+  V.drawLights(t);
+  V.drawSquall(t);
+  V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.1 * smooth(8, -2, S.sun.alt) * (1 - wx.cover)), dt);
+  V.drawShadows(t);
+  V.layer('slope', par.slope);
+  V.drawBand(2, clamp(wx.fog * 0.45), dt);
+  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  for (const tr of G.nearTrees) {
+    const sp = V.sprites['n' + tr.s]; if (!sp) continue;
+    ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.5 + tr.s) * sway * 0.4, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+  }
+  Precip.draw();
+  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+}
+
 // ---------------------------------------------------------------- wind helper
 function windX() { const toward = (S.wx.windDir + 180) * RAD, rel = toward - VIEW.heading * RAD; return Math.sin(rel) * S.wx.wind; } // mph, +right
 
@@ -2206,14 +2416,14 @@ const ClockFace = {
     return col;
   },
   draw(t, realT, dt) {
-    const N = VIEW, black = S.night.black, capK = lerp(1, 0.58, black) * lerp(0.85, 1, S.night.dim);
+    const AN = Director.anchor(), black = S.night.black, capK = lerp(1, 0.58, black) * lerp(0.85, 1, S.night.dim);
     const digitH = 0.09 * H, fs = Math.round(digitH / 0.7), dfs = Math.round(0.022 * H / 0.7);
     const d = S.t, h12 = d.getHours() % 12 || 12, tstr = h12 + ':' + pad2(d.getMinutes());
     const dstr = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ', ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getDate();
     const wide = 1 + black * 1.6;                                    // drift wider in the near-black hours
     const dx = (0.03 * Math.sin(TAU * realT / (23 * 60)) + 0.012 * Math.sin(TAU * realT / (7.3 * 60) + 1)) * H * wide;
     const dy = (0.009 * Math.sin(TAU * realT / (17 * 60) + 2) + 0.004 * Math.sin(TAU * realT / (5.1 * 60))) * H * wide;
-    const x = Math.max(0.2 * H, cx + N.clockAnchor.lx * H) + dx, y = N.clockAnchor.y * H + dy;
+    const x = Math.max(0.2 * H, cx + AN.lx * H) + dx, y = AN.y * H + dy;
     const boxW = 0.42 * H, boxH = 0.2 * H;
     if (realT - this.lastSample > 1) { this.sample(x - boxW * 0.4, y - digitH * 0.6, boxW * 0.8, digitH * 1.5); this.lastSample = realT; }
     const tgt = this.target(capK);
@@ -2244,12 +2454,141 @@ const ClockFace = {
 // =====================================================================
 //  FRAME
 // =====================================================================
-let lastLightKey = null, lastRefresh = 0, dayPlanned = '', realStart = performance.now(), lastFrame = 0, debugTxt = '';
+// =====================================================================
+//  DIRECTOR (Phase 6) — the curious camera. Every few minutes it scores the five views and turns
+//  toward the most interesting one: a slow pan between compass views (20-40 s, eased, far layers
+//  slower than near ones), a tilt to and from the full-sky view, then a dwell of 3-8 minutes.
+//  Scores are weighted, not fixed (DESIGN.md "What pulls the camera's attention"); a small stable
+//  random factor (seeded by weekday + hour + view) gives it habits that repeat week to week.
+//  A view given in the URL (?view=...) pins the camera there, so previews still work; add
+//  ?director=1 to keep the director running from that view. ?dwell=SECONDS and ?pan=SECONDS speed it up for testing.
+// =====================================================================
+function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
+function withView(v, fn) { const pv = VIEW; setView(v); try { return fn(); } finally { setView(pv); } }
+function lightRefresh(v, realT) {                                   // repaint a view's cached layers when the light has moved enough
+  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), S.wx.freshSnow, S.wx.precip, (S.ice * 20 | 0), S.season].join('|');
+  if (lk !== v._lk && realT - (v._lr || -9) > 0.4) { v._lk = lk; v._lr = realT; v.markDirty(); }
+  v.refreshSome(2);
+}
+
+Object.assign(Director, {
+  on: DIR_ON, cur: null, next: null, state: 'idle', p: 0, startReal: 0, dur: 30, mode: 'pan', dir: 1, reason: '',
+  dwellEnd: 0, minEnd: 0, lastEval: -99, lastLeft: {}, scores: {}, special: {}, why: {}, buf: null,
+  ids: ['north', 'up', 'west', 'east', 'south'],
+
+  init() { this.dwellEnd = S.ms + this.dwellMs(S.ms); this.minEnd = S.ms + this.minDwellMs(); },
+  dwellMs(ms) { return PV.dwell != null ? PV.dwell * 1000 : (3 + 5 * hash1(Math.floor(ms / 6e4), 77)) * 60e3; },
+  minDwellMs() { return PV.dwell != null ? PV.dwell * 500 : 3 * 60e3; },
+  main() { return this.state === 'move' ? this.next : this.cur; },
+  active() { return this.next ? [this.cur, this.next] : [this.cur]; },
+  ready(v) { return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty; },
+  ease() { const p = this.p; return p * p * p * (p * (6 * p - 15) + 10); },
+  anchor() {                                                        // the clock stays put while the world turns, and glides to the new view's spot
+    const a = this.cur.clockAnchor; if (this.state !== 'move') return a;
+    const b = this.next.clockAnchor, e = this.ease(); return { lx: lerp(a.lx, b.lx, e), y: lerp(a.y, b.y, e) };
+  },
+  ensureBuilt(v) { const sz = W + 'x' + H; if (v._sz !== sz) { withView(v, () => { v.build(); computeLight(); }); v._sz = sz; v._lk = null; } },
+  resized() {
+    for (const id of this.ids) this.views[id]._sz = null;
+    this.buf = [0, 1].map(() => { const c = mk(W, H); return { cv: c, ctx: c.getContext('2d', { alpha: false }) }; });
+    this.state = 'idle'; this.next = null;
+  },
+  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.state = 'idle'; },
+
+  // ---- what is interesting right now
+  score(ms) {
+    const sc = {}, sp = {}, why = {}, add = (id, v, r) => { if (v <= 0) return; sp[id] += v; sc[id] += v; if (!why[id] || v > why[id][0]) why[id] = [v, r]; };
+    for (const id of this.ids) { sc[id] = 1 + 2.2 * rngFor('dir:' + id + ':' + S.t.getDay() + ':' + S.t.getHours())(); sp[id] = 0; }
+    const mn = 60e3, T = S.sunT || {}, night = smooth(3, -6, S.sun.alt), dark = L.starVis, wx = S.wx;
+    if (T.rise) { const d = (ms - T.rise) / mn; if (Math.abs(d) <= 30) add('east', 10 * (1 - 0.4 * Math.abs(d) / 30), 'sunrise'); else if (d > 30 && d <= 60) add('east', 4 * (1 - (d - 30) / 30), 'morning light'); }
+    if (T.set) { const d = (ms - T.set) / mn; if (d >= -60 && d <= 25) add('west', 9 * (d <= 0 ? 0.6 + 0.4 * (d + 60) / 60 : 1 - 0.4 * d / 25), 'sunset'); }
+    if (S.front.level > 0.05) add('west', 8 * S.front.level * (0.6 + 0.4 * S.front.west), 'front coming');
+    if (wx.thunder) add('west', 4, 'thunder');
+    if (wx.precip !== 'none' && wx.windDir >= 200 && wx.windDir <= 340) add('west', 2.5 * wx.intensity, 'storm from the west');
+    if (dark > 0.3) { add('up', S.aurora * 12 * dark, 'aurora'); add('up', Math.min(7, S.shower.rate * 7) * dark, 'meteors'); add('up', 1.5 * dark, 'stars'); }
+    if (S.season === 'autumn' && S.t.getDay() === 5 && S.t.getHours() >= 17 && S.t.getHours() < 22) add('east', 6, 'Friday football');
+    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) add('north', 8, 'Santa');
+    const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['deer', 'owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
+    if (wild || soon) add('north', wild ? 6 : 4, 'wildlife');
+    if (S.events.some(e => e.kind === 'train' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 4, 'freight train');
+    if (S.events.some(e => e.kind === 'bus' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 3, 'school bus');
+    if (East.G && East.millSteam() > 0.7) add('east', 2, 'mill shift change');
+    add('south', 1.5 * (1 - wx.cover) * smooth(3, 10, S.sun.alt), 'golden hills');
+    add('east', 1.2 * night * (S.hol.has('winterLights') ? 1.6 : 1), 'town lights');
+    add('north', 1.5 * night * L.moonUp, 'moonlit lake');
+    sc.south -= 1.2 * night;
+    return { sc, sp, why };
+  },
+
+  // ---- choose and move
+  evaluate(ms) {
+    const { sc, sp, why } = this.score(ms); this.scores = sc; this.special = sp; this.why = why;
+    const rec = id => { const d = this.lastLeft[id] == null ? null : ms - this.lastLeft[id]; return d == null ? -2 : 5 * Math.exp(-d / (25 * 60e3)) - Math.min(3, d / (20 * 60e3)); };   // just visited: less interesting; not seen for a while: curiosity grows
+    let best = null, bv = -1e9;
+    for (const id of this.ids) { if (id === this.cur.id) continue; const v = sc[id] - rec(id); if (v > bv) { bv = v; best = id; } }
+    const cur = this.cur.id;
+    if (ms >= this.dwellEnd) {
+      if (sp[cur] >= 6 && sc[cur] >= bv) { this.dwellEnd = ms + this.dwellMs(ms); return; }                         // something here is still worth watching
+      this.go(this.views[best], (why[best] && why[best][1]) || 'drifting');
+    } else if (ms >= this.minEnd && bv >= sc[cur] + 5) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
+  },
+  go(v, reason) {
+    this.ensureBuilt(v); v.markDirty(); this.next = v; this.state = 'prep'; this.reason = reason;
+    if (this.cur.id === 'up' || v.id === 'up') { this.mode = 'tilt'; this.dir = v.id === 'up' ? 1 : -1; this.dur = 16; }
+    else { const d = wrap180(v.heading - this.cur.heading); this.mode = 'pan'; this.dir = d >= 0 ? 1 : -1; this.dur = lerp(20, 40, Math.min(1, Math.abs(d) / 180)); }
+    if (PV.pan != null) this.dur = PV.pan;
+  },
+  finish(ms) {
+    this.lastLeft[this.cur.id] = ms; this.cur = this.next; this.next = null; this.state = 'idle';
+    this.dwellEnd = ms + this.dwellMs(ms); this.minEnd = ms + this.minDwellMs();
+  },
+  update(ms, realT, dt) {
+    if (!this.on) return;
+    const black = S.night.black;
+    if (this.state === 'move') { this.p = clamp((realT - this.startReal) / this.dur); if (this.p >= 1) this.finish(ms); }
+    if (black > 0.995 && !(this.cur.id === 'up' && this.state === 'idle')) { this.snapTo(this.views.up); return; }     // near-black: settle on the dim star view
+    if (this.state === 'prep') { if (this.ready(this.next)) { this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
+    if (this.state !== 'idle') return;
+    if (black > 0.5) {
+      if (this.cur.id !== 'up') this.go(this.views.up, 'night'); else { this.dwellEnd = ms + this.minDwellMs() * 2; this.minEnd = ms + this.minDwellMs(); }
+      return;
+    }
+    if (realT - this.lastEval >= (PV.dwell != null ? 2 : 10)) { this.lastEval = realT; this.evaluate(ms); }
+  },
+
+  // ---- drawing a move: both scenes render off-screen, then slide past each other in parallax strips
+  renderMove(t, dt) {
+    try {
+      [[this.cur, this.buf[0]], [this.next, this.buf[1]]].forEach(([v, b]) => { cv = b.cv; ctx = b.ctx; setView(v); computeLight(); v.camera(t); drawScene(t, dt); });
+    } finally { cv = screenCv; ctx = screenCtx; }
+    setView(this.next); computeLight();
+    const g = screenCtx, A = this.buf[0].cv, B = this.buf[1].cv, e = this.ease(), d = this.dir;
+    if (this.mode === 'tilt') {                                      // look up: the world slides down, the sky comes in from the top (and back)
+      const o = Math.round(H * e); g.drawImage(A, 0, d * o); g.drawImage(B, 0, d * (o - H));
+      const sy = d > 0 ? o : H - o, gr = g.createLinearGradient(0, sy, 0, sy + (d > 0 ? -1 : 1) * 0.06 * H); gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, Math.min(sy, sy + (d > 0 ? -1 : 1) * 0.06 * H), W, 0.06 * H);
+    } else {                                                         // turn: strips move at different rates, so far layers drift slowly and near ones sweep past
+      const N = 108, hh = H / N;
+      for (let i = 0; i < N; i++) {
+        const y = Math.floor(i * hh), h = Math.ceil(hh) + 1, o = Math.round(W * Math.pow(e, lerp(1.22, 0.85, (i + 0.5) / N)));
+        g.drawImage(A, 0, y, W, h, -d * o, y, W, h); g.drawImage(B, 0, y, W, h, d * (W - o), y, W, h);
+        const sx = d > 0 ? W - o : o, w = 0.05 * H, x0 = d > 0 ? sx - w : sx, gr = g.createLinearGradient(sx, 0, sx - d * w, 0);   // soft shadow on the outgoing side of the seam
+        gr.addColorStop(0, 'rgba(0,0,0,0.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x0, y, w, h);
+      }
+    }
+  },
+  debug() {
+    const top = Object.entries(this.scores).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => id + ' ' + v.toFixed(1) + (this.why[id] ? ' (' + this.why[id][1] + ')' : '')).join(', ');
+    return `dir ${this.on ? this.state : 'pinned'} ${this.cur.id}${this.next ? '>' + this.next.id + ' ' + ((this.p * 100) | 0) + '%' : ''} ${this.reason}  [${top}]`;
+  },
+});
+
+let dayPlanned = '', realStart = performance.now(), lastFrame = 0, debugTxt = '';
 function resize() {
   const dpr = window.devicePixelRatio || 1, vw = Math.max(1, innerWidth * dpr), vh = Math.max(1, innerHeight * dpr);
   H = Math.round(Math.min(vh, PV.res || TUNE.resCap)); W = Math.round(H * vw / vh);
-  cv.width = W; cv.height = H; cx = W / 2; HS = H / 1080; RSKY = (VIEW.rsky || 0.58) * H; pxPerDeg = RSKY * RAD;
-  VIEW.build(); computeLight(); VIEW.refreshAll(); ClockFace.key = '';
+  cv = screenCv; ctx = screenCtx; screenCv.width = W; screenCv.height = H; cx = W / 2; HS = H / 1080;
+  Director.resized(); const v = Director.cur; setView(v); Director.ensureBuilt(v);       // the other views build lazily, just before the camera turns to them
+  computeLight(); v.refreshAll(); ClockFace.key = '';
 }
 
 function updateWorld(ms, realT, dt) {
@@ -2259,6 +2598,7 @@ function updateWorld(ms, realT, dt) {
     S.day = dk; S.season = PV.season || seasonOf(S.t); S.look = lookFor(S.season); S.hol = holidaysOf(S.t);
     const d0 = new Date(S.t.getFullYear(), S.t.getMonth(), S.t.getDate()).getTime();
     S.events = planDay(d0).concat(planDay(d0 - 864e5).filter(e => e.start + e.dur > d0));
+    S.sunT = { rise: findCrossing(d0, -0.833, true), set: findCrossing(d0, -0.833, false) };
   }
   if (Math.abs(ms - S.lastAstro) > Math.min(5000, 2000 * PV.speed) || realT < 0.1) { updateAstro(ms); S.lastAstro = ms; }
   S.wxT = wxTarget(S.look);
@@ -2300,33 +2640,29 @@ function forceMoment() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  now = performance.now();                                // one timeline for the sim clock, the director and the animation
   const fpsCap = S.night.black > 0.995 ? TUNE.fpsBlack : TUNE.fps;
   if (now - lastFrame < 1000 / fpsCap - 2) return;
   const dt = Math.min(0.1, (now - (lastFrame || now)) / 1000); lastFrame = now;
   const realT = (now - realStart) / 1000, ms = SimClock.now();
   updateWorld(ms, realT, dt);
+  Director.update(ms, realT, dt);                         // choose the next view, advance a turn or tilt
 
-  VIEW.camera(realT);                                     // each view sets its own camera and drifts it slowly (burn-in)
-
-  // light state -> refresh cached layers when it moves enough
-  computeLight();
-  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), S.wx.freshSnow, S.wx.precip, (S.ice * 20 | 0), S.season].join('|');
-  if (lk !== lastLightKey && realT - lastRefresh > 0.4) { lastLightKey = lk; lastRefresh = realT; VIEW.markDirty(); }
-  VIEW.refreshSome(2);
-
-  if (VIEW.id === 'north') { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); }   // wildlife lives in the lake view
-  if (VIEW.update) VIEW.update(dt, ms, realT);
+  // each view in play: light state -> repaint cached layers when it moves enough, and tick its own routines
+  for (const v of Director.active()) withView(v, () => { computeLight(); lightRefresh(v, realT); if (v.update) v.update(dt, ms, realT); });
+  if (North.G) withView(North, () => { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
+  const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
   Sky.update(dt); Precip.update(dt);
 
   const black = S.night.black;
   if (black > 0.995) {                                    // near-black: faint stars + clock only
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (S.wx.cover < 0.7) VIEW.drawStars(realT, 0.32 * (1 - S.wx.cover), 3.2);
+    if (S.wx.cover < 0.7) main.drawStars(realT, 0.32 * (1 - S.wx.cover), 3.2);
     ClockFace.draw(ms, realT, dt); drawDebug(); return;
   }
-  drawScene(realT, dt);
+  if (Director.state === 'move') Director.renderMove(realT, dt); else drawScene(realT, dt);
   if (S.night.dim < 1 || black > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(1 - S.night.dim * (1 - black))})`; ctx.fillRect(0, 0, W, H); }
-  if (black > 0.05 && S.wx.cover < 0.7) VIEW.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
+  if (black > 0.05 && S.wx.cover < 0.7) main.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
   ClockFace.draw(ms, realT, dt);
   drawDebug();
 }
@@ -2345,6 +2681,7 @@ function drawScene(t, dt) {
   if (VIEW.id === 'up') return drawSceneUp(t, dt);
   if (VIEW.id === 'west') return drawSceneWest(t, dt);
   if (VIEW.id === 'east') return drawSceneEast(t, dt, S.ms);
+  if (VIEW.id === 'south') return drawSceneSouth(t, dt);
   const N = VIEW, wx = S.wx;
   N.drawSky();
   N.drawStars(t);
@@ -2407,15 +2744,16 @@ function drawDebug() {
   debugTxt = (S.err ? 'ERROR: ' + S.err + '  |  ' : '') + `${t.toLocaleString()}  ${S.season}  sun ${S.sun.alt.toFixed(1)}° @${S.sun.az.toFixed(0)}  moon ${S.moon.alt.toFixed(1)}° @${S.moon.az.toFixed(0)} ${(S.moon.frac * 100) | 0}%` +
     `  |  wx ${wx.cond} (${wx.source}) cover ${(wx.cover * 100) | 0}% ${wx.precip} ${wx.temp.toFixed(0)}°F wind ${wx.wind.toFixed(0)}  ice ${(S.ice * 100) | 0}%` +
     `  |  dim ${S.night.dim.toFixed(2)} black ${S.night.black.toFixed(2)}  |  ${Actors.list.map(a => a.kind).join(',')}  showers ${S.shower.rate.toFixed(2)}/min  |  kp ${S.kp.toFixed(1)} (${S.kpSource}) aurora ${(S.aurora * 100) | 0}%  |  front ${(S.front.level * 100) | 0}% eta ${S.front.eta}h`;
-  ctx.font = `${Math.round(0.016 * H)}px monospace`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H - 0.03 * H, W, 0.03 * H);
-  ctx.fillStyle = '#ddd'; ctx.fillText(debugTxt, 0.01 * H, H - 0.009 * H);
+  ctx.font = `${Math.round(0.016 * H)}px monospace`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H - 0.055 * H, W, 0.055 * H);
+  ctx.fillStyle = '#ddd'; ctx.fillText(debugTxt, 0.01 * H, H - 0.009 * H); ctx.fillStyle = '#9fd'; ctx.fillText(Director.debug(), 0.01 * H, H - 0.034 * H);
 }
 
 // ---------------------------------------------------------------- start
 addEventListener('error', e => { S.err = e.message; });
 VIEW = Director.pick();
-if (PV.view !== VIEW.id) console.warn('Unknown view "' + PV.view + '"; showing ' + VIEW.id + '.');
-S.ms = SimClock.now(); S.t = new Date(S.ms); updateAstro(S.ms); S.night = nightState(S.t);
+if (Q.has('view') && PV.view !== VIEW.id) console.warn('Unknown view "' + PV.view + '"; showing ' + VIEW.id + '.');
+Director.cur = VIEW;
+S.ms = SimClock.now(); S.t = new Date(S.ms); updateAstro(S.ms); S.night = nightState(S.t); Director.init();
 resize();
 addEventListener('resize', () => { clearTimeout(resize._t); resize._t = setTimeout(resize, 200); });
 refreshWeather(); setInterval(refreshWeather, 5 * 60e3);
