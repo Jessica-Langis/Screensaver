@@ -438,6 +438,7 @@ function planDay(day0) {
     if (R() < 0.5) hrs.push(21 + R() * 1.4);
     for (const h of hrs) ev.push({ kind: 'train', start: day0 + h * 3600e3, dur: (70 + R() * 40) * 1000, seed: R() * 1e9 | 0 });
     const wd = new Date(day0).getDay();
+    if (wd >= 1 && wd <= 5) { const nl = 6 + Math.floor(R() * 3); for (let i = 0; i < nl; i++) ev.push({ kind: 'logtruck', start: day0 + (5.6 + (i + R() * 0.7) * (10.8 / nl)) * 3600e3, dur: 150e3, seed: R() * 1e9 | 0 }); }   // log trucks to the mill on weekdays
     if (wd >= 1 && wd <= 5) ev.push({ kind: 'bus', start: day0 + (7.1 + R() * 0.4) * 3600e3, dur: 3.5 * m, seed: R() * 1e9 | 0 }); }   // school bus, weekday mornings
   ev.forEach((e, i) => e.id = key + ':' + i);
   return ev;
@@ -1405,6 +1406,7 @@ const eRidgeY0 = lx => {                                              // tall on
 const eRidgeY = lx => edgeBlend(lx, eRidgeY0(lx), 0.42, 0.60);
 const eHillY0 = lx => 0.598 - 0.03 * fbm(lx * 2.6 + 5, 211, 4) - 0.05 * Math.exp(-Math.pow((lx + 0.6) / 0.25, 2)) - 0.022 * Math.exp(-Math.pow((lx - 0.1) / 0.3, 2)) - 0.045 * Math.exp(-Math.pow((lx - 0.85) / 0.3, 2));
 const eHillY = lx => edgeBlend(lx, eHillY0(lx), 0.55, 0.52);
+const EAST_CAS = [[-0.62, 0.5, 1.2], [-0.4, 0.37, 1.3], [-0.2, 0.31, 1.45], [-0.02, 0.39, 1.3], [0.18, 0.5, 1.0], [0.5, 0.53, 1.0], [0.76, 0.38, 1.35], [0.96, 0.44, 1.1], [1.12, 0.5, 1.0]];   // a saddle at the winter sunrise (lx 0.2-0.5), peaks either side
 const EZ = 1.5;                                                    // the valley is drawn zoomed about the horizon so the distant town reads from the couch
 const WALLS = [[128, 96, 70], [110, 84, 64], [140, 72, 58], [150, 88, 72], [196, 190, 180], [86, 104, 88], [120, 110, 100]];
 
@@ -1426,25 +1428,30 @@ const East = {
     G.yW = HOR * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW;
     G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
     const prof = (fn, amp, seed) => { const pts = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H; pts.push([px, (fn(lx) + (noise1(lx * 60, seed) - 0.5) * amp) * H]); } return pts; };
-    G.far = { y0: 0.5 * H, y1: G.yW + 0.02 * H, pts: prof(eHillY, 0.004, 213) };
+    G.far = { y0: 0.24 * H, y1: G.yW + 0.02 * H, pts: prof(eHillY, 0.004, 213) };
+    { const cp = edgeWarp(mtnProfile(G, EAST_CAS, 0.6, 0.035, 241), G, 0.56, 0.56); G.cas = Object.assign({ pts: cp }, mtnFaces(G, cp, EAST_CAS, 0.6 * H, 243)); }       // distant snowy Cascades behind the town
     G.mid = { y0: 0.2 * H, y1: G.yW + 0.02 * H, pts: prof(eRidgeY, 0.006, 221), faces: [] }; mtnSerr(G);
     G.valley = { y0: 0.6 * H, y1: 1.0 * H };
     G.near = { y0: 0.76 * H, y1: 1.06 * H };
-    G.hwy = pathMake(E_HWY); G.rail = pathMake(E_RAIL); G.river = pathMake(E_RIVER);
+    G.hwy = pathMake(E_HWY); G.rail = pathMake(E_RAIL);
+    G.river = pathMake(smoothPath(E_RIVER.map((q, i) => [q[0], q[1] + (i > 0 && i < E_RIVER.length - 1 ? 0.011 * Math.sin(i * 2.3) * (q[1] - 0.6) * 3 : 0)]), 8));          // a winding river: gentle meanders
+    G.island = { lx: -0.42 };
+    G.siding = [[0.12, 0.6482], [0.19, 0.654], [0.26, 0.661], [0.32, 0.668], [0.41, 0.673]];       // the spur from the main line into the mill yard
+    G.depot = { lx: 0.1, y: 0.662 };
     // ---- the ski hill on the left ridge: three groomed runs, a rope tow, a base lodge, a ski jump
-    { const runs = [], tops = [-0.95, -0.8, -0.68];
+    { const runs = [], tops = [-0.9, -0.7];
       tops.forEach((lx, i) => { const topY = eRidgeY(lx) + 0.025, botX = lx + 0.1 + i * 0.045, botY = 0.605; runs.push({ x0: lx, y0: topY, x1: botX, y1: botY, w0: 0.007, w1: 0.018 + i * 0.003 }); });
-      G.ski = { runs, lodge: { lx: -0.5, y: 0.612 }, tow: { x0: -0.6, y0: 0.607, x1: -0.84, y1: eRidgeY(-0.84) + 0.03 }, jump: { lx: -0.4, y: 0.612 }, lights: [] };
+      G.ski = { runs, lodge: { lx: -0.52, y: 0.612 }, tow: { x0: -0.62, y0: 0.607, x1: -0.84, y1: eRidgeY(-0.84) + 0.03 }, jump: { lx: -0.36, y: 0.612 }, lights: [] };
       for (const r of runs) for (let k = 0; k < 6; k++) { const t = k / 5; G.ski.lights.push({ lx: lerp(r.x0, r.x1, t) - lerp(r.w0, r.w1, t) * 0.5, y: lerp(r.y0, r.y1, t), ph: R() * TAU }); } }
     // ---- orchards: rows of bare trees on the flats
     G.orchards = [{ x0: -0.35, x1: -0.12, y0: 0.748, y1: 0.775 }, { x0: -1.5, x1: -0.3, y0: 0.62, y1: 0.652 }, { x0: 0.3, x1: 1.6, y0: 0.618, y1: 0.632 }];
     // ---- the town
     const B = G.bldgs = [], add = (k, lx, row, w, h, extra) => { const hy = pathY(G.hwy, lx), y = hy - 0.009 - row * 0.03; B.push(Object.assign({ k, lx, y, w, h, wall: R() * 7 | 0, lit: R() < 0.55, ph: R() * TAU, wins: [] }, extra)); };
-    const sp = [['church', -0.28, 1, 0.03, 0.03], ['diner', -0.17, 0, 0.04, 0.02], ['grange', -0.05, 1, 0.05, 0.03], ['gas', 0.07, 0, 0.04, 0.018], ['school', 0.25, 1, 0.09, 0.026]];
+    const sp = [['church', -0.28, 1, 0.03, 0.036], ['hardware', -0.235, 0, 0.04, 0.026], ['diner', -0.17, 0, 0.04, 0.02], ['general', -0.1, 0, 0.05, 0.03], ['grange', -0.03, 1, 0.05, 0.03], ['gas', 0.07, 0, 0.04, 0.018], ['school', -0.4, 1, 0.09, 0.026]];
     sp.forEach(s => add(s[0], s[1], s[2], s[3], s[4]));
-    for (let lx = -0.34; lx < 0.2; lx += 0.045 + R() * 0.02) { if (sp.some(s => Math.abs(s[1] - lx) < 0.045)) continue; add('store', lx, R() < 0.5 ? 0 : 1, 0.03 + R() * 0.018, 0.022 + R() * 0.012, { flat: R() < 0.55 }); }
-    for (let lx = -1.25; lx < -0.62; lx += 0.05 + R() * 0.05) add('house', lx, 0.3 + R() * 1.4, 0.022 + R() * 0.01, 0.015 + R() * 0.008);
-    for (let lx = 0.7; lx < 1.5; lx += 0.06 + R() * 0.06) add('house', lx, 0.3 + R() * 1.2, 0.022 + R() * 0.01, 0.015 + R() * 0.008);
+    for (let lx = -0.34; lx < 0.2; lx += 0.045 + R() * 0.02) { if (sp.some(s => Math.abs(s[1] - lx) < 0.045)) continue; add('store', lx, R() < 0.5 ? 0 : 1, 0.03 + R() * 0.018, 0.022 + R() * 0.012, { flat: R() < 0.55, brick: R() < 0.5 }); }
+    for (let lx = -1.25; lx < -0.62; lx += 0.05 + R() * 0.05) add('house', lx, 0.3 + R() * 1.4, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6 });
+    for (let lx = 0.7; lx < 1.5; lx += 0.06 + R() * 0.06) add('house', lx, 0.3 + R() * 1.2, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6 });
     const put = (k, lx, y, w, h, extra) => B.push(Object.assign({ k, lx, y, w, h, wall: R() * 7 | 0, lit: R() < 0.75, ph: R() * TAU, wins: [] }, extra));
     const BARN = [150, 58, 46], SILO = [150, 156, 162];
     put('farmhouse', 0.12, 0.805, 0.034, 0.022, { wall: 4 }); put('barn', 0.185, 0.8, 0.054, 0.03, { alb: BARN }); put('silo', 0.232, 0.8, 0.011, 0.052, { alb: SILO }); put('shed', 0.068, 0.812, 0.02, 0.012);   // farmstead A
@@ -1465,13 +1472,14 @@ const East = {
     for (const b of B) { if (b.k === 'barn' || b.k === 'shed' || b.k === 'silo') { b.wins = b.k === 'barn' ? [{ dx: 0, dy: 0.2, on: true }] : []; continue; } const nc = Math.max(1, Math.round(b.w / 0.012)), nr = b.k === 'house' ? 1 : Math.max(1, Math.round(b.h / 0.011));
       for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) b.wins.push({ dx: (c + 0.5) / nc - 0.5, dy: (r + 0.55) / nr, on: R() < 0.6 }); }
     G.field = { lx0: -0.56, lx1: -0.42, y0: 0.668, y1: 0.686 };
-    G.mill = { lx: 0.5, y: 0.678, burner: { lx: 0.39, y: 0.678 } };
-    G.pond = { lx: 0.52, y: 0.703, rx: 0.065, ry: 0.011 };
+    G.mill = { lx: 0.37, y: 0.678, burner: { lx: 0.26, y: 0.678 } };
+    G.pond = { lx: 0.39, y: 0.706, rx: 0.075, ry: 0.012 };
     G.emitters = [{ lx: G.mill.lx - 0.02, y: G.mill.y - 0.05, kind: 'mill' }, { lx: G.mill.lx + 0.03, y: G.mill.y - 0.05, kind: 'mill' }, { lx: G.mill.burner.lx, y: G.mill.y - 0.085, kind: 'burner' }];
     for (const b of B) if (b.k === 'house' && R() < 0.5 && G.emitters.length < 14) G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
     for (const b of B) if (b.k === 'farmhouse') G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
-    this.puffs = []; this.acc = G.emitters.map(() => R() * 2);
-    G.nearTrees = [{ lx: 1.02, base: 1.0, h: 0.95, w: 0.32, s: 31 }, { lx: -1.0, base: 1.0, h: 1.0, w: 0.35, s: 33 }, { lx: 0.97, base: 0.97, h: 0.5, w: 0.17, s: 35 }, { lx: -0.7, base: 0.97, h: 0.4, w: 0.14, s: 37 }];
+    this.puffs = []; this.acc = G.emitters.map(() => R() * 2); this.sched = new Set(); this.walkers = []; this.nextWalker = 20; this.nextPlow = 90;
+    { const hp = G.hwy.pts; let i = 1; while (i < hp.length - 1 && hp[i][0] < G.mill.lx) i++; const a = hp[i - 1], b = hp[i], t = clamp((G.mill.lx - a[0]) / ((b[0] - a[0]) || 1)); G.millS = lerp(G.hwy.cum[i - 1], G.hwy.cum[i], t); }
+    G.nearTrees = [{ lx: 1.02, base: 1.0, h: 0.95, w: 0.32, s: 31 }, { lx: -1.0, base: 1.0, h: 1.0, w: 0.35, s: 33 }, { lx: 0.97, base: 0.97, h: 0.5, w: 0.17, s: 35 }, { lx: -0.7, base: 0.97, h: 0.4, w: 0.14, s: 37 }, { lx: -0.86, base: 0.99, h: 0.27, w: 0.1, s: 39 }, { lx: 0.86, base: 0.985, h: 0.3, w: 0.11, s: 41 }];
     G.spitTrees = [];
     buildClouds(G); buildBands(G);
     for (const k of ['far', 'mid', 'valley', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
@@ -1483,6 +1491,14 @@ const East = {
   // ---------- cached layers ----------
   paint_far(c) {                                                   // the dry plateau hills far down the valley, dusted with snow
     const G = this.G, f = G.far, a = 0.4 + L.hazeAmt * 0.5, col = aer(shade([118, 100, 84], [0.2, 0.5, 0.8]), a), snow = aer(shade(SNOW, [0, 0.4, 0.9]), a);
+    { const cas = G.cas, ca = 0.3 + L.hazeAmt * 0.55;                  // the distant snowy Cascades, hazy, filling the sky behind the town
+      let fL = aer(shade(SNOW, [-0.8, 0.25, 0.55], true), ca), fR = aer(shade(SNOW, [0.8, 0.25, 0.55], true), ca);
+      if (relLum(fL) < relLum(fR)) fL = mix(fL, aer(scl(mulc(fL, [0.9, 0.94, 1.06]), 0.9), ca), 0.6); else fR = mix(fR, aer(scl(mulc(fR, [0.9, 0.94, 1.06]), 0.9), ca), 0.6);
+      const forest = aer(shade([34, 50, 54], [0, 0.6, 0.8]), ca + 0.1);
+      c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of cas.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.fillStyle = rgb(fL); c.fill();
+      c.save(); c.clip(); c.fillStyle = rgb(fR); for (const pp of cas.faces) { c.beginPath(); pp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill(); }
+      const g0 = c.createLinearGradient(0, 0.44 * H, 0, G.yW); g0.addColorStop(0, rgb(forest, 0)); g0.addColorStop(0.55, rgb(forest, 0.55)); g0.addColorStop(1, rgb(mix(forest, L.haze, 0.5), 0.95));
+      c.fillStyle = g0; c.fillRect(0, 0.44 * H, G.LW, G.yW - 0.44 * H + 10); c.restore(); }
     c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath();
     const gr = c.createLinearGradient(0, 0.54 * H, 0, G.yW); gr.addColorStop(0, rgb(mix(col, snow, 0.55))); gr.addColorStop(1, rgb(mix(col, L.haze, 0.4)));
     c.fillStyle = gr; c.fill();
@@ -1497,6 +1513,14 @@ const East = {
   },
 
   paint_mid(c) {                                                   // forested ridges, then the ski hill cut into the left one
+    { const G = this.G, a2 = 0.3 + L.hazeAmt * 0.5, pts = [];           // a second, hazier forested ridge behind the first: overlapping ridges
+      for (let px = -G.step; px <= G.LW + G.step; px += G.step * 2) { const lx = (px - G.LW / 2) / H;
+        pts.push([px, edgeBlend(lx, 0.5 + 0.045 * Math.sin(lx * 3.1 + 1) + 0.06 * (fbm(lx * 3 + 40, 251, 4) - 0.5) + 0.07 * Math.exp(-Math.pow((lx - 0.35) / 0.2, 2)), 0.56, 0.58) * H]); }
+      const forest = aer(shade([28, 44, 44], [0, 0.6, 0.8]), a2), top = mix(forest, aer(shade(SNOW, [0, 0.4, 0.9]), a2), 0.4);
+      c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath();
+      const g = c.createLinearGradient(0, 0.45 * H, 0, G.yW); g.addColorStop(0, rgb(top)); g.addColorStop(0.5, rgb(forest)); g.addColorStop(1, rgb(mix(forest, L.haze, 0.55))); c.fillStyle = g; c.fill();
+      const R = rngFor('eastridge2'); c.fillStyle = rgb(forest, 0.9);
+      for (let i = 0; i < 520; i++) { const j = Math.floor(R() * pts.length), px = pts[j][0], y = pts[j][1] + (0.004 + R() * 0.05) * H, s2 = (0.01 + 0.014 * R()) * H; c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.34, y); c.lineTo(px + s2 * 0.34, y); c.closePath(); c.fill(); } }
     North.paint_mid.call(this, c);
     const G = this.G, X = G.X, k = G.ski, a = 0.1 + L.hazeAmt * 0.5, snow = aer(shade(SNOW, [0, 0.5, 0.9]), a), edge = aer(shade([40, 56, 54], [0, 0.6, 0.7]), a);
     { const R = rngFor('eastforest'), pts = G.mid.pts, forest = aer(shade([22, 38, 36], [0, 0.7, 0.7]), a), cap = aer(shade(SNOW, [0, 0.4, 0.9]), a);
@@ -1513,12 +1537,24 @@ const East = {
     c.strokeStyle = rgb(edge, 0.9); c.lineWidth = 0.0022 * H;                                  // rope tow
     c.beginPath(); c.moveTo(X(k.tow.x0), k.tow.y0 * H); c.lineTo(X(k.tow.x1), k.tow.y1 * H); c.stroke();
     for (let i = 0; i <= 6; i++) { const t = i / 6, x = X(lerp(k.tow.x0, k.tow.x1, t)), y = lerp(k.tow.y0, k.tow.y1, t) * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 0.008 * H); c.stroke(); }
-    const j = k.jump, jx = X(j.lx), jy = j.y * H, wood = aer(shade([100, 82, 64], [0, 0.8, 0.5]), a);   // ski jump: inrun trestle + landing hill
-    c.strokeStyle = rgb(wood); c.lineWidth = 0.004 * H; c.beginPath(); c.moveTo(jx - 0.05 * H, jy - 0.075 * H); c.lineTo(jx - 0.012 * H, jy - 0.022 * H); c.lineTo(jx + 0.004 * H, jy - 0.02 * H); c.stroke();
-    c.lineWidth = 0.002 * H; for (let i = 0; i < 6; i++) { const t = i / 5, x = jx - 0.05 * H + t * 0.038 * H, y = jy - 0.075 * H + t * 0.053 * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x, jy); c.stroke(); }
-    c.fillStyle = rgb(snow, 0.9); c.beginPath(); c.moveTo(jx + 0.004 * H, jy - 0.02 * H); c.lineTo(jx + 0.09 * H, jy + 0.002 * H); c.lineTo(jx + 0.004 * H, jy + 0.002 * H); c.closePath(); c.fill();
-    const lo = k.lodge; c.fillStyle = rgb(aer(shade([120, 80, 60], [0, 0.9, 0.4]), a)); c.fillRect(X(lo.lx) - 0.016 * H, lo.y * H - 0.014 * H, 0.032 * H, 0.014 * H);
-    c.fillStyle = rgb(snow); c.beginPath(); c.moveTo(X(lo.lx) - 0.02 * H, lo.y * H - 0.013 * H); c.lineTo(X(lo.lx), lo.y * H - 0.027 * H); c.lineTo(X(lo.lx) + 0.02 * H, lo.y * H - 0.013 * H); c.closePath(); c.fill();
+    const j = k.jump, jx = X(j.lx), jy = j.y * H, wood = aer(shade([104, 84, 62], [0, 0.8, 0.5]), a), woodD = aer(shade([66, 52, 42], [0, 0.8, 0.5]), a);   // the ski jump: a tall timber trestle, take-off table, long landing slope
+    { const topx = jx - 0.17 * H, topy = jy - 0.19 * H, lipx = jx, lipy = jy - 0.045 * H, cy1 = lipy - 0.02 * H, bz = t => [lerp(topx, lipx, t), (1 - t) * (1 - t) * topy + 2 * (1 - t) * t * cy1 + t * t * lipy];
+      c.lineCap = 'butt'; c.strokeStyle = rgb(wood); c.lineWidth = 0.006 * H; c.beginPath(); c.moveTo(topx, topy); c.quadraticCurveTo(jx - 0.07 * H, cy1, lipx, lipy); c.stroke();
+      c.strokeStyle = rgb(woodD);
+      for (let i = 0; i <= 9; i++) { const [x, y] = bz(i / 9); c.lineWidth = 0.0028 * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x, jy); c.stroke();
+        if (i) { const [x0] = bz((i - 1) / 9); c.lineWidth = 0.0016 * H; c.beginPath(); c.moveTo(x0, jy); c.lineTo(x, y); c.stroke(); } }
+      c.fillStyle = rgb(woodD); c.fillRect(topx - 0.014 * H, topy - 0.016 * H, 0.03 * H, 0.016 * H); c.fillStyle = rgb(snow); c.fillRect(topx - 0.017 * H, topy - 0.02 * H, 0.036 * H, 0.005 * H);     // start hut
+      c.fillStyle = rgb(wood); c.fillRect(lipx - 0.004 * H, lipy - 0.002 * H, 0.014 * H, 0.005 * H);                                                                                        // take-off table
+      c.fillStyle = rgb(snow, 0.95); c.beginPath(); c.moveTo(lipx + 0.008 * H, lipy + 0.004 * H); c.quadraticCurveTo(jx + 0.06 * H, jy - 0.02 * H, jx + 0.22 * H, jy + 0.003 * H); c.lineTo(jx + 0.01 * H, jy + 0.003 * H); c.closePath(); c.fill();   // landing hill
+      c.strokeStyle = rgb(edge, 0.55); c.lineWidth = 0.0015 * H; c.stroke(); c.fillStyle = rgb([196, 60, 50], 0.85); for (let i = 0; i < 4; i++) c.fillRect(jx + (0.06 + i * 0.035) * H, jy - (0.014 - i * 0.0035) * H, 0.002 * H, 0.004 * H);   // distance markers
+      c.fillStyle = rgb(wood); c.fillRect(jx + 0.075 * H, jy - 0.022 * H, 0.014 * H, 0.016 * H); c.fillStyle = rgb(snow); c.fillRect(jx + 0.073 * H, jy - 0.025 * H, 0.018 * H, 0.004 * H); }                  // judges' tower
+    { const lo = k.lodge, lx0 = X(lo.lx), ly0 = lo.y * H, logc = aer(shade([118, 78, 52], [0, 0.9, 0.4]), a), stone = aer(shade([116, 110, 104], [0, 0.8, 0.5]), a);   // a rustic log lodge
+      c.fillStyle = rgb(stone); c.fillRect(lx0 + 0.016 * H, ly0 - 0.05 * H, 0.008 * H, 0.034 * H);
+      c.fillStyle = rgb(logc); c.fillRect(lx0 - 0.03 * H, ly0 - 0.02 * H, 0.06 * H, 0.02 * H);
+      c.strokeStyle = rgb(scl(logc, 0.6), 0.7); c.lineWidth = 0.001 * H; for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(lx0 - 0.03 * H, ly0 - i * 0.005 * H); c.lineTo(lx0 + 0.03 * H, ly0 - i * 0.005 * H); c.stroke(); }
+      c.fillStyle = rgb(snow); c.beginPath(); c.moveTo(lx0 - 0.037 * H, ly0 - 0.018 * H); c.lineTo(lx0 - 0.004 * H, ly0 - 0.042 * H); c.lineTo(lx0 + 0.037 * H, ly0 - 0.018 * H); c.lineTo(lx0 + 0.037 * H, ly0 - 0.014 * H); c.lineTo(lx0 - 0.037 * H, ly0 - 0.014 * H); c.closePath(); c.fill();
+      c.fillStyle = rgb(scl(logc, 0.4)); for (const o of [-0.02, 0.0, 0.02]) c.fillRect(lx0 + o * H - 0.003 * H, ly0 - 0.015 * H, 0.006 * H, 0.007 * H);
+      c.fillStyle = rgb(scl(logc, 0.65)); for (const o of [-0.03, -0.01, 0.01, 0.03]) c.fillRect(lx0 + o * H - 0.0007 * H, ly0 - 0.012 * H, 0.0014 * H, 0.012 * H); }                   // porch posts
   },
 
   paint_valley(c) {
@@ -1543,25 +1579,41 @@ const East = {
         }
       }
     }
+    { const Rf = rngFor('fields2');                                                             // farmland toward the wide eastern side: furrowed fields and poplar windbreaks
+      for (let j = 0; j < 2; j++) { const y0 = 0.73 + j * 0.024, y1 = y0 + 0.021, k0 = 0.4 + (y0 - 0.6) * 3.4; let lx = 0.4 + Rf() * 0.04;
+        while (lx < 1.6) { const wlx = 0.1 + Rf() * 0.14;
+          if (Rf() < 0.85) { c.fillStyle = rgb(mix(snow, [150, 126, 90], 0.1 + 0.18 * Rf()), 0.55); c.fillRect(X(lx), y0 * H, wlx * H, (y1 - y0) * H); c.strokeStyle = rgb(shadow, 0.35); c.lineWidth = 0.0009 * H;
+            const nf = 4 + (Rf() * 3 | 0); for (let f = 1; f < nf; f++) { const yy = lerp(y0, y1, f / nf) * H; c.beginPath(); c.moveTo(X(lx), yy); c.lineTo(X(lx + wlx), yy); c.stroke(); }
+            if (Rf() < 0.45) { c.fillStyle = rgb(shade([40, 50, 44], [0, 0.7, 0.7]), 0.85); for (let t = 0; t < wlx / 0.012; t++) { c.beginPath(); c.ellipse(X(lx + t * 0.012), y1 * H - 0.004 * H * (0.8 + k0), 0.0016 * H * (1 + k0), 0.0065 * H * (0.8 + k0), 0, 0, TAU); c.fill(); } } }
+          lx += wlx + 0.012; } } }
     // river (partly frozen at the edges in a cold snap), highway, rail
     const ribbon = (path, widthFn, fill) => {
       const Lp = [], Rp = []; for (let i = 0; i < path.pts.length; i++) { const p = path.pts[i], q = path.pts[Math.min(i + 1, path.pts.length - 1)], o = path.pts[Math.max(i - 1, 0)];
         const a = Math.atan2(q[1] - o[1], q[0] - o[0]) + PI / 2, w = widthFn(p) / 2; Lp.push([X(p[0]) + Math.cos(a) * w, p[1] * H + Math.sin(a) * w]); Rp.push([X(p[0]) - Math.cos(a) * w, p[1] * H - Math.sin(a) * w]); }
       c.beginPath(); Lp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = Rp.length - 1; i >= 0; i--) c.lineTo(Rp[i][0], Rp[i][1]); c.closePath(); c.fillStyle = rgb(fill); c.fill(); };
-    const rw = p => eRiverW(p[1]) * H;
+    const rw = p => eRiverW(p[1]) * H * (1 + 2.2 * Math.exp(-Math.pow((p[0] - G.island.lx) / 0.12, 2)));      // wider round the island
     ribbon(G.river, p => rw(p) * (1.0 + S.ice * 0.5), mix(snow, shadow, 0.3));                 // snowy banks / ice shelf
     ribbon(G.river, p => rw(p) * (1.0 - S.ice * 0.35), mix(mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), L.haze, 0.4));
     ribbon(G.river, p => rw(p) * 0.5 * (1.0 - S.ice * 0.35), mix(mix(L.h, [235, 240, 250], 0.15), mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), 0.45));
+    { const il = G.island.lx, iy = pathY(G.river, il), ix = X(il), ip = iy * H, ry = Math.max(0.006 * H, rw([il, iy]) * 0.4), rx = 0.11 * H;       // a wooded island in the river
+      c.fillStyle = rgb(mix(snow, shadow, 0.5)); c.beginPath(); c.ellipse(ix, ip + ry * 0.15, rx * 1.05, ry * 1.1, 0, 0, TAU); c.fill(); c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(ix, ip, rx, ry, 0, 0, TAU); c.fill();
+      const Ri = rngFor('island'), dk = shade([24, 40, 38], [0, 0.7, 0.7]);
+      for (let i = 0; i < 11; i++) { const tx = ix + (Ri() - 0.5) * rx * 1.7, ty = ip + (Ri() - 0.3) * ry * 0.8, th = (0.012 + Ri() * 0.012) * H;
+        c.fillStyle = rgb(dk); c.beginPath(); c.moveTo(tx, ty - th); c.lineTo(tx - th * 0.3, ty); c.lineTo(tx + th * 0.3, ty); c.closePath(); c.fill(); c.fillStyle = rgb(snow, 0.7); c.beginPath(); c.moveTo(tx, ty - th); c.lineTo(tx - th * 0.13, ty - th * 0.6); c.lineTo(tx + th * 0.13, ty - th * 0.6); c.closePath(); c.fill(); } }
+    { const Rr = rngFor('banks'), rp = G.river.pts;                                              // rocky banks
+      for (let i = 1; i < rp.length - 1; i++) for (let q = 0; q < 3; q++) { const t = Rr(), p = rp[i], n = rp[i + 1], px = lerp(p[0], n[0], t), py = lerp(p[1], n[1], t), side = Rr() < 0.5 ? -1 : 1, off = (rw([px, py]) * 0.5 + 0.0015 * H + Rr() * 0.003 * H) * side, rr = (0.002 + Rr() * 0.004) * H * (0.6 + (py - 0.62) * 2), bx = X(px), by = py * H + off;
+        c.fillStyle = rgb(shade([86, 86, 90], [0, 0.8, 0.5])); c.beginPath(); c.ellipse(bx, by, rr * 1.3, rr * 0.8, 0, PI, TAU); c.fill(); c.fillStyle = rgb(snow, 0.9); c.beginPath(); c.ellipse(bx, by - rr * 0.45, rr, rr * 0.35, 0, PI, TAU); c.fill(); } }
     ribbon(G.rail, () => 0.0075 * H, mix(snow, shadow, 0.4));
     c.strokeStyle = rgb(shade([46, 42, 40], [0, 0.8, 0.5])); c.lineWidth = 0.0018 * H; c.beginPath(); G.rail.pts.forEach((p, i) => i ? c.lineTo(X(p[0]), p[1] * H) : c.moveTo(X(p[0]), p[1] * H)); c.stroke();
     ribbon(G.hwy, p => (0.0075 + (p[1] - 0.65) * 0.05) * H, mix(snow, shadow, 0.3));            // plowed highway with snowy shoulders
     ribbon(G.hwy, p => (0.0055 + (p[1] - 0.65) * 0.04) * H, shade([58, 58, 62], [0, 0.8, 0.6]));
+    for (const lxs of [-0.3, -0.135, 0.0, 0.1]) ribbon(pathMake([[lxs, pathY(G.hwy, lxs) - 0.004], [lxs, pathY(G.hwy, lxs) - 0.05]]), () => 0.0032 * H, mix(snow, shadow, 0.5));     // narrow cross streets off Front Street
     for (const ln of G.lanes) ribbon(pathMake(ln), p => (0.0042 + (p[1] - 0.65) * 0.02) * H, mix(snow, shadow, 0.55));           // plowed farm lanes
     for (const bx of G.bridges) { const by = pathY(G.river, bx) * H, bw = eRiverW(pathY(G.river, bx)) * H * 1.5; c.fillStyle = rgb(shade([150, 128, 100], [0, 0.8, 0.6])); c.fillRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); c.strokeStyle = rgb(shade([92, 76, 62], [0, 0.8, 0.5]), 0.8); c.lineWidth = 0.001 * H; c.strokeRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); }
     // buildings, back to front
     const a = 0.03 + L.hazeAmt * 0.25, roofSnow = aer(shade(SNOW, [0, 0.3, 0.95]), a);
     for (const b of G.bldgs) {
-      const x = X(b.lx), y = b.y * H, w = b.w * H, h = b.h * H, wall = aer(shade(b.alb || WALLS[b.k === 'church' ? 4 : b.k === 'school' ? 3 : b.wall], [0, 0.9, 0.45]), a), dark = scl(wall, 0.45);
+      const x = X(b.lx), y = b.y * H, w = b.w * H, h = b.h * H, wall = aer(shade(b.alb || (b.k === 'hardware' ? [152, 76, 58] : b.k === 'general' ? [158, 128, 86] : b.k === 'store' && b.brick ? [146, 72, 56] : b.k === 'school' ? [150, 80, 62] : WALLS[b.k === 'church' ? 4 : b.wall]), [0, 0.9, 0.45]), a), dark = scl(wall, 0.45);
       c.fillStyle = rgb(wall); c.fillRect(x - w / 2, y - h, w, h);
       c.fillStyle = rgb(dark, 0.55); c.fillRect(x - w / 2, y - h * 0.08, w, h * 0.08);
       if (b.k === 'church') { const sh = 0.07 * H; c.fillStyle = rgb(wall); c.fillRect(x - w * 0.12, y - h - sh * 0.45, w * 0.24, sh * 0.45); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.16, y - h - sh * 0.45); c.lineTo(x, y - h - sh); c.lineTo(x + w * 0.16, y - h - sh * 0.45); c.closePath(); c.fill();
@@ -1575,10 +1627,15 @@ const East = {
         c.fillStyle = rgb(scl(wall, 0.85)); c.beginPath(); c.ellipse(x, y - h, w / 2, w * 0.4, 0, PI, TAU); c.fill();
         c.strokeStyle = rgb(dark, 0.5); c.lineWidth = 0.0012 * H; for (let i = 1; i < 5; i++) { c.beginPath(); c.moveTo(x - w / 2, y - h * i / 5); c.lineTo(x + w / 2, y - h * i / 5); c.stroke(); }
       }
+      else if (b.k === 'general' || b.k === 'hardware' || (b.k === 'store' && b.flat)) {              // Front Street storefront: false front, cornice, striped awning
+        c.fillStyle = rgb(wall); c.fillRect(x - w * 0.54, y - h - 0.009 * H, w * 1.08, 0.01 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.56, y - h - 0.01 * H, w * 1.12, 0.0025 * H);
+        c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h - 0.0125 * H, w * 1.12, 0.003 * H);
+        c.fillStyle = rgb(b.k === 'hardware' ? [60, 110, 70] : b.k === 'general' ? [150, 50, 44] : scl(wall, 0.7)); c.fillRect(x - w * 0.55, y - h * 0.5, w * 1.1, 0.004 * H); }
       else if (b.flat || b.k === 'school' || b.k === 'diner' || b.k === 'gas') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h - 0.004 * H, w * 1.12, 0.006 * H); }
-      else { const rh = Math.min(w * 0.4, 0.016 * H); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill(); }
+      else { const rh = Math.min(w * 0.55, 0.022 * H); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill(); }
       if (b.k === 'grange') { c.fillStyle = rgb(wall); c.fillRect(x - w * 0.1, y - h - 0.018 * H, w * 0.2, 0.018 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.13, y - h - 0.021 * H, w * 0.26, 0.004 * H); }
       if (b.k === 'gas') { c.fillStyle = rgb(shade([180, 60, 50], [0, 0.9, 0.5])); c.fillRect(x - w * 0.62, y - h - 0.012 * H, w * 1.24, 0.004 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); c.fillRect(x + w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); }
+      if (b.porch && b.k === 'house') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h * 0.44, w * 1.12, 0.003 * H); c.strokeStyle = rgb(dark, 0.9); c.lineWidth = 0.0012 * H; c.beginPath(); for (const o of [-0.5, -0.17, 0.17, 0.5]) { c.moveTo(x + o * w, y - h * 0.42); c.lineTo(x + o * w, y); } c.stroke(); }     // front porch
       c.fillStyle = rgb(scl(wall, 0.35), 0.9);
       for (const wn of b.wins) c.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - h + wn.dy * h * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H);
     }
@@ -1591,6 +1648,11 @@ const East = {
         for (const r of [0.4, 0.85]) { c.strokeStyle = rgb(wood, 0.9); c.beginPath(); posts.forEach((q, i) => i ? c.lineTo(q.x, q.y - q.h * r) : c.moveTo(q.x, q.y - q.h * r)); c.lineWidth = 0.0013 * H; c.stroke(); }
         for (const q of posts) { c.strokeStyle = rgb(wood); c.lineWidth = 0.002 * H * q.k; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x, q.y - q.h); c.stroke(); c.fillStyle = rgb(shadow, 0.5); c.fillRect(q.x - 0.002 * H * q.k, q.y, 0.004 * H * q.k, 0.0012 * H * q.k); }
       } }
+    { const pole = shade([84, 66, 52], [0, 0.8, 0.5]); let prev = null;                           // wooden utility poles and sagging wires along the highway
+      for (let lx = -0.62; lx <= 1.5; lx += 0.1) { const y = pathY(G.hwy, lx) + 0.017, k = 0.8 + (y - 0.62) * 3.2, x = X(lx), yb = y * H, h = 0.036 * k * H, tp = yb - h * 0.93;
+        c.strokeStyle = rgb(pole); c.lineWidth = 0.0018 * H * k; c.beginPath(); c.moveTo(x, yb); c.lineTo(x, yb - h); c.stroke(); c.lineWidth = 0.0012 * H * k; c.beginPath(); c.moveTo(x - 0.007 * H * k, tp); c.lineTo(x + 0.007 * H * k, tp); c.stroke();
+        if (prev) { c.strokeStyle = rgb(pole, 0.7); c.lineWidth = 0.0007 * H; for (const o of [-0.006, 0.006]) { c.beginPath(); c.moveTo(prev.x + o * H * prev.k, prev.t); c.quadraticCurveTo((prev.x + x) / 2, Math.max(prev.t, tp) + 0.007 * H * k, x + o * H * k, tp); c.stroke(); } }
+        prev = { x, t: tp, k }; } }
     for (const bl of G.bales) { const k = 0.8 + (bl[1] - 0.62) * 3.2, x = X(bl[0]), y = bl[1] * H, r = 0.0045 * k * H;     // round hay bales with snow caps
       c.fillStyle = rgb(shadow, 0.45); c.beginPath(); c.ellipse(x, y, r * 1.1, r * 0.3, 0, 0, TAU); c.fill();
       c.fillStyle = rgb(shade([176, 146, 90], [0, 0.9, 0.6])); c.beginPath(); c.arc(x, y - r, r, 0, TAU); c.fill();
@@ -1605,17 +1667,47 @@ const East = {
     // football field (lines show faintly under the snow)
     const f = G.field; c.fillStyle = rgb(mix(snow, [90, 120, 80], 0.22)); c.fillRect(X(f.lx0), f.y0 * H, (f.lx1 - f.lx0) * H, (f.y1 - f.y0) * H);
     c.strokeStyle = rgb(snow, 0.7); c.lineWidth = 0.0012 * H; for (let i = 0; i <= 8; i++) { const x = X(lerp(f.lx0, f.lx1, i / 8)); c.beginPath(); c.moveTo(x, f.y0 * H); c.lineTo(x, f.y1 * H); c.stroke(); }
-    // sawmill: log pond with floating logs, lumber stacks, the mill shed, the teepee burner
-    const P = G.pond, mill = G.mill, mx = X(mill.lx), my = mill.y * H, ma = 0.03 + L.hazeAmt * 0.25;
-    c.fillStyle = rgb(mix(mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), snow, 0.15)); c.beginPath(); c.ellipse(X(P.lx), P.y * H, P.rx * H, P.ry * H, 0, 0, TAU); c.fill();
-    c.strokeStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5]), 0.9); c.lineWidth = 0.002 * H; const Rp = rngFor('logs');
-    for (let i = 0; i < 22; i++) { const a2 = Rp() * TAU, rr = Math.sqrt(Rp()) * 0.9, lx = X(P.lx) + Math.cos(a2) * rr * P.rx * H, ly = P.y * H + Math.sin(a2) * rr * P.ry * H; c.beginPath(); c.moveTo(lx - 0.006 * H, ly); c.lineTo(lx + 0.006 * H, ly); c.stroke(); }
-    for (let i = 0; i < 5; i++) { const sx = mx + (-0.06 + i * 0.026) * H, sy = my + 0.016 * H; c.fillStyle = rgb(aer(shade([190, 160, 110], [0, 0.9, 0.6]), ma)); c.fillRect(sx, sy - 0.014 * H, 0.013 * H, 0.014 * H); c.fillStyle = rgb(roofSnow); c.fillRect(sx - 0.001 * H, sy - 0.017 * H, 0.015 * H, 0.004 * H); }
-    c.fillStyle = rgb(aer(shade([100, 96, 92], [0, 0.9, 0.5]), ma)); c.fillRect(mx - 0.06 * H, my - 0.034 * H, 0.12 * H, 0.034 * H);
-    c.fillStyle = rgb(aer(shade([70, 66, 64], [0, 0.9, 0.5]), ma)); c.fillRect(mx - 0.03 * H, my - 0.05 * H, 0.05 * H, 0.016 * H);
-    c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(mx - 0.065 * H, my - 0.032 * H); c.lineTo(mx - 0.03 * H, my - 0.052 * H); c.lineTo(mx + 0.03 * H, my - 0.052 * H); c.lineTo(mx + 0.065 * H, my - 0.032 * H); c.closePath(); c.fill();
-    const bx = X(mill.burner.lx), by = mill.burner.y * H; c.fillStyle = rgb(aer(shade([84, 76, 72], [0, 0.9, 0.5]), ma)); c.beginPath(); c.moveTo(bx - 0.022 * H, by); c.lineTo(bx - 0.006 * H, by - 0.08 * H); c.lineTo(bx + 0.006 * H, by - 0.08 * H); c.lineTo(bx + 0.022 * H, by); c.closePath(); c.fill();
-    for (const o of [{ lx: 0.58, y: 0.69 }]) { for (let i = 0; i < 9; i++) { const lx = X(o.lx) + (R() - 0.5) * 0.05 * H, ly = o.y * H + (R() - 0.5) * 0.004 * H; c.fillStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5])); c.beginPath(); c.arc(lx, ly, 0.003 * H, 0, TAU); c.fill(); } }
+    // the depot and the spur into the mill, with freight cars waiting on it
+    { const dp = G.depot, dx = X(dp.lx), dy0 = dp.y * H, dwall = aer(shade([132, 70, 56], [0, 0.9, 0.45]), a), dsn = aer(shade(SNOW, [0, 0.3, 0.95]), a);
+      c.fillStyle = rgb(mix(snow, shadow, 0.5)); c.fillRect(dx - 0.024 * H, dy0 - 0.0015 * H, 0.048 * H, 0.003 * H);                      // platform
+      c.fillStyle = rgb(dwall); c.fillRect(dx - 0.017 * H, dy0 - 0.013 * H, 0.034 * H, 0.012 * H);
+      c.fillStyle = rgb(dsn); c.beginPath(); c.moveTo(dx - 0.027 * H, dy0 - 0.011 * H); c.lineTo(dx - 0.012 * H, dy0 - 0.021 * H); c.lineTo(dx + 0.012 * H, dy0 - 0.021 * H); c.lineTo(dx + 0.027 * H, dy0 - 0.011 * H); c.closePath(); c.fill();   // deep-eaved roof
+      c.fillStyle = rgb(scl(dwall, 0.4)); c.fillRect(dx - 0.006 * H, dy0 - 0.008 * H, 0.004 * H, 0.0055 * H); c.fillRect(dx + 0.004 * H, dy0 - 0.008 * H, 0.004 * H, 0.0055 * H); }
+    { const sp = pathMake(G.siding), snowT = mix(snow, shadow, 0.4);
+      c.lineCap = 'butt'; c.strokeStyle = rgb(snowT); c.lineWidth = 0.007 * H; c.beginPath(); sp.pts.forEach((q, i) => i ? c.lineTo(X(q[0]), q[1] * H) : c.moveTo(X(q[0]), q[1] * H)); c.stroke();
+      c.strokeStyle = rgb(shade([46, 42, 40], [0, 0.8, 0.5])); c.lineWidth = 0.0016 * H; c.stroke();
+      const cars = [['flat', null], ['box', [138, 64, 48]], ['box', [84, 98, 84]], ['flat', null], ['box', [110, 84, 64]]];
+      cars.forEach((cr, i) => { const p = pathAt(sp, Math.max(0, sp.len - 0.025 - i * 0.034)), sc = 0.8 + (p.y - 0.62) * 3, w = 0.03 * H * sc, h = 0.013 * H * sc, col = cr[1] ? shade(cr[1], [0, 0.85, 0.4]) : shade([96, 82, 70], [0, 0.85, 0.4]);
+        c.save(); c.translate(X(p.x), p.y * H); c.rotate(p.ang); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(-w / 2, -0.0012 * H, w, 0.0024 * H);
+        if (cr[0] === 'flat') { c.fillStyle = rgb(col); c.fillRect(-w / 2, -h * 0.35, w, h * 0.35); c.fillStyle = rgb(shade([112, 82, 56], [0, 0.8, 0.5])); for (let k = 0; k < 5; k++) c.fillRect(-w / 2 + k * w * 0.2, -h * 0.85, w * 0.18, h * 0.5); c.fillStyle = rgb(snow, 0.8); c.fillRect(-w / 2, -h * 0.9, w, h * 0.07); }
+        else { c.fillStyle = rgb(col); c.fillRect(-w / 2, -h, w, h); c.fillStyle = rgb(snow, 0.9); c.fillRect(-w / 2, -h - h * 0.1, w, h * 0.14); c.fillStyle = rgb(scl(col, 0.6)); c.fillRect(-w * 0.06, -h * 0.9, w * 0.12, h * 0.85); }
+        c.restore(); }); }
+    // sawmill: log pond with floating logs, a jack ladder up to a timber mill with stepped roofs, brick stack, chip bin, sawdust piles, lumber stacks, the teepee burner
+    const P = G.pond, mill = G.mill, mx = X(mill.lx), my = mill.y * H, ma = 0.03 + L.hazeAmt * 0.25, U = H;
+    const timber = aer(shade([132, 104, 76], [0, 0.9, 0.5]), ma), timberD = aer(shade([86, 66, 50], [0, 0.9, 0.5]), ma), brick = aer(shade([138, 68, 52], [0, 0.9, 0.5]), ma), tin = aer(shade([112, 112, 116], [0, 0.9, 0.5]), ma);
+    c.fillStyle = rgb(mix(mulc([40, 64, 78], addc(L.amb, scl(L.key, 0.2))), snow, 0.15)); c.beginPath(); c.ellipse(X(P.lx), P.y * H, P.rx * U, P.ry * U, 0, 0, TAU); c.fill();
+    { const Rp = rngFor('logs'), bark = shade([96, 70, 50], [0, 0.8, 0.5]), barkL = shade([128, 98, 70], [0, 0.8, 0.5]);
+      for (let i = 0; i < 46; i++) { const a2 = Rp() * TAU, rr = Math.sqrt(Rp()) * 0.92, lx = X(P.lx) + Math.cos(a2) * rr * P.rx * U, ly = P.y * U + Math.sin(a2) * rr * P.ry * U, len = (0.01 + Rp() * 0.008) * U, an = (Rp() - 0.5) * 0.5;
+        c.save(); c.translate(lx, ly); c.rotate(an); c.fillStyle = rgb(Rp() < 0.5 ? bark : barkL); c.beginPath(); c.ellipse(0, 0, len, 0.0028 * U, 0, 0, TAU); c.fill(); c.restore(); }
+      c.strokeStyle = rgb(bark, 0.9); c.lineWidth = 0.003 * U; c.beginPath(); c.ellipse(X(P.lx), P.y * U, P.rx * U * 0.98, P.ry * U * 0.98, 0, 0.1 * PI, 0.9 * PI); c.stroke(); }                  // the boom of chained logs along the near edge
+    c.strokeStyle = rgb(timberD); c.lineWidth = 0.004 * U; c.beginPath(); c.moveTo(mx + 0.0 * U, P.y * U - 0.004 * U); c.lineTo(mx + 0.02 * U, my - 0.012 * U); c.stroke();           // jack ladder: logs ride up from the pond
+    c.lineWidth = 0.0014 * U; for (let i = 0; i < 6; i++) { const t = i / 5; c.beginPath(); c.moveTo(mx + t * 0.02 * U - 0.003 * U, lerp(P.y * U - 0.004 * U, my - 0.012 * U, t)); c.lineTo(mx + t * 0.02 * U + 0.003 * U, lerp(P.y * U - 0.004 * U, my - 0.012 * U, t)); c.stroke(); }
+    c.fillStyle = rgb(timber); c.fillRect(mx - 0.1 * U, my - 0.026 * U, 0.04 * U, 0.026 * U);                                         // planer shed (lean-to)
+    c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(mx - 0.106 * U, my - 0.024 * U); c.lineTo(mx - 0.1 * U, my - 0.034 * U); c.lineTo(mx - 0.056 * U, my - 0.04 * U); c.lineTo(mx - 0.056 * U, my - 0.026 * U); c.closePath(); c.fill();
+    c.fillStyle = rgb(timber); c.fillRect(mx - 0.06 * U, my - 0.046 * U, 0.12 * U, 0.046 * U);                                        // the main saw shed
+    c.strokeStyle = rgb(timberD, 0.55); c.lineWidth = 0.0009 * U; for (let i = 0; i < 24; i++) { const x = mx - 0.06 * U + i * 0.005 * U; c.beginPath(); c.moveTo(x, my - 0.046 * U); c.lineTo(x, my); c.stroke(); }   // board-and-batten
+    c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(mx - 0.068 * U, my - 0.044 * U); c.lineTo(mx - 0.02 * U, my - 0.066 * U); c.lineTo(mx + 0.02 * U, my - 0.066 * U); c.lineTo(mx + 0.068 * U, my - 0.044 * U); c.closePath(); c.fill();     // stepped roof
+    c.fillStyle = rgb(timberD); c.fillRect(mx - 0.02 * U, my - 0.078 * U, 0.04 * U, 0.014 * U); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(mx - 0.024 * U, my - 0.077 * U); c.lineTo(mx, my - 0.087 * U); c.lineTo(mx + 0.024 * U, my - 0.077 * U); c.closePath(); c.fill();   // roof monitor
+    c.fillStyle = rgb(tin); c.fillRect(mx + 0.06 * U, my - 0.034 * U, 0.03 * U, 0.034 * U); c.fillStyle = rgb(roofSnow); c.fillRect(mx + 0.058 * U, my - 0.037 * U, 0.034 * U, 0.004 * U);   // dry kiln / tin shed
+    c.fillStyle = rgb(timberD); c.beginPath(); c.moveTo(mx + 0.092 * U, my - 0.056 * U); c.lineTo(mx + 0.112 * U, my - 0.056 * U); c.lineTo(mx + 0.108 * U, my - 0.03 * U); c.lineTo(mx + 0.096 * U, my - 0.03 * U); c.closePath(); c.fill(); c.fillRect(mx + 0.099 * U, my - 0.03 * U, 0.003 * U, 0.03 * U);   // chip bin
+    for (const lxs of [mill.lx - 0.02, mill.lx + 0.03]) { const sx = X(lxs), top = (mill.y - (lxs < mill.lx ? 0.052 : 0.04)) * U; c.fillStyle = rgb(brick); c.fillRect(sx - 0.004 * U, top, 0.008 * U, my - top - 0.01 * U); c.fillStyle = rgb(scl(brick, 0.5)); c.fillRect(sx - 0.0048 * U, top, 0.0096 * U, 0.003 * U); }   // brick stack and vent
+    c.strokeStyle = rgb(timberD); c.lineWidth = 0.002 * U; { const bx0 = X(mill.burner.lx), by0 = mill.burner.y * U; c.beginPath(); c.moveTo(mx - 0.1 * U, my - 0.03 * U); c.lineTo(bx0 + 0.004 * U, by0 - 0.05 * U); c.stroke();    // waste conveyor to the burner
+      c.fillStyle = rgb(aer(shade([84, 76, 72], [0, 0.9, 0.5]), ma)); c.beginPath(); c.moveTo(bx0 - 0.024 * U, by0); c.lineTo(bx0 - 0.007 * U, by0 - 0.085 * U); c.lineTo(bx0 + 0.007 * U, by0 - 0.085 * U); c.lineTo(bx0 + 0.024 * U, by0); c.closePath(); c.fill();
+      c.strokeStyle = rgb(scl(aer(shade([84, 76, 72], [0, 0.9, 0.5]), ma), 0.55), 0.7); c.lineWidth = 0.0012 * U; for (let i = 1; i < 5; i++) { const y = by0 - i * 0.017 * U, hw = lerp(0.024, 0.007, i * 0.017 / 0.085) * U; c.beginPath(); c.moveTo(bx0 - hw, y); c.lineTo(bx0 + hw, y); c.stroke(); } }
+    for (const o of [[mill.lx - 0.06, 0.689, 0.016], [mill.lx - 0.043, 0.692, 0.012], [mill.lx - 0.08, 0.694, 0.01]]) { const px = X(o[0]), py = o[1] * U, r = o[2] * U; c.fillStyle = rgb(aer(shade([176, 140, 92], [0, 0.9, 0.6]), ma)); c.beginPath(); c.moveTo(px - r * 1.3, py); c.quadraticCurveTo(px - r * 0.3, py - r * 0.9, px, py - r); c.quadraticCurveTo(px + r * 0.3, py - r * 0.9, px + r * 1.3, py); c.closePath(); c.fill(); c.fillStyle = rgb(snow, 0.55); c.beginPath(); c.moveTo(px - r * 0.4, py - r * 0.75); c.lineTo(px, py - r); c.lineTo(px + r * 0.4, py - r * 0.75); c.closePath(); c.fill(); }   // sawdust piles
+    for (let i = 0; i < 7; i++) { const sx = mx + (0.07 + (i % 4) * 0.032) * U, sy = my + (0.011 + Math.floor(i / 4) * 0.014) * U; c.fillStyle = rgb(aer(shade([196, 166, 116], [0, 0.9, 0.6]), ma)); c.fillRect(sx, sy - 0.016 * U, 0.028 * U, 0.016 * U);
+      c.strokeStyle = rgb(aer(shade([140, 112, 76], [0, 0.9, 0.5]), ma), 0.8); c.lineWidth = 0.0009 * U; for (let k = 1; k < 4; k++) { c.beginPath(); c.moveTo(sx, sy - k * 0.004 * U); c.lineTo(sx + 0.028 * U, sy - k * 0.004 * U); c.stroke(); } c.fillStyle = rgb(snow, 0.9); c.fillRect(sx - 0.001 * U, sy - 0.019 * U, 0.03 * U, 0.004 * U); }   // lumber stacks
+    { const lx = X(mill.lx + 0.1), ly = 0.703 * U, r = 0.0042 * U; for (let row = 0; row < 3; row++) for (let i = 0; i < 6 - row * 2; i++) { c.fillStyle = rgb(shade(i % 2 ? [128, 98, 70] : [104, 78, 56], [0, 0.8, 0.5])); c.beginPath(); c.arc(lx + (i - (5 - row * 2) / 2) * r * 2, ly - r - row * r * 1.7, r, 0, TAU); c.fill(); } }   // log deck
     // haze over the whole far valley
     const hz = c.createLinearGradient(0, G.yW - 0.006 * H, 0, 0.74 * H); hz.addColorStop(0, rgb(L.haze, 0.62)); hz.addColorStop(1, rgb(L.haze, 0));
     c.fillStyle = hz; c.fillRect(-G.LW, G.yW - 0.006 * H, 3 * G.LW, 0.14 * H);
@@ -1643,16 +1735,30 @@ const East = {
       p.lx += (wnd * 0.0016 + Math.sin(p.u * 6 + p.ph) * 0.002) * dt; p.r += (p.kind === 'house' ? 0.0015 : 0.0034) * dt;
     }
     this.puffs = this.puffs.filter(p => p.u < 1);
-    // traffic: cars, pickups and log trucks, real-time, on the highway
+    // traffic, all 1980s: cars, pickups and station wagons in real time; log trucks on the weekday schedule (each stops at the mill to unload); a plow after snow; the odd pedestrian
     const hr = S.t.getHours() + S.t.getMinutes() / 60, day = smooth(4.5, 7, hr) * (1 - smooth(21, 23.5, hr));
     this.nextCar -= dt;
-    if (this.nextCar <= 0 && this.vehicles.length < 6) {
+    if (this.nextCar <= 0 && this.vehicles.length < 7) {
       this.nextCar = lerp(90, 22, day) * (0.6 + Math.random() * 0.8);
-      const kind = Math.random() < 0.3 ? 'logtruck' : Math.random() < 0.4 ? 'pickup' : 'car', dir = Math.random() < 0.5 ? 1 : -1;
-      this.vehicles.push({ kind, dir, s: dir > 0 ? -0.05 : G.hwy.len + 0.05, v: 0.03 + Math.random() * 0.02, col: [[150, 60, 50], [60, 90, 130], [200, 190, 170], [90, 110, 80], [170, 150, 90]][Math.random() * 5 | 0] });
+      const r = Math.random(), kind = r < 0.1 ? 'logtruck' : r < 0.45 ? 'pickup' : r < 0.78 ? 'wagon' : 'car', dir = Math.random() < 0.5 ? 1 : -1;
+      this.vehicles.push({ kind, dir, s: -0.05, v: 0.03 + Math.random() * 0.02, wait: 0, stopAt: null, col: [[150, 60, 50], [60, 90, 130], [200, 190, 170], [90, 110, 80], [170, 150, 90], [120, 74, 44]][Math.random() * 6 | 0] });
     }
-    for (const v of this.vehicles) v.s += v.dir * v.v * dt;
-    this.vehicles = this.vehicles.filter(v => v.s > -0.1 && v.s < G.hwy.len + 0.1);
+    if (ms > 0) for (const e of S.events) if (e.kind === 'logtruck' && ms >= e.start && ms <= e.start + e.dur && !this.sched.has(e.id)) {
+      this.sched.add(e.id); const dir = e.seed % 2 ? 1 : -1;
+      this.vehicles.push({ kind: 'logtruck', dir, s: -0.05, v: 0.036, wait: 0, stopAt: dir > 0 ? G.millS : G.hwy.len - G.millS, col: [[150, 60, 50], [60, 90, 130], [90, 110, 80]][e.seed % 3] });
+    }
+    this.nextPlow -= dt;
+    if (this.nextPlow <= 0) { this.nextPlow = 240 + Math.random() * 240; if ((S.wx.precip === 'snow' || S.tracks > 0.4) && hr > 5 && hr < 21 && this.vehicles.length < 8) this.vehicles.push({ kind: 'plow', dir: Math.random() < 0.5 ? 1 : -1, s: -0.05, v: 0.02, wait: 0, stopAt: null, col: [226, 120, 34] }); }
+    this.nextWalker -= dt;
+    if (this.nextWalker <= 0) { this.nextWalker = 70 + Math.random() * 110; if (hr > 7 && hr < 21.5 && S.wx.intensity < 0.5 && !S.wx.thunder && S.wx.temp > 8 && this.walkers.length < 2) { const dir = Math.random() < 0.5 ? 1 : -1; this.walkers.push({ lx: dir > 0 ? -0.34 : 0.18, dir, v: 0.0045 + Math.random() * 0.002, col: [[150, 50, 44], [50, 80, 130], [196, 150, 60], [70, 110, 80]][Math.random() * 4 | 0] }); } }
+    for (const w of this.walkers) w.lx += w.dir * w.v * dt;
+    this.walkers = this.walkers.filter(w => w.lx > -0.4 && w.lx < 0.24);
+    for (const v of this.vehicles) {
+      if (v.wait > 0) { v.wait -= dt; continue; }
+      if (v.stopAt != null && v.s >= v.stopAt) { v.stopAt = null; v.wait = 18 + Math.random() * 8; continue; }     // unloading at the mill
+      v.s += v.v * dt;
+    }
+    this.vehicles = this.vehicles.filter(v => v.s < G.hwy.len + 0.1);
   },
 
   activeTrains(ms, t) {
@@ -1708,6 +1814,10 @@ const East = {
       const w = (o.kind === 'logtruck' ? 0.034 : o.kind === 'bus' ? 0.024 : o.kind === 'pickup' ? 0.016 : 0.014) * H * sc, h = (o.kind === 'logtruck' || o.kind === 'bus' ? 0.011 : 0.0075) * H * sc, fx = o.dir;
       ctx.save(); ctx.translate(x, y); ctx.rotate(p.ang); if (o.dir < 0) ctx.scale(-1, 1);
       if (o.kind === 'logtruck') { ctx.fillStyle = rgb(shade([96, 70, 50], [0, 0.8, 0.5])); ctx.fillRect(-w / 2, -h * 0.9, w * 0.72, h * 0.5); ctx.fillStyle = rgb(shade(o.col, [0, 0.85, 0.4])); ctx.fillRect(w * 0.22, -h, w * 0.28, h); }
+      else if (o.kind === 'pickup') { const bc = shade(o.col, [0, 0.85, 0.4]); ctx.fillStyle = rgb(scl(bc, 0.8)); ctx.fillRect(-w / 2, -h * 0.62, w * 0.55, h * 0.62); ctx.fillStyle = rgb(bc); ctx.fillRect(-w * 0.08, -h * 0.62, w * 0.58, h * 0.62); ctx.fillRect(w * 0.0, -h, w * 0.36, h * 0.4); ctx.fillStyle = rgb(scl(bc, 0.35)); ctx.fillRect(w * 0.06, -h * 0.92, w * 0.26, h * 0.3); }     // cab and bed
+      else if (o.kind === 'wagon') { const bc = shade(o.col, [0, 0.85, 0.4]); ctx.fillStyle = rgb(bc); ctx.fillRect(-w / 2, -h * 0.68, w, h * 0.68); ctx.fillRect(-w * 0.42, -h, w * 0.72, h * 0.34); ctx.fillStyle = rgb(shade([120, 80, 50], [0, 0.8, 0.5])); ctx.fillRect(-w / 2, -h * 0.4, w, h * 0.12); ctx.fillStyle = rgb(scl(bc, 0.35)); ctx.fillRect(-w * 0.36, -h * 0.94, w * 0.6, h * 0.22); ctx.fillStyle = rgb(scl(bc, 0.6)); ctx.fillRect(-w * 0.4, -h * 1.08, w * 0.66, h * 0.07); }   // woodgrain wagon with a roof rack
+      else if (o.kind === 'plow') { const bc = shade(o.col, [0, 0.85, 0.5]); ctx.fillStyle = rgb(bc); ctx.fillRect(-w / 2, -h * 1.1, w * 0.62, h * 1.1); ctx.fillStyle = rgb(scl(bc, 0.8)); ctx.fillRect(w * 0.1, -h * 1.25, w * 0.32, h * 0.7); ctx.fillStyle = rgb(shade([180, 180, 186], [0, 0.8, 0.5])); ctx.beginPath(); ctx.moveTo(w * 0.12, -h * 0.9); ctx.lineTo(w * 0.62, -h * 0.5); ctx.lineTo(w * 0.62, 0); ctx.lineTo(w * 0.12, 0); ctx.closePath(); ctx.fill();
+        const bl = 0.5 + 0.5 * Math.sin(t * 6); ctx.fillStyle = `rgba(255,190,40,${(0.4 + 0.6 * bl).toFixed(2)})`; ctx.beginPath(); ctx.arc(w * 0.22, -h * 1.35, 0.0016 * H * sc, 0, TAU); ctx.fill(); }     // plow with a blinking amber beacon
       else { ctx.fillStyle = rgb(shade(o.col, [0, 0.85, 0.4])); ctx.fillRect(-w / 2, -h, w, h); if (o.kind === 'bus') { ctx.fillStyle = rgb(scl(shade([232, 178, 40], [0, 0.85, 0.4]), 0.4)); ctx.fillRect(-w / 2 + w * 0.06, -h * 0.82, w * 0.88, h * 0.28); } }
       ctx.restore();
       if (dark > 0.02) {
@@ -1717,6 +1827,27 @@ const East = {
         ctx.fillStyle = `rgba(255,60,50,${(0.8 * dark).toFixed(3)})`; ctx.fillRect(x - fx * w * 0.5 - 0.0012 * H, y - h * 0.5, 0.0024 * H, 0.0024 * H);
       }
     }
+  },
+
+  drawWalkers() {                                                  // the odd pedestrian on Front Street
+    const G = this.G, par = this.par.valley;
+    for (const w of this.walkers) { const y = pathY(G.hwy, w.lx) + 0.0035, k = 0.8 + (y - 0.62) * 3.2, [x, yb] = this.wpos(w.lx, y, par), hh = 0.0085 * k * H, sw = Math.sin(w.lx * 900) * 0.0007 * H;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(x - 0.002 * k * H, yb - 0.0006 * H, 0.004 * k * H, 0.0012 * H);
+      ctx.strokeStyle = rgb(shade([40, 40, 52], [0, 0.8, 0.5])); ctx.lineWidth = 0.0013 * k * H; ctx.beginPath(); ctx.moveTo(x - sw, yb); ctx.lineTo(x, yb - hh * 0.45); ctx.lineTo(x + sw, yb); ctx.stroke();
+      ctx.fillStyle = rgb(shade(w.col, [0, 0.85, 0.5])); ctx.fillRect(x - 0.0017 * k * H, yb - hh * 0.95, 0.0034 * k * H, hh * 0.55); ctx.fillStyle = rgb(shade([200, 160, 130], [0, 0.8, 0.5])); ctx.beginPath(); ctx.arc(x, yb - hh * 1.02, 0.0016 * k * H, 0, TAU); ctx.fill(); }
+  },
+
+  drawSkiLife(t) {                                                 // ski hill: lodge smoke and glow, and now and then a skier coming down the run
+    const G = this.G, par = this.par.mid, k = G.ski, lo = k.lodge, x0 = this.sx(lo.lx, par), y0 = lo.y * H + cam.dy * par, h = S.t.getHours() + S.t.getMinutes() / 60;
+    if (S.season === 'winter') Ambient.smoke(x0 + 0.02 * H, y0 - 0.05 * H, t, 11, 0.8);
+    const night = smooth(2, -5, S.sun.alt) * (h < 22 ? 1 : 0);
+    if (night > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,196,118,${(0.85 * night).toFixed(3)})`; for (const o of [-0.02, 0.0, 0.02]) ctx.fillRect(x0 + o * H - 0.003 * H, y0 - 0.015 * H, 0.006 * H, 0.007 * H);
+      const g = ctx.createRadialGradient(x0, y0 - 0.008 * H, 0, x0, y0 - 0.008 * H, 0.05 * H); g.addColorStop(0, `rgba(255,190,110,${(0.3 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,170,90,0)'); ctx.fillStyle = g; ctx.fillRect(x0 - 0.05 * H, y0 - 0.06 * H, 0.1 * H, 0.1 * H); ctx.restore(); }
+    if (S.season !== 'winter' || h < 9 || h > 21.5 || S.wx.intensity > 0.5 || S.wx.wind > 20) return;
+    const ph = (t / 75) % 1; if (ph > 0.2) return; const u = ph / 0.2, r = k.runs[1], w = lerp(r.w0, r.w1, u) * H, e = u * u * (3 - 2 * u);   // one run every 75 s or so, never in a storm
+    const x = this.sx(lerp(r.x0, r.x1, e) + Math.sin(u * 16) * w * 0.3 / H, par), y = lerp(r.y0, r.y1, e) * H + cam.dy * par, s2 = 0.026 * H;
+    ctx.save(); ctx.translate(x, y); ctx.lineCap = 'round'; ctx.strokeStyle = rgb([40, 40, 52]); ctx.lineWidth = 0.0016 * H; ctx.beginPath(); ctx.moveTo(-s2 * 0.35, 0); ctx.lineTo(s2 * 0.35, 0); ctx.moveTo(-s2 * 0.2, -s2 * 0.4); ctx.lineTo(0, -s2 * 0.1); ctx.moveTo(s2 * 0.3, -s2 * 0.5); ctx.lineTo(s2 * 0.45, 0); ctx.stroke();
+    ctx.fillStyle = rgb([196, 52, 44]); ctx.fillRect(-s2 * 0.1, -s2 * 0.62, s2 * 0.22, s2 * 0.4); ctx.fillStyle = rgb([226, 190, 160]); ctx.beginPath(); ctx.arc(0, -s2 * 0.72, s2 * 0.1, 0, TAU); ctx.fill(); ctx.restore();
   },
 
   drawPlumes() {
@@ -1755,8 +1886,9 @@ const East = {
       for (const yl of G.yard) { const x = X(yl.lx), y = yl.y * H + dy, g = ctx.createRadialGradient(x, y, 0, x, y, 0.024 * H); g.addColorStop(0, `rgba(255,214,140,${(0.8 * night).toFixed(3)})`); g.addColorStop(0.25, `rgba(255,200,120,${(0.3 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.024 * H, y - 0.024 * H, 0.048 * H, 0.048 * H); }   // dusk-to-dawn yard lights
       for (let lx = -0.34; lx < 0.34; lx += 0.07) { const x = X(lx), y = (pathY(G.hwy, lx) - 0.003) * H + dy, g = ctx.createRadialGradient(x, y - 0.01 * H, 0, x, y - 0.01 * H, 0.014 * H); g.addColorStop(0, `rgba(255,200,130,${(0.42 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.014 * H, y - 0.024 * H, 0.028 * H, 0.028 * H); }
       const m = G.mill, mx = X(m.lx), my = m.y * H + dy;                                          // mill: yard lights + lit shed
-      ctx.fillStyle = `rgba(255,200,120,${(0.75 * millOn).toFixed(3)})`; for (let i = 0; i < 6; i++) ctx.fillRect(mx - 0.05 * H + i * 0.018 * H, my - 0.024 * H, 0.006 * H, 0.005 * H);
-      for (const o of [-0.07, 0, 0.07, 0.15]) { const x = mx + o * H, g = ctx.createRadialGradient(x, my - 0.004 * H, 0, x, my - 0.004 * H, 0.03 * H); g.addColorStop(0, `rgba(255,214,150,${(0.45 * millOn).toFixed(3)})`); g.addColorStop(1, 'rgba(255,200,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.03 * H, my - 0.034 * H, 0.06 * H, 0.06 * H); }
+      ctx.fillStyle = `rgba(255,200,120,${(0.75 * millOn).toFixed(3)})`; for (let i = 0; i < 8; i++) ctx.fillRect(mx - 0.054 * H + i * 0.0145 * H, my - 0.03 * H, 0.006 * H, 0.007 * H); ctx.fillRect(mx - 0.012 * H, my - 0.074 * H, 0.024 * H, 0.005 * H);
+      { ctx.fillStyle = `rgba(255,200,120,${(0.8 * night).toFixed(3)})`; ctx.fillRect(X(G.depot.lx) - 0.006 * H, G.depot.y * H - 0.009 * H, 0.004 * H, 0.005 * H); ctx.fillRect(X(G.depot.lx) + 0.004 * H, G.depot.y * H - 0.009 * H, 0.004 * H, 0.005 * H); }
+      for (const o of [-0.07, 0, 0.07, 0.15, 0.22]) { const x = mx + o * H, g = ctx.createRadialGradient(x, my - 0.004 * H, 0, x, my - 0.004 * H, 0.03 * H); g.addColorStop(0, `rgba(255,214,150,${(0.45 * millOn).toFixed(3)})`); g.addColorStop(1, 'rgba(255,200,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.03 * H, my - 0.034 * H, 0.06 * H, 0.06 * H); }
       const bx = X(m.burner.lx), by = m.burner.y * H + dy - 0.08 * H, gb = ctx.createRadialGradient(bx, by, 0, bx, by, 0.026 * H); gb.addColorStop(0, `rgba(255,140,60,${(0.7 * night * (0.8 + 0.2 * Math.sin(t * 5))).toFixed(3)})`); gb.addColorStop(1, 'rgba(255,100,40,0)'); ctx.fillStyle = gb; ctx.fillRect(bx - 0.03 * H, by - 0.03 * H, 0.06 * H, 0.06 * H);
     }
     if (S.season === 'autumn' && wd === 5 && h > 17.5 && h < 22) {                               // Friday night football
@@ -1776,12 +1908,18 @@ function drawSceneEast(t, dt, ms) {
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.layer('mid', par.mid); Ambient.ridgeSnow(V, G.mid.pts, par.mid, t); Fauna.draw('east', t);
   V.layer('valley', par.valley);
-  V.zoomOn(par.valley); V.drawTrains(t, ms); V.drawTraffic(t, ms); V.drawPlumes(); V.drawNight(t); ctx.restore();
-  V.drawSkiLights(t);
+  V.zoomOn(par.valley); V.drawTrains(t, ms); V.drawTraffic(t, ms); V.drawWalkers(); V.drawPlumes(); V.drawNight(t); ctx.restore();
+  V.drawSkiLights(t); V.drawSkiLife(t);
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.16 * smooth(6, -4, S.sun.alt) * (1 - wx.cover)), dt);        // river mist, thickest before and after sunrise
   V.layer('near', par.near);
   const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
+  for (const r of [[-0.76, 0.985, 0.05], [-0.52, 1.0, 0.034], [0.58, 0.995, 0.04], [0.8, 1.0, 0.056]]) {                      // snow-capped boulders framing the foreground
+    const x = V.sx(r[0], parN), y = r[1] * H + cam.dy * parN, s2 = r[2] * H, Rk = mulberry32(Math.round(r[0] * 100) + 7), pts = [];
+    for (let i = 0; i < 8; i++) { const a2 = PI + i / 7 * PI; pts.push([x + Math.cos(a2) * s2 * (0.9 + 0.4 * Rk()) * 1.3, y + Math.sin(a2) * s2 * (0.8 + 0.4 * Rk())]); }
+    ctx.fillStyle = rgb(shade([84, 84, 90], [0, 0.8, 0.5])); ctx.beginPath(); ctx.moveTo(x - s2 * 1.5, y + s2 * 0.1); pts.forEach(q => ctx.lineTo(q[0], q[1])); ctx.lineTo(x + s2 * 1.5, y + s2 * 0.1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = rgb(shade(SNOW, [0, 0.6, 0.8])); ctx.beginPath(); ctx.moveTo(pts[1][0], pts[1][1] + s2 * 0.2); for (const q of pts.slice(1, 7)) ctx.lineTo(q[0], q[1] - s2 * 0.02); ctx.lineTo(pts[6][0], pts[6][1] + s2 * 0.25); ctx.closePath(); ctx.fill();
+  }
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
@@ -2035,22 +2173,81 @@ function updateGround(ms, realT) {
 //  Snow depth, soil moisture and frost follow the real weather; rain and meltwater soak down through the soil.
 // =====================================================================
 const dSurf = lx => 0.225 + 0.008 * Math.sin(lx * 2.3 + 0.7) + 0.006 * (fbm(lx * 5 + 3, 401, 3) - 0.5) - 0.012 * smooth(0, 1.2, lx) + 0.05 * Math.exp(-Math.pow((lx + 0.62) / 0.09, 2));
-const dB1 = lx => 0.335 + 0.009 * Math.sin(lx * 2.1 + 2) + 0.01 * (fbm(lx * 4 + 8, 403, 3) - 0.5);                  // topsoil | subsoil
-const dB2 = lx => 0.50 + 0.014 * Math.sin(lx * 1.5 + 1) + 0.012 * (fbm(lx * 3 + 1, 405, 3) - 0.5);                // subsoil | gravel aquifer
-const dB3 = lx => 0.63 + 0.016 * Math.sin(lx * 1.2 + 4) + 0.01 * (fbm(lx * 3 + 5, 407, 3) - 0.5) - 0.02 * lx;     // gravel | bedrock
+const dB1 = lx => 0.335 + 0.009 * Math.sin(lx * 2.1 + 2) + 0.022 * (fbm(lx * 5 + 8, 403, 4) - 0.5);                  // topsoil | subsoil
+const dB2 = lx => 0.50 + 0.014 * Math.sin(lx * 1.5 + 1) + 0.03 * (fbm(lx * 4 + 1, 405, 4) - 0.5);                // subsoil | gravel aquifer
+const dB3 = lx => 0.63 + 0.016 * Math.sin(lx * 1.2 + 4) + 0.04 * (fbm(lx * 4 + 5, 407, 4) - 0.5) - 0.02 * lx;     // gravel | bedrock
 const D_TOP = [66, 46, 34], D_SUB = [112, 84, 58], D_GRAV = [136, 120, 98], D_ROCK = [106, 108, 114], D_ROCK2 = [80, 84, 96], D_ROOT = [158, 118, 82], D_GRASS = [182, 150, 88];
 const dGK = () => clamp(0.3 + 0.95 * (L.amb[0] + L.amb[1] + L.amb[2]) / 3, 0.36, 0.98);          // the ground is lit by the sky: dark at night, never black
 
-function drawSleeper(kind, x, y, s, br, k) {
-  const C = a => rgb(scl(a, k)), fur = kind === 'marmot' ? [132, 106, 84] : kind === 'squirrel' ? [156, 128, 102] : [170, 120, 74], dark = kind === 'marmot' ? [74, 58, 46] : [100, 78, 60], belly = [208, 188, 160];
+// ---- Down view: the sleepers. Each animal has its own silhouette, colouring and posture; all are drawn dim and low-contrast,
+//      the way you would find them in a den. Units: x right, y up is negative, base of the animal at y = 0.
+function blobPath(c, pts) {                                           // a closed, smooth outline through the points
+  const n = pts.length, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m0 = mid(pts[n - 1], pts[0]);
+  c.beginPath(); c.moveTo(m0[0], m0[1]);
+  for (let i = 0; i < n; i++) { const p = pts[i], m = mid(p, pts[(i + 1) % n]); c.quadraticCurveTo(p[0], p[1], m[0], m[1]); }
+  c.closePath();
+}
+function drawSleeper(kind, x, y, s, br, k, tw) {
+  const C = a => rgb(scl(a, k)), P = pts => pts.map(p => [p[0] * s, p[1] * s]), blob = (pts, col, a = 1) => { blobPath(ctx, P(pts)); ctx.fillStyle = a < 1 ? rgb(scl(col, k), a) : C(col); ctx.fill(); };
+  const tuft = (pts, col, n, len, seed) => { const R = mulberry32(seed); ctx.strokeStyle = C(col); ctx.lineWidth = Math.max(1, 0.035 * s); ctx.lineCap = 'round'; ctx.beginPath();
+    for (let i = 0; i < n; i++) { const p = pts[Math.floor(R() * pts.length)]; ctx.moveTo(p[0] * s, p[1] * s); ctx.lineTo(p[0] * s + (R() - 0.7) * len * s, p[1] * s - R() * len * s * 0.8); } ctx.stroke(); };
+  const eye = (ex, ey, w) => { ctx.strokeStyle = C([36, 28, 26]); ctx.lineWidth = Math.max(1, 0.04 * s); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(ex * s, ey * s, w * s, 0.15 * PI, 0.85 * PI); ctx.stroke(); };
+  const ear = (ex, ey, r, col, inner) => { ctx.save(); ctx.translate(ex * s, ey * s); ctx.rotate(-tw * 0.55); blobPath(ctx, [[-r * s, 0], [0, -r * 1.3 * s], [r * s, 0], [0, r * 0.5 * s]]); ctx.fillStyle = C(col); ctx.fill(); ctx.beginPath(); ctx.ellipse(0, -r * 0.25 * s, r * 0.45 * s, r * 0.6 * s, 0, 0, TAU); ctx.fillStyle = C(inner); ctx.fill(); ctx.restore(); };
   ctx.save(); ctx.translate(x, y); ctx.scale(1, br);
-  const ell = (px, py, rx, ry, col, rot = 0) => { ctx.fillStyle = C(col); ctx.beginPath(); ctx.ellipse(px * s, py * s, rx * s, ry * s, rot, 0, TAU); ctx.fill(); };
-  ell(-0.95, -0.25, 0.5, 0.26, kind === 'chipmunk' ? [150, 102, 64] : dark, -0.5);          // tail
-  ell(0, -0.55, 1.0, 0.7, fur); ell(0.08, -0.88, 0.72, 0.28, scl(fur, 1.15)); ell(0.3, -0.12, 0.6, 0.26, belly);   // curled body, sheen, belly
-  if (kind === 'squirrel') { ctx.strokeStyle = C(scl(fur, 1.22)); ctx.lineWidth = 0.22 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(-0.1 * s, -0.5 * s, 0.95 * s, 1.05 * PI, 1.85 * PI); ctx.stroke(); }
-  if (kind === 'chipmunk') { ctx.strokeStyle = C([58, 38, 26]); ctx.lineWidth = 0.07 * s; ctx.lineCap = 'round'; for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(0, -0.55 * s, (0.95 - i * 0.04) * s, 1.12 * PI + i * 0.07, 1.62 * PI + i * 0.07); ctx.stroke(); } }
-  ell(0.72, -0.28, 0.4, 0.34, fur); ell(0.52, -0.58, 0.1, 0.11, dark); ell(1.04, -0.24, 0.09, 0.07, [60, 44, 40]); ell(0.5, -0.04, 0.2, 0.1, dark);   // head, ear, nose, paws
-  ctx.strokeStyle = C([50, 38, 34]); ctx.lineWidth = Math.max(1, s * 0.045); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0.78 * s, -0.34 * s, 0.09 * s, 0.15 * PI, 0.85 * PI); ctx.stroke();   // closed eye
+  if (kind === 'marmot') {                                            // stocky, thick-furred loaf, blunt head tucked on the paws, short bushy tail
+    const fur = [128, 104, 80], dark = [88, 70, 54], pale = [190, 166, 134];
+    blob([[-1.2, -0.12], [-1.28, -0.32], [-1.12, -0.5], [-0.98, -0.34]], dark);                                  // short tail
+    const body = [[-1.1, 0], [-1.15, -0.5], [-0.75, -1.0], [-0.1, -1.18], [0.55, -1.02], [0.95, -0.6], [1.0, -0.15], [0.8, 0.02]];
+    blob(body, fur); blob([[-0.9, -0.6], [-0.4, -1.05], [0.3, -1.1], [0.7, -0.85], [0.2, -0.78], [-0.45, -0.62]], dark, 0.55); blob([[-0.6, -0.1], [0.2, -0.28], [0.8, -0.2], [0.8, 0], [-0.6, 0]], pale, 0.55);
+    tuft(body, [150, 124, 96], 26, 0.16, 3);
+    blob([[0.55, -0.66], [0.82, -0.8], [1.12, -0.62], [1.26, -0.36], [1.16, -0.14], [0.84, -0.08], [0.56, -0.26]], [138, 112, 86]);   // broad blunt head
+    blob([[0.95, -0.3], [1.22, -0.34], [1.18, -0.14], [0.95, -0.12]], pale, 0.8); ctx.fillStyle = C([40, 30, 28]); ctx.beginPath(); ctx.ellipse(1.24 * s, -0.3 * s, 0.05 * s, 0.04 * s, 0, 0, TAU); ctx.fill();
+    ear(0.7, -0.74, 0.1, dark, [150, 110, 96]); eye(0.98, -0.5, 0.07);
+    blob([[0.78, -0.12], [0.98, -0.16], [1.06, -0.04], [0.8, 0]], [112, 90, 70]);                              // folded paws
+  } else if (kind === 'chipmunk') {                                   // small and tight, striped along the back, tail curled over
+    const fur = [168, 116, 70], dark = [46, 30, 22], cream = [232, 212, 168];
+    blob([[-0.72, 0], [-0.78, -0.42], [-0.42, -0.86], [0.1, -0.96], [0.55, -0.72], [0.78, -0.36], [0.72, 0]], fur);
+    for (const [f, w, col] of [[0.34, 0.07, dark], [0.46, 0.04, cream], [0.58, 0.075, dark], [0.7, 0.04, cream], [0.82, 0.07, dark]]) {
+      ctx.strokeStyle = C(col); ctx.lineWidth = w * s; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let i = 0; i <= 10; i++) { const xx = -0.58 + i * 0.105, yy = -f * 0.98 * Math.sqrt(Math.max(0, 1 - Math.pow(xx / 0.8, 2))); i ? ctx.lineTo(xx * s, yy * s) : ctx.moveTo(xx * s, yy * s); } ctx.stroke(); }
+    ctx.strokeStyle = C([150, 100, 62]); ctx.lineWidth = 0.24 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.7 * s, -0.12 * s); ctx.bezierCurveTo(-1.1 * s, -0.5 * s, -0.8 * s, -1.2 * s, -0.1 * s, -1.15 * s); ctx.bezierCurveTo(0.3 * s, -1.1 * s, 0.6 * s, -1.0 * s, 0.7 * s, -0.85 * s); ctx.stroke();   // tail over the back
+    ctx.strokeStyle = C([226, 196, 150]); ctx.lineWidth = 0.05 * s; ctx.stroke(); ctx.strokeStyle = C([60, 40, 30]); ctx.lineWidth = 0.12 * s; ctx.beginPath(); ctx.moveTo(0.56 * s, -1.0 * s); ctx.lineTo(0.7 * s, -0.85 * s); ctx.stroke();
+    blob([[0.5, -0.52], [0.72, -0.7], [1.02, -0.42], [1.06, -0.3], [0.76, -0.18], [0.5, -0.28]], [176, 126, 80]); blob([[0.62, -0.3], [1.0, -0.34], [0.8, -0.2]], cream, 0.8);
+    ear(0.62, -0.7, 0.09, [130, 86, 56], [190, 150, 120]); eye(0.84, -0.47, 0.055);
+  } else if (kind === 'squirrel') {                                   // slender, mottled, long tail laid along the front
+    const fur = [150, 126, 100];
+    ctx.strokeStyle = C([138, 114, 90]); ctx.lineWidth = 0.28 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.95 * s, -0.2 * s); ctx.bezierCurveTo(-1.75 * s, -0.25 * s, -1.5 * s, 0.1 * s, -0.5 * s, 0.02 * s); ctx.bezierCurveTo(0.1 * s, -0.02 * s, 0.5 * s, 0.04 * s, 0.7 * s, 0.0); ctx.stroke();
+    ctx.strokeStyle = C([196, 178, 150]); ctx.lineWidth = 0.05 * s; ctx.stroke();
+    const body = [[-1.0, -0.05], [-1.08, -0.4], [-0.6, -0.72], [0.1, -0.8], [0.72, -0.62], [0.96, -0.3], [0.9, -0.02]];
+    blob(body, fur); ctx.save(); blobPath(ctx, P(body)); ctx.clip(); const R = mulberry32(17);
+    for (let i = 0; i < 34; i++) { ctx.fillStyle = C(R() < 0.5 ? [196, 176, 146] : [104, 84, 66]); ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.ellipse((-1 + R() * 2) * s, -R() * 0.8 * s, (0.04 + R() * 0.07) * s, (0.03 + R() * 0.04) * s, R() * PI, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = 1; ctx.restore();
+    blob([[0.6, -0.5], [0.86, -0.64], [1.16, -0.4], [1.22, -0.3], [0.96, -0.16], [0.6, -0.24]], [158, 134, 108]); ctx.strokeStyle = C([226, 214, 190]); ctx.lineWidth = 0.035 * s; ctx.beginPath(); ctx.arc(0.92 * s, -0.42 * s, 0.1 * s, 0.1 * PI, 0.9 * PI); ctx.stroke();
+    ear(0.7, -0.62, 0.08, [120, 98, 78], [190, 160, 140]); eye(0.92, -0.42, 0.045);
+  } else if (kind === 'bear') {                                       // a black bear curled nose to paws, haunch to the room, breathing slowly
+    const fur = [34, 30, 29], sheen = [66, 60, 58], muzzle = [98, 76, 58];
+    blob([[-2.3, 0], [-2.35, -0.55], [-1.9, -1.15], [-1.1, -1.42], [0.0, -1.5], [1.0, -1.3], [1.7, -0.9], [2.0, -0.4], [1.9, 0]], fur);
+    blob([[-1.9, -0.9], [-1.0, -1.3], [0.2, -1.38], [1.2, -1.1], [0.2, -1.05], [-0.9, -0.95]], sheen, 0.45);       // light along the back
+    tuft([[-1.9, -0.9], [-1.0, -1.3], [0.0, -1.46], [0.9, -1.28], [1.6, -0.9]], [58, 52, 50], 36, 0.22, 9);
+    blob([[-2.0, -0.55], [-1.8, -0.2], [-1.3, -0.1], [-1.0, -0.4], [-1.3, -0.8]], [28, 25, 24]);                  // haunch
+    blob([[-2.3, -0.2], [-2.05, -0.05], [-1.7, -0.06], [-1.75, -0.28], [-2.1, -0.34]], [84, 66, 58]);               // hind paw, pad toward us
+    blob([[0.75, -0.95], [1.05, -1.25], [1.55, -1.2], [1.9, -0.8], [2.1, -0.5], [2.0, -0.2], [1.3, -0.12], [0.85, -0.4]], [40, 35, 33]);   // head laid down
+    blob([[1.6, -0.5], [2.1, -0.52], [2.28, -0.3], [2.1, -0.12], [1.6, -0.18]], muzzle); ctx.fillStyle = C([16, 14, 14]); ctx.beginPath(); ctx.ellipse(2.26 * s, -0.36 * s, 0.07 * s, 0.055 * s, 0, 0, TAU); ctx.fill();
+    ear(1.15, -1.18, 0.15, [30, 26, 25], [78, 60, 52]); eye(1.68, -0.62, 0.08);
+    for (const [px, py] of [[1.55, -0.02], [2.0, -0.02]]) { blob([[px - 0.28, py], [px - 0.22, py - 0.2], [px + 0.2, py - 0.2], [px + 0.3, py]], [44, 38, 36]);     // forepaws under the chin
+      ctx.strokeStyle = C([150, 140, 126]); ctx.lineWidth = Math.max(1, 0.03 * s); ctx.beginPath(); for (let i = -1; i <= 1; i++) { ctx.moveTo((px + i * 0.1) * s, (py - 0.02) * s); ctx.lineTo((px + i * 0.1 + 0.04) * s, (py - 0.1) * s); } ctx.stroke(); }
+  }
+  ctx.restore();
+}
+function drawVole(x, y, s, dir, bob) {                                // awake in its tunnel: small, compact, short tail
+  const C = a => rgb(a);
+  ctx.save(); ctx.translate(x, y + bob); ctx.scale(dir * s, s);
+  ctx.strokeStyle = C([158, 128, 112]); ctx.lineWidth = 0.05; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.55, -0.05); ctx.quadraticCurveTo(-0.8, -0.12, -0.9, 0.02); ctx.stroke();   // short tail
+  blobPath(ctx, [[-0.6, 0], [-0.6, -0.22], [-0.25, -0.42], [0.25, -0.42], [0.6, -0.26], [0.78, -0.12], [0.55, 0], [0.0, 0.02]]); ctx.fillStyle = C([108, 92, 78]); ctx.fill();
+  blobPath(ctx, [[-0.3, 0], [0.1, -0.12], [0.6, -0.08], [0.5, 0.0]]); ctx.fillStyle = C([160, 144, 124]); ctx.fill();
+  blobPath(ctx, [[-0.25, -0.38], [0.1, -0.44], [0.4, -0.34], [0.1, -0.3]]); ctx.fillStyle = C([82, 68, 58]); ctx.fill();
+  ctx.fillStyle = C([76, 62, 54]); ctx.beginPath(); ctx.arc(0.3, -0.4, 0.07, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0.62, -0.18, 0.12, 0, TAU); ctx.fill();   // round ear, blunt nose
+  ctx.fillStyle = C([30, 24, 22]); ctx.beginPath(); ctx.arc(0.5, -0.22, 0.035, 0, TAU); ctx.fill();
   ctx.restore();
 }
 
@@ -2083,9 +2280,14 @@ const Down = {
     // burrows: chamber (cx, cy, rx, ry), tunnel width, entrances
     G.burrows = [
       { kind: 'marmot', cx: 0.2, cy: 0.425, rx: 0.085, ry: 0.05, w: 0.03, ents: [0.06, 0.34], size: 0.064, ph: 0.0, period: 11 },
-      { kind: 'squirrel', cx: -0.2, cy: 0.385, rx: 0.06, ry: 0.034, w: 0.02, ents: [-0.32], size: 0.045, ph: 1.7, period: 8 },
-      { kind: 'chipmunk', cx: 0.43, cy: 0.295, rx: 0.046, ry: 0.025, w: 0.014, ents: [0.52], size: 0.032, ph: 3.1, period: 5 },
+      { kind: 'squirrel', cx: -0.2, cy: 0.385, rx: 0.07, ry: 0.04, w: 0.02, ents: [-0.32], size: 0.042, ph: 1.7, period: 8 },
+      { kind: 'chipmunk', cx: 0.43, cy: 0.295, rx: 0.055, ry: 0.036, w: 0.014, ents: [0.52], size: 0.045, ph: 3.1, period: 5 },
+      { kind: 'bear', cx: 0.6, cy: 0.47, rx: 0.26, ry: 0.1, w: 0.06, ents: [0.84], size: 0.082, ph: 2.4, period: 17 },     // a spacious den under the big pine
     ];
+    for (const b of G.burrows) { const Rb = mulberry32(hashStr(b.kind)); b.shape = Array.from({ length: 16 }, () => 0.9 + 0.2 * Rb()); }
+    { const Rc = mulberry32(611), pts = [[0.84, 1.04]], n = 14;                                       // the seep: a jagged rock fracture up into the aquifer
+      for (let i = 1; i <= n; i++) { const u = i / n; pts.push([lerp(0.84, 0.78, u) + (Rc() - 0.5) * 0.035 * (1 - u * 0.4), lerp(1.04, dB3(0.78) - 0.01, u) + (Rc() - 0.5) * 0.012]); }
+      G.crack = pts; G.crackB = [[pts[5], [pts[5][0] + 0.05, pts[5][1] - 0.03], [pts[5][0] + 0.09, pts[5][1] - 0.02]], [pts[9], [pts[9][0] - 0.04, pts[9][1] - 0.025], [pts[9][0] - 0.07, pts[9][1] - 0.05]]]; }
     for (const b of G.burrows) b.tunnels = b.ents.map(xe => { const ys = dSurf(xe), sgn = xe < b.cx ? -1 : 1;
       return smoothPath([[xe, ys - 0.008], [xe, ys + 0.035], [lerp(xe, b.cx, 0.55), lerp(ys + 0.035, b.cy, 0.7)], [b.cx + sgn * b.rx * 0.55, b.cy - b.ry * 0.15]], 8); });
     G.vole = smoothPath([[-0.52, 0], [-0.44, -0.004], [-0.36, 0.002], [-0.27, -0.003], [-0.18, 0.001], [-0.08, -0.004], [0.0, 0], [0.06, -0.003]], 10).map(p => [p[0], dSurf(p[0]) + p[1]]);   // subnivean tunnel along the ground
@@ -2131,9 +2333,12 @@ const Down = {
       c.strokeStyle = rgb(scl([60, 62, 72], k), 0.7); c.lineWidth = 0.0022 * H; for (let i = 0; i < 22; i++) { let x = X(-1.2 + R() * 2.4), y = (0.66 + R() * 0.36) * H; c.beginPath(); c.moveTo(x, y); for (let j = 0; j < 4; j++) { x += (R() - 0.35) * 0.06 * H; y += (R() - 0.2) * 0.07 * H; c.lineTo(x, y); } c.stroke(); }
       c.strokeStyle = rgb(scl([214, 214, 220], k), 0.55); c.lineWidth = 0.005 * H; c.beginPath(); c.moveTo(X(-0.9), 1.0 * H); c.bezierCurveTo(X(-0.4), 0.92 * H, X(0.1), 0.84 * H, X(0.5), 0.7 * H); c.stroke();
     });
-    // spring fissure rising from below into the aquifer
-    c.strokeStyle = rgb(scl([34, 40, 54], k), 0.9); c.lineWidth = 0.011 * H; c.lineCap = 'round'; c.beginPath(); c.moveTo(X(0.84), 1.04 * H); c.bezierCurveTo(X(0.8), 0.85 * H, X(0.86), 0.7 * H, X(0.78), (dB3(0.78) - 0.01) * H); c.stroke();
-    c.strokeStyle = rgb([90, 150, 190], 0.55); c.lineWidth = 0.0045 * H; c.stroke();
+    // a jagged rock fracture with slow seepage (no pipe): a dark crack, a faint wet stain along it, two small side cracks
+    { const path = (pts) => { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(X(q[0]), q[1] * H) : c.moveTo(X(q[0]), q[1] * H)); };
+      c.lineJoin = 'miter'; c.lineCap = 'round'; path(G.crack); c.strokeStyle = rgb([70, 100, 130], 0.16); c.lineWidth = 0.022 * H; c.stroke();
+      path(G.crack); c.strokeStyle = rgb(scl([24, 28, 38], k), 0.95); c.lineWidth = 0.0065 * H; c.stroke();
+      path(G.crack.slice(4)); c.strokeStyle = rgb([90, 140, 180], 0.28); c.lineWidth = 0.0016 * H; c.stroke();
+      for (const b of G.crackB) { path(b); c.strokeStyle = rgb(scl([24, 28, 38], k), 0.8); c.lineWidth = 0.003 * H; c.stroke(); } }
     // gravel aquifer: pebbles, saturated band
     band(dB2, dB3, vg(0.5, 0.63, D_GRAV, scl(D_GRAV, 0.82)));
     inBand(dB2, dB3, () => { for (let i = 0; i < 520; i++) { const lx = -1.25 + R() * 2.5, y = lerp(dB2(lx), dB3(lx), R()) * H, r = (0.003 + R() * 0.008) * H; c.fillStyle = rgb(scl(mix([150, 138, 120], [92, 88, 84], R()), k)); c.beginPath(); c.ellipse(X(lx), y, r, r * 0.7, R() * PI, 0, TAU); c.fill(); c.fillStyle = rgb([255, 255, 255], 0.12); c.beginPath(); c.ellipse(X(lx) - r * 0.25, y - r * 0.25, r * 0.4, r * 0.25, 0, 0, TAU); c.fill(); } });
@@ -2148,22 +2353,48 @@ const Down = {
       c.strokeStyle = rgb(scl(D_ROOT, k * 0.9), 0.55); c.lineWidth = 0.0013 * H; c.lineCap = 'round';
       for (let i = 0; i < 520; i++) { const lx = -1.25 + R() * 2.5, y0 = dSurf(lx) * H, len = (0.01 + R() * 0.05) * H; c.beginPath(); c.moveTo(X(lx), y0); c.quadraticCurveTo(X(lx) + (R() - 0.5) * 0.012 * H, y0 + len * 0.5, X(lx) + (R() - 0.5) * 0.02 * H, y0 + len); c.stroke(); }
     });
+    // irregular soil: mottling and part-buried rocks in every layer (the lower half of each rock is soil-coloured, so it is half hidden)
+    { const Rt = mulberry32(2718);
+      const blot = (x, y, r, col, a) => { const pts = []; for (let i = 0; i < 6; i++) { const an = i / 6 * TAU; pts.push([x + Math.cos(an) * r * (0.6 + 0.8 * Rt()), y + Math.sin(an) * r * 0.6 * (0.6 + 0.8 * Rt())]); } blobPath(c, pts); c.fillStyle = rgb(scl(col, k), a); c.fill(); };
+      const rock = (x, y, r, base, soil) => { const pts = []; for (let i = 0; i < 8; i++) { const an = i / 8 * TAU, rr = r * (0.7 + 0.5 * Rt()); pts.push([x + Math.cos(an) * rr * 1.25, y + Math.sin(an) * rr * 0.85]); }
+        c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath();
+        const g = c.createLinearGradient(0, y - r, 0, y + r); g.addColorStop(0, rgb(scl(base, k * 1.2))); g.addColorStop(1, rgb(scl(base, k * 0.7))); c.fillStyle = g; c.fill(); c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 0.0015 * H; c.stroke();
+        const g2 = c.createLinearGradient(0, y - r * 0.2, 0, y + r * 0.7); g2.addColorStop(0, rgb(scl(soil, k), 0)); g2.addColorStop(1, rgb(scl(soil, k), 0.92)); c.fillStyle = g2; c.fill(); };
+      const bands = [[dSurf, dB1, D_TOP, 130, [[40, 28, 22], [120, 92, 66]], 22, [110, 100, 92]], [dB1, dB2, D_SUB, 130, [[76, 58, 44], [150, 128, 100]], 30, [120, 110, 100]],
+        [dB2, dB3, D_GRAV, 90, [[92, 88, 84], [170, 156, 134]], 22, [120, 114, 108]], [dB3, () => 1.04, D_ROCK, 80, [[60, 62, 72], [130, 130, 138]], 16, [98, 100, 108]]];
+      for (const [tf, bf, soil, nb, cols, nr, rc] of bands) inBand(tf, bf, () => {
+        for (let i = 0; i < nb; i++) { const lx = -1.25 + Rt() * 2.5, y = lerp(tf(lx), bf(lx), Rt()) * H; blot(X(lx), y, (0.008 + 0.03 * Rt()) * H, cols[i % 2], 0.1 + 0.14 * Rt()); }
+        for (let i = 0; i < nr; i++) { const lx = -1.25 + Rt() * 2.5; if (soil === D_ROCK && lx > 0.7 && lx < 0.9) continue; rock(X(lx), lerp(tf(lx), bf(lx), 0.15 + 0.8 * Rt()) * H, (0.007 + 0.02 * Rt()) * H * (soil === D_ROCK ? 1.6 : 1), rc, soil); }
+      });
+    }
     // roots (darker and plumper when the soil is wet)
     c.lineCap = 'round'; const rootCol = mix(scl(D_ROOT, k), scl([96, 70, 52], k), wet * 0.6);
-    for (const r of G.roots) { c.strokeStyle = rgb(rootCol); c.lineWidth = Math.max(1, r[4] * H * (1 + wet * 0.25)); c.beginPath(); c.moveTo(X(r[0]), r[1] * H); c.lineTo(X(r[2]), r[3] * H); c.stroke(); }
+    G.roots.forEach((r, ri) => {                                         // curved, tapered roots with fine rootlets; they cross and overlap
+      const h1 = hash1(ri, 913), h2 = hash1(ri, 977), x0 = X(r[0]), y0 = r[1] * H, x1 = X(r[2]), y1 = r[3] * H, dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+      const w0 = Math.max(1.2, r[4] * H * (1 + wet * 0.25)), w1 = Math.max(0.6, w0 * 0.7), bend = (h1 - 0.5) * 0.35 * len, mx = (x0 + x1) / 2 + nx * bend, my = (y0 + y1) / 2 + ny * bend;
+      c.fillStyle = rgb(scl(mix(rootCol, [70, 50, 38], h2 * 0.5), 1)); c.beginPath(); c.moveTo(x0 + nx * w0 / 2, y0 + ny * w0 / 2); c.quadraticCurveTo(mx + nx * (w0 + w1) / 4, my + ny * (w0 + w1) / 4, x1 + nx * w1 / 2, y1 + ny * w1 / 2);
+      c.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2); c.quadraticCurveTo(mx - nx * (w0 + w1) / 4, my - ny * (w0 + w1) / 4, x0 - nx * w0 / 2, y0 - ny * w0 / 2); c.closePath(); c.fill();
+      if (r[4] >= 0.0035) { c.strokeStyle = rgb(rootCol, 0.7); c.lineWidth = Math.max(1, 0.0013 * H); for (let q = 0; q < 2; q++) { const u = 0.3 + 0.5 * hash1(ri * 3 + q, 31), px = lerp(x0, x1, u), py = lerp(y0, y1, u), a = Math.atan2(dy, dx) + (hash1(ri * 5 + q, 17) < 0.5 ? 1 : -1) * (0.6 + hash1(q, ri) * 0.7), L2 = (0.015 + 0.035 * hash1(ri + q, 53)) * H;
+        c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo(px + Math.cos(a) * L2 * 0.6 + nx * 3, py + Math.sin(a) * L2 * 0.6 + ny * 3, px + Math.cos(a) * L2, py + Math.sin(a) * L2); c.stroke(); } }
+    });
     // creek bed: water in the dip, an ice cap in the cold
     { const level = dSurf(-0.62) - 0.03 + wet * 0.006, ice = clamp(S.ice * 1.2) * 0.012;
       c.beginPath(); let started = false; for (let lx = -0.8; lx <= -0.44; lx += 0.01) { const yb = Math.max(dSurf(lx) + 0.004, level) * H; started ? c.lineTo(X(lx), yb) : c.moveTo(X(lx), yb); started = true; } for (let lx = -0.44; lx >= -0.8; lx -= 0.01) c.lineTo(X(lx), level * H); c.closePath();
       const g = c.createLinearGradient(0, level * H, 0, (level + 0.03) * H); g.addColorStop(0, rgb(scl([60, 110, 150], k * 1.1))); g.addColorStop(1, rgb(scl([30, 66, 100], k))); c.fillStyle = g; c.fill();
       if (ice > 0.001) { c.fillStyle = rgb(scl([196, 220, 236], k * 1.05), 0.92); c.fillRect(X(-0.77), (level - ice * 0.3) * H, 0.3 * H, ice * H); c.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 14; i++) c.fillRect(X(-0.78 + R() * 0.32), (level - ice * 0.2) * H, 0.012 * H * (0.5 + R()), 0.0014 * H); } }
-    // burrows: tunnels, chambers lined with nest, an entrance plugged with snow
+    // burrows: tunnels, irregular chambers with soft shadow, lined with nest, entrances plugged with snow
+    const denPts = (b, grow) => b.shape.map((f, i) => { const a = i / b.shape.length * TAU, sn = Math.sin(a); return [X(b.cx) + Math.cos(a) * (b.rx * H * f + grow), b.cy * H + sn * (b.ry * H * f * (sn > 0 ? 0.82 : 1) + grow)]; });
     for (const b of G.burrows) {
-      const hole = scl([28, 20, 16], k * 1.1), rim = scl([76, 56, 42], k);
+      const hole = scl([28, 20, 16], k * 1.1), rim = scl([76, 56, 42], k), big = b.kind === 'bear';
+      { const rr = Math.max(b.rx, b.ry) * H * 1.8, hg = c.createRadialGradient(X(b.cx), b.cy * H, 0, X(b.cx), b.cy * H, rr); hg.addColorStop(0, 'rgba(8,5,4,0.5)'); hg.addColorStop(1, 'rgba(8,5,4,0)'); c.fillStyle = hg; c.fillRect(X(b.cx) - rr, b.cy * H - rr, rr * 2, rr * 2); }   // soft shadow in the soil round the den
       for (const tp of b.tunnels) { c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = rgb(rim); c.lineWidth = (b.w + 0.008) * H; c.beginPath(); tp.forEach((p, i) => i ? c.lineTo(X(p[0]), p[1] * H) : c.moveTo(X(p[0]), p[1] * H)); c.stroke(); c.strokeStyle = rgb(hole); c.lineWidth = b.w * H; c.stroke(); }
-      c.fillStyle = rgb(rim); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, (b.rx + 0.006) * H, (b.ry + 0.006) * H, 0, 0, TAU); c.fill(); c.fillStyle = rgb(hole); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, b.rx * H, b.ry * H, 0, 0, TAU); c.fill();
-      c.save(); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, b.rx * H, b.ry * H, 0, 0, TAU); c.clip();                   // nest bedding: dry grass in the lower half
-      c.strokeStyle = rgb(scl(D_GRASS, k * 0.95), 0.9); c.lineWidth = 0.0022 * H; for (let i = 0; i < 46; i++) { const a0 = PI * (0.08 + R() * 0.84), rr = 0.35 + R() * 0.7; c.beginPath(); c.moveTo(X(b.cx) + Math.cos(a0) * b.rx * H * rr, (b.cy + 0.004) * H + Math.sin(a0) * b.ry * H * rr); c.quadraticCurveTo(X(b.cx) + Math.cos(a0 + 0.5) * b.rx * H * rr * 0.6, (b.cy + 0.006) * H + Math.sin(a0 + 0.5) * b.ry * H * 0.9, X(b.cx) + (R() - 0.5) * b.rx * H, (b.cy + b.ry * 0.5) * H); c.stroke(); }
+      blobPath(c, denPts(b, 0.006 * H)); c.fillStyle = rgb(rim); c.fill();
+      { const g = c.createLinearGradient(0, (b.cy - b.ry) * H, 0, (b.cy + b.ry) * H); g.addColorStop(0, rgb(scl([14, 10, 8], k * 1.1))); g.addColorStop(0.6, rgb(hole)); g.addColorStop(1, rgb(scl([46, 34, 26], k * 1.1))); blobPath(c, denPts(b, 0)); c.fillStyle = g; c.fill(); }
+      c.save(); blobPath(c, denPts(b, 0)); c.clip();                           // nest bedding on the floor, roots hanging from the ceiling
+      c.strokeStyle = rgb(scl(D_GRASS, k * 0.8), 0.85); c.lineWidth = 0.0022 * H; for (let i = 0; i < (big ? 120 : 46); i++) { const a0 = PI * (0.08 + R() * 0.84), rr = 0.35 + R() * 0.7; c.beginPath(); c.moveTo(X(b.cx) + Math.cos(a0) * b.rx * H * rr, (b.cy + 0.004) * H + Math.sin(a0) * b.ry * H * rr); c.quadraticCurveTo(X(b.cx) + Math.cos(a0 + 0.5) * b.rx * H * rr * 0.6, (b.cy + 0.006) * H + Math.sin(a0 + 0.5) * b.ry * H * 0.9, X(b.cx) + (R() - 0.5) * b.rx * H, (b.cy + b.ry * 0.5) * H); c.stroke(); }
+      c.strokeStyle = rgb(scl(D_ROOT, k * 0.7), 0.75); c.lineCap = 'round'; for (let i = 0; i < (big ? 7 : 2); i++) { const rx0 = X(b.cx) + (R() - 0.5) * b.rx * H * 1.5, ry0 = (b.cy - b.ry) * H; c.lineWidth = (0.0018 + R() * 0.003) * H; c.beginPath(); c.moveTo(rx0, ry0 - 4); c.quadraticCurveTo(rx0 + (R() - 0.5) * 0.03 * H, ry0 + 0.02 * H, rx0 + (R() - 0.5) * 0.04 * H, ry0 + (0.025 + R() * 0.05) * H); c.stroke(); }
       if (b.kind === 'chipmunk') { for (let i = 0; i < 34; i++) { c.fillStyle = rgb(scl(R() < 0.5 ? [196, 168, 98] : [120, 90, 60], k)); c.beginPath(); c.ellipse(X(b.cx - b.rx * 0.55) + (R() - 0.3) * 0.03 * H, (b.cy + b.ry * 0.62) * H - R() * 0.008 * H, 0.0028 * H, 0.0018 * H, R() * PI, 0, TAU); c.fill(); } }   // seed cache
+      { const vg = c.createRadialGradient(X(b.cx), b.cy * H, Math.min(b.rx, b.ry) * H * 0.3, X(b.cx), b.cy * H, Math.max(b.rx, b.ry) * H * 1.05); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.5)'); c.fillStyle = vg; c.fillRect(X(b.cx) - b.rx * H * 1.2, (b.cy - b.ry * 1.3) * H, b.rx * H * 2.4, b.ry * H * 2.6); }   // the den's edges fall into shadow
       c.restore();
       for (const xe of b.ents) { const ys = dSurf(xe), g = c.createLinearGradient(0, (ys - 0.008) * H, 0, (ys + 0.03) * H); g.addColorStop(0, rgb(snowCol)); g.addColorStop(0.5, rgb(scl([226, 232, 242], k * 1.15), 0.9)); g.addColorStop(1, rgb(scl([226, 232, 242], k), 0)); c.fillStyle = g; c.beginPath(); c.moveTo(X(xe) - b.w * H * 0.5, (ys - 0.008) * H); c.lineTo(X(xe) + b.w * H * 0.5, (ys - 0.008) * H); c.lineTo(X(xe) + b.w * H * 0.3, (ys + 0.03) * H); c.lineTo(X(xe) - b.w * H * 0.3, (ys + 0.03) * H); c.closePath(); c.fill(); }
     }
@@ -2174,6 +2405,8 @@ const Down = {
     // wet front: rain and meltwater darken the soil from the top down
     if (wet > 0.03) { const front = 0.225 + wet * 0.42;
       inBand(lx => dSurf(lx), dB3, () => { const g = c.createLinearGradient(0, 0.22 * H, 0, (front + 0.03) * H); g.addColorStop(0, 'rgba(18,28,44,0.38)'); g.addColorStop(0.85, 'rgba(24,40,64,0.26)'); g.addColorStop(1, 'rgba(24,40,64,0)'); c.fillStyle = g; c.fillRect(0, 0.2 * H, G.LW, (front + 0.04 - 0.2) * H); }); }
+    // the hidden world stays dim: the edges of the cutaway fall into shadow
+    { const vg = c.createRadialGradient(G.LW / 2, 0.5 * H, 0.25 * H, G.LW / 2, 0.5 * H, 1.05 * H); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)'); c.fillStyle = vg; c.fillRect(0, G.cut0, G.LW, G.y1 - G.cut0); }
     // snowpack: depth hoar at the base, settled snow, fresh snow on top; wind ripples at the surface
     if (snowT > 0.002) {
       const open = lx => 1 - 0.95 * Math.exp(-Math.pow((lx + 0.62) / 0.1, 2)), top = lx => dSurf(lx) - snowT * open(lx) * (0.82 + 0.34 * fbm(lx * 3 + 12, 411, 3)), mid1 = lx => dSurf(lx) - snowT * open(lx) * 0.3 * (0.9 + 0.2 * Math.sin(lx * 4)), mid2 = lx => dSurf(lx) - snowT * open(lx) * 0.7 * (0.9 + 0.2 * Math.sin(lx * 3 + 1));
@@ -2193,7 +2426,7 @@ const Down = {
     this.reveal = clamp(this.reveal + Math.sign(target - this.reveal) * Math.min(Math.abs(target - this.reveal), dt / (target > this.reveal ? 3.2 : 2.2)));
     const wet = S.soilWet, f = 0.012 + 0.05 * wet, raining = S.wx.precip === 'rain';
     for (const p of this.flow) { p.x -= f * dt; if (p.x < -1.25) p.x += 2.5; }
-    for (const p of this.spring) { p.u += p.s * dt * (0.5 + wet); if (p.u > 1) p.u -= 1; }
+    for (const p of this.spring) { p.u += p.s * dt * (0.25 + 0.5 * wet); if (p.u > 1) p.u -= 1; }
     for (const g of this.glints) { g.u += dt * (0.02 + wet * 0.05); if (g.u > 1) g.u -= 1; }
     if (this.drops.length < 70 && Math.random() < dt * (wet * (raining ? 9 : 2.4) + 0.2)) this.drops.push({ x: -1.2 + Math.random() * 2.4, y: 0, v: 0.025 + Math.random() * 0.02, a: 0.5 + Math.random() * 0.4 });
     for (const d of this.drops) { if (d.y === 0) d.y = dSurf(d.x) + 0.004; d.y += d.v * dt; }
@@ -2207,19 +2440,19 @@ const Down = {
     // aquifer flow, spring seep, creek glints
     ctx.save(); ctx.lineCap = 'round';
     for (const p of this.flow) { const y = (dB2(p.x) + dB3(p.x)) / 2 + p.o, x = X(p.x); ctx.strokeStyle = `rgba(190,226,246,${(p.a * (0.35 + S.soilWet * 0.45)).toFixed(3)})`; ctx.lineWidth = 0.0022 * H; ctx.beginPath(); ctx.moveTo(x, y * H); ctx.lineTo(x + 0.018 * H, y * H + (p.o * 0.3) * H); ctx.stroke(); }
-    for (const p of this.spring) { const x = X(lerp(0.84, 0.78, p.u)) + Math.sin(p.u * 8) * 0.004 * H, y = lerp(1.03, dB3(0.78) - 0.01, p.u) * H; ctx.fillStyle = `rgba(150,206,240,${(0.7 * Math.sin(p.u * PI)).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 0.0032 * H, 0, TAU); ctx.fill(); }
+    for (const p of this.spring) { const cr = G.crack, f = p.u * (cr.length - 1), q = Math.min(cr.length - 2, Math.floor(f)), x = X(lerp(cr[q][0], cr[q + 1][0], f - q)), y = lerp(cr[q][1], cr[q + 1][1], f - q) * H; ctx.fillStyle = `rgba(150,206,240,${(0.45 * Math.sin(p.u * PI)).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(x, y, 0.0024 * H, 0.0036 * H, 0, 0, TAU); ctx.fill(); }
     for (const g of this.glints) { const lx = g.x + g.u * 0.06, a = Math.sin(g.u * PI) * 0.5; ctx.fillStyle = `rgba(210,236,250,${a.toFixed(3)})`; ctx.fillRect(X(lx), (dSurf(-0.62) + 0.004 + g.a * 0.014) * H, 0.012 * H, 0.0014 * H); }
     // soaking drops
     for (const d of this.drops) { ctx.fillStyle = `rgba(140,190,235,${(d.a * 0.8).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(X(d.x), d.y * H, 0.0014 * H, 0.0042 * H, 0, 0, TAU); ctx.fill(); }
     ctx.restore();
     // sleepers breathe slowly; a hibernating marmot takes only a few breaths a minute
-    for (const b of G.burrows) { const br = 1 + 0.035 * Math.sin(TAU * t / b.period + b.ph); drawSleeper(b.kind, X(b.cx) + b.rx * H * 0.05, (b.cy + b.ry * 0.42) * H, b.size * H, br, k * 1.05); }
+    for (const b of G.burrows) {                                                                       // each breathes at its own pace, never in step; now and then an ear twitches
+      const br = 1 + (b.kind === 'bear' ? 0.028 : 0.035) * Math.sin(TAU * t / b.period + b.ph), u = (((t / (b.period * 2.7) + b.ph) % 1) + 1) % 1, tw = u < 0.035 ? Math.sin(u / 0.035 * PI) : 0;
+      drawSleeper(b.kind, X(b.cx) + b.rx * H * 0.05, (b.cy + b.ry * (b.kind === 'bear' ? 0.55 : 0.42)) * H, b.size * H, br, k * 1.05, tw);
+    }
     // the vole at the base of the snow
     if (S.snowpack * 0.075 > 0.02) { const m = this.mouse, n = G.vole.length - 1, f = m.u * n, i = Math.min(n - 1, Math.floor(f)), p = G.vole[i], q = G.vole[i + 1], x = X(lerp(p[0], q[0], f - i)), y = (lerp(p[1], q[1], f - i) - 0.004) * H, s2 = 0.018 * H;
-      ctx.save(); ctx.translate(x, y); ctx.scale(m.dir, 1); const bob = m.pause > 0 ? 0 : Math.sin(m.ph) * 0.0015 * H;
-      ctx.fillStyle = rgb(scl([112, 96, 82], 1.1)); ctx.beginPath(); ctx.ellipse(0, bob, s2 * 0.62, s2 * 0.34, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(s2 * 0.6, bob - s2 * 0.03, s2 * 0.3, s2 * 0.24, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = rgb([70, 54, 46]); ctx.beginPath(); ctx.arc(s2 * 0.5, bob - s2 * 0.24, s2 * 0.1, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(s2 * 0.85, bob - s2 * 0.04, s2 * 0.045, 0, TAU); ctx.fill();
-      ctx.strokeStyle = rgb([150, 120, 104]); ctx.lineWidth = Math.max(1, s2 * 0.08); ctx.beginPath(); ctx.moveTo(-s2 * 0.6, bob); ctx.quadraticCurveTo(-s2 * 1.0, bob - s2 * 0.2, -s2 * 1.2, bob + s2 * 0.05); ctx.stroke(); ctx.restore(); }
+      drawVole(x, y, s2 * 1.5, m.dir, m.pause > 0 ? 0 : Math.sin(m.ph) * 0.0015 * H); }
     // glitter on the snow surface
     if (S.snowpack > 0.05) { const R = mulberry32(77), a0 = smooth(-4, 6, S.sun.alt) * 0.7 + L.moonUp * 0.3; for (let i = 0; i < 26; i++) { const lx = -1.2 + R() * 2.4, tw = Math.max(0, Math.sin(t * (0.7 + R() * 1.2) + R() * TAU)); if (tw < 0.6) continue; ctx.fillStyle = `rgba(255,255,255,${(a0 * (tw - 0.6) * 2).toFixed(3)})`; const x = X(lx), y = (dSurf(lx) - S.snowpack * 0.075 * 0.85) * H; ctx.fillRect(x - 1, y - 1, 2.4, 2.4); } }
   },
@@ -3026,7 +3259,7 @@ Object.assign(Director, {
   dwellEnd: 0, minEnd: 0, lastEval: -99, lastLeft: {}, scores: {}, special: {}, why: {}, buf: null,
   ids: ['north', 'up', 'west', 'east', 'south', 'down'],
 
-  init() { this.dwellEnd = S.ms + this.dwellMs(S.ms); this.minEnd = S.ms + this.minDwellMs(); },
+  init() { this.dwellEnd = S.ms + this.dwellMs(S.ms); this.dwellBase = this.dwellEnd; this.history = []; this.prevId = null; this.minEnd = S.ms + this.minDwellMs(); },
   dwellMs(ms) { return PV.dwell != null ? PV.dwell * 1000 : (3 + 5 * hash1(Math.floor(ms / 6e4), 77)) * 60e3; },
   minDwellMs() { return PV.dwell != null ? PV.dwell * 500 : 3 * 60e3; },
   main() { return this.state === 'move' ? this.next : this.cur; },
@@ -3048,6 +3281,20 @@ Object.assign(Director, {
   },
   snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.chain = []; this.state = 'idle'; },
 
+  // ---- activity and the schedule (Phase 1 "Later" item 1)
+  EV_VIEW: { deer: 'north', owl: 'north', eagle: 'north', swans: 'north', raven: 'east', hawk: 'east', train: 'east', bus: 'east', logtruck: 'east', deerS: 'south', owlW: 'west' },
+  activity(ms) {                                                    // views where something is happening right now (Santa is overhead wherever we look)
+    const set = new Set();
+    if (Actors.list.some(a => a.wild && !a.done)) set.add('north');
+    for (const f of Fauna.list) if (!f.done) set.add(f.view);
+    for (const e of S.events) if ((e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') && ms >= e.start && ms <= e.start + e.dur) set.add('east');
+    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) set.add(this.cur.id);
+    return set;
+  },
+  leadMs(e, fromId) {                                               // how early to set off: the time the turn takes plus 20-40 s of margin, different for every event so it never feels mechanical
+    const side = id => id !== 'up' && id !== 'down', travel = side(fromId) && side(this.EV_VIEW[e.kind] || 'north') ? 30 : 16;
+    return (travel + 20 + 20 * hash1(hashStr(e.id), 4242)) * 1000;
+  },
   // ---- what is interesting right now
   score(ms) {
     const sc = {}, sp = {}, why = {}, add = (id, v, r) => { if (v <= 0) return; sp[id] += v; sc[id] += v; if (!why[id] || v > why[id][0]) why[id] = [v, r]; };
@@ -3076,6 +3323,12 @@ Object.assign(Director, {
     if (S.season === 'winter') add('down', 1.2 * (1 - night * 0.5), 'hibernation');
     if (wx.precip === 'rain' && S.soilWet > 0.05) add('down', 2.5 * wx.intensity, 'rain soaking in');
     if (S.snowpack > 0.1 && wx.temp > 38) add('down', 3 * clamp((wx.temp - 38) / 10), 'snowmelt');
+    for (const e of S.events) {                                                                                    // a scheduled event about to begin: be there first
+      const v = this.EV_VIEW[e.kind]; if (!v || !this.views[v] || ms >= e.start || ms < e.start - this.leadMs(e, this.cur ? this.cur.id : 'north')) continue;
+      if (['raven', 'hawk', 'deerS', 'owlW', 'deer', 'owl', 'eagle', 'swans'].includes(e.kind) && (wx.intensity > 0.55 || wx.thunder || wx.fog > 0.6 || wx.wind > 25)) continue;     // wildlife stays home in storms
+      if (e.kind === 'logtruck' && 0.5 > hash1(hashStr(e.id), 9)) continue;                                        // trucks are routine: only some are worth turning for
+      add(v, e.kind === 'train' ? 7 : 6, 'about to begin: ' + e.kind);
+    }
     sc.down -= 1.0 * night;
     sc.south -= 1.2 * night;
     return { sc, sp, why };
@@ -3084,14 +3337,21 @@ Object.assign(Director, {
   // ---- choose and move
   evaluate(ms) {
     const { sc, sp, why } = this.score(ms); this.scores = sc; this.special = sp; this.why = why;
+    const act = this.activity(ms), cur = this.cur.id, cap = PV.dwell != null ? PV.dwell * 1500 : 5 * 60e3;
     const rec = id => { const d = this.lastLeft[id] == null ? null : ms - this.lastLeft[id]; return d == null ? -2 : 5 * Math.exp(-d / (25 * 60e3)) - Math.min(3, d / (20 * 60e3)); };   // just visited: less interesting; not seen for a while: curiosity grows
+    const hist = id => 1.2 * this.history.filter(h => h === id).length;                                           // the last few stops weigh on a view a little more
     let best = null, bv = -1e9;
-    for (const id of this.ids) { if (id === this.cur.id) continue; const v = sc[id] - rec(id); if (v > bv) { bv = v; best = id; } }
-    const cur = this.cur.id;
+    for (const id of this.ids) {
+      if (id === cur) continue;
+      let v = sc[id] - rec(id) - hist(id) + 0.6 * hash1(hashStr(id), Math.floor(ms / 420e3));                     // and a little variety, so it never settles into a fixed round
+      if (id === this.prevId && sp[id] < 4) v -= 4 * Math.exp(-(ms - (this.lastLeft[id] || 0)) / 600e3);          // no A-B-A unless A has something on
+      if (v > bv) { bv = v; best = id; }
+    }
     if (ms >= this.dwellEnd) {
-      if (sp[cur] >= 6 && sc[cur] >= bv) { this.dwellEnd = ms + this.dwellMs(ms); return; }                         // something here is still worth watching
+      if (act.has(cur) && ms - this.dwellBase < cap) { this.dwellEnd = ms + 12e3; return; }                       // activity underway here: stay until it finishes (within a limit)
+      if (sp[cur] >= 6 && sc[cur] >= bv) { this.dwellEnd = ms + this.dwellMs(ms); this.dwellBase = ms; return; }   // something here is still worth watching
       this.go(this.views[best], (why[best] && why[best][1]) || 'drifting');
-    } else if (ms >= this.minEnd && bv >= sc[cur] + 5) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
+    } else if (ms >= this.minEnd && bv >= sc[cur] + (act.has(cur) ? 10 : 5)) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
   },
   go(v, reason) {
     const C = this.cur;
@@ -3107,8 +3367,8 @@ Object.assign(Director, {
     if (PV.pan != null) this.dur = PV.pan;
   },
   finish(ms) {
-    this.lastLeft[this.cur.id] = ms; this.cur = this.next; this.next = null; this.chain = []; this.state = 'idle';
-    this.dwellEnd = ms + this.dwellMs(ms); this.minEnd = ms + this.minDwellMs();
+    this.lastLeft[this.cur.id] = ms; this.prevId = this.cur.id; this.history.push(this.cur.id); if (this.history.length > 4) this.history.shift(); this.cur = this.next; this.next = null; this.chain = []; this.state = 'idle';
+    this.dwellEnd = ms + this.dwellMs(ms); this.dwellBase = this.dwellEnd; this.minEnd = ms + this.minDwellMs();
   },
   update(ms, realT, dt) {
     if (!this.on) return;
@@ -3253,7 +3513,7 @@ function updateWorld(ms, realT, dt) {
   // spawn scheduled + forced events
   for (const e of S.events) {
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
-    if (e.kind === 'train' || e.kind === 'bus') continue;        // east-view routines are drawn straight from the plan
+    if (e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') continue;        // east-view routines are drawn straight from the plan
     if (Fauna.kinds.has(e.kind)) { S.spawned.add(e.id); Fauna.spawn(e); continue; }
     if (e.kind === 'fireball') { if (L.starVis > 0.2) Sky.spawnMeteor(true); S.spawned.add(e.id); continue; }
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
