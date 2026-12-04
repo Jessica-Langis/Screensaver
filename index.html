@@ -46,7 +46,7 @@ const HOME = { lat: 47.5223, lon: -120.4698 };          // zip 98815
 const TUNE = {
   resCap: 1080, fps: 30, fpsBlack: 10,
   wxRefreshMin: 30, wxStaleMin: 180,
-  dimStart: 22.5, blackStart: 23, blackFadeH: 0.25,      // 10:30 pm dim, 11 pm near-black
+  dimStart: 20, blackStart: 23, blackFadeH: 0.25,      // 8 pm dim, 11 pm near-black
   maxWildlife: 3,
   meteorsPerMin: 0.12,
   kpRefreshMin: 30, kpStaleMin: 360,                     // aurora feed: refresh ~30 min, calm default if older than 6 h
@@ -1274,10 +1274,15 @@ const Up = {
     c.globalAlpha = 1;
   },
 
+  birdFlight(ms) {                                                  // the flight in progress at this moment, or null (also read by the Director as activity)
+    if (!L || L.alt < -3 || L.oc > 0.6 || Fauna.quiet()) return null;
+    const P = 200e3, b = Math.floor(ms / P); if (hash1(b, 909) > 0.55) return null;
+    const dur = 38e3 + hash1(b, 910) * 20e3, u = (ms - b * P - hash1(b, 911) * (P - dur)) / dur;
+    return u < 0 || u > 1 ? null : { b, u };
+  },
   drawBirds(t, wu) {                                                // a small flight crosses overhead now and then (stateless: a pure function of the clock)
-    if (L.alt < -3 || L.oc > 0.6 || Fauna.quiet()) return;
-    const P = 200e3, b = Math.floor(S.ms / P); if (hash1(b, 909) > 0.55) return;
-    const dur = 38e3 + hash1(b, 910) * 20e3, u = (S.ms - b * P - hash1(b, 911) * (P - dur)) / dur; if (u < 0 || u > 1) return;
+    const f = this.birdFlight(S.ms); if (!f) return;
+    const { b, u } = f;
     const phi = hash1(b, 912) * TAU, off = (hash1(b, 913) - 0.5) * 0.5 * H, span = Math.hypot(W, H) * 1.1, n = 1 + Math.floor(hash1(b, 914) * 3);
     const zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, dx = Math.cos(phi), dy = Math.sin(phi), c = ctx, sz = 0.014 * H;
     c.save(); c.strokeStyle = rgb(mix([6, 10, 16], L.u, 0.15), 0.85 * wu); c.lineWidth = Math.max(1.2, sz * 0.22); c.lineCap = 'round'; c.lineJoin = 'round';
@@ -2878,8 +2883,10 @@ class Santa {
   constructor() { this.kind = 'santa'; this.wild = false; this.u = 0; this.done = false; }
   update(dt) { this.u += dt / 32; if (this.u >= 1) this.done = true; }
   draw(t) {
-    const x = lerp(-0.4 * W, 1.3 * W, this.u), y = (0.2 + 0.03 * Math.sin(this.u * 9)) * H + cam.dy, s = 0.032 * H;
-    ctx.fillStyle = rgb([70, 58, 52]); ctx.strokeStyle = rgb([70, 58, 52]);
+    const wu = clamp((cam.alt - 30) / 60), dark = clamp(L.starVis * 1.5);                    // looking up: fly lower, clear of the clock; after dark: lit, so he reads against the sky
+    const x = lerp(-0.4 * W, 1.3 * W, this.u), y = (lerp(0.2, 0.62, wu) + 0.03 * Math.sin(this.u * 9)) * H + cam.dy, s = 0.032 * H, col = mix([70, 58, 52], [196, 176, 150], dark * 0.75);
+    if (dark > 0.05) { const gx = x + 0.1 * H, gr = ctx.createRadialGradient(gx, y, 0, gx, y, 0.2 * H); gr.addColorStop(0, `rgba(255,200,130,${(0.22 * dark).toFixed(3)})`); gr.addColorStop(1, 'rgba(255,200,130,0)'); ctx.fillStyle = gr; ctx.fillRect(gx - 0.2 * H, y - 0.2 * H, 0.4 * H, 0.4 * H); }
+    ctx.fillStyle = rgb(col); ctx.strokeStyle = rgb(col);
     for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) drawReindeer(ctx, x + (0.06 + i * 0.05) * H + j * 0.012 * H, y - (i * 0.004 + j * 0.006) * H, s, t * 8 + i + j * 2);
     const nx = x + 0.27 * H, ny = y - 0.032 * H;
     const g = ctx.createRadialGradient(nx, ny, 0, nx, ny, 0.012 * H); g.addColorStop(0, 'rgba(255,60,50,0.95)'); g.addColorStop(1, 'rgba(255,40,30,0)');
@@ -3424,8 +3431,7 @@ function skyPass(t) {                                               // the whole
     c.globalAlpha = 1;
   }
   Sky.drawBolt();
-  const ra = smooth(0.72, 0.95, wu);                                // the treeline ring around the zenith view
-  if (ra > 0.01) { c.save(); c.globalAlpha = ra; Up.drawGround(t, ra); c.restore(); }
+  // up view is open sky: no canopy or ground reference (Up.drawGround is kept for later use but not called)
 }
 
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
@@ -3470,7 +3476,8 @@ Object.assign(Director, {
     if (Actors.list.some(a => a.wild && !a.done)) set.add('north');
     for (const f of Fauna.list) if (!f.done) set.add(f.view);
     for (const e of S.events) if ((e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') && ms >= e.start && ms <= e.start + e.dur) set.add('east');
-    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) set.add(this.cur.id);
+    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) { set.add('north'); set.add('up'); }   // the sleigh is best watched from the lake or the zenith view: stay there until it has crossed
+    if (Up.birdFlight(ms)) set.add('up');                              // a flight of birds crossing the zenith view
     return set;
   },
   leadMs(e, fromId) {                                               // how early to set off: the time the turn takes plus 20-40 s of margin, different for every event so it never feels mechanical
@@ -3489,7 +3496,7 @@ Object.assign(Director, {
     if (wx.precip !== 'none' && wx.windDir >= 200 && wx.windDir <= 340) add('west', 2.5 * wx.intensity, 'storm from the west');
     if (dark > 0.3) { add('up', S.aurora * 12 * dark, 'aurora'); add('up', Math.min(7, S.shower.rate * 7) * dark, 'meteors'); add('up', 1.5 * dark, 'stars'); }
     if (S.season === 'autumn' && S.t.getDay() === 5 && S.t.getHours() >= 17 && S.t.getHours() < 22) add('east', 6, 'Friday football');
-    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) add('north', 8, 'Santa');
+    if (Actors.list.some(a => a.kind === 'santa' && !a.done)) { add('north', 8, 'Santa'); add('up', 9 * smooth(0.1, 0.4, L.starVis), 'Santa'); }
     const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['deer', 'owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
     if (wild || soon) add('north', wild ? 6 : 4, 'wildlife');
     for (const f of Fauna.list) if (!f.done) add(f.view, f.kind === 'owlW' || f.kind === 'deerS' ? 5 : 3, 'wildlife');
