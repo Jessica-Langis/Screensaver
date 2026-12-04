@@ -22,6 +22,9 @@
    Phase 4: the east view (the valley): sunrise, orchards, the logging-and-ski town with its
               routines (mill steam, school bus, freight trains, log trucks, ski hill lights).
    Phase 5: the south view (the foothills): golden hills, pines, sagebrush, the trail winding down.
+   Phase 7: the cutaway (?view=down): a cross-section of the hillside below the tower, with hibernating burrow
+               dwellers, roots, a spring-fed creek, and snowpack / soil moisture that follow the real weather
+               (?snow=0..1 and ?wet=0..1 pin them for previews).
    Phase 6: the director: scores the views and turns the camera (pan / tilt / dwell) between them.
                No ?view= means the director runs; ?view=east pins the camera; ?view=east&director=1 starts there
                and keeps running; ?dwell=10&pan=6 (seconds) speeds it up for testing.
@@ -29,9 +32,9 @@
      1. Inputs     clock, home location, weather feed + Kp feed (cached)
      2. World      sun/moon/stars, light state, season, weather effects,
                    holidays, seeded wildlife + rare events   (updated ~1/s)
-     3. Director   picks the view ("north", "up", "west", "east" or "south"; scoring lands in Phase 6)
+     3. Director   picks the view ("north", "up", "west", "east", "south" or "down")
      4. Renderer   layers back to front from world state + camera
-   Preview:  ?view=north|up|west|east|south&hour=21.5&date=2026-12-24&speed=60&season=winter
+   Preview:  ?view=north|up|west|east|south|down&hour=21.5&date=2026-12-24&speed=60&season=winter
              &weather=snow|rain|clear|partly|overcast|fog|wind|thunderstorm|freezing
              &temp=12&moon=full|new|first-quarter|...&moment=deer|owl|eagle|swans|
              fireball|meteors|aurora|train|bus|steam|santa|rainbow|tracks&kp=6.5&debug=1&res=1440
@@ -57,7 +60,7 @@ const PV = {
   hour: qn('hour'), date: Q.get('date'), speed: qn('speed') || 1,
   season: Q.get('season'), weather: Q.get('weather'), temp: qn('temp'),
   moon: Q.get('moon'), view: Q.get('view') || 'north', moment: Q.get('moment'),
-  debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'),
+  debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'), snow: qn('snow'), wet: qn('wet'),
 };
 if (PV.moment === 'aurora' && PV.hour == null) PV.hour = 19;   // aurora needs a dark sky; 11 pm onward is the near-black mode
 const IS_PREVIEW = [...Q.keys()].length > 0;            // previews never write the weather cache
@@ -1960,6 +1963,255 @@ function drawSceneSouth(t, dt) {
   if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
 }
 
+// =====================================================================
+//  GROUND STATE — snowpack and soil moisture follow the real weather and are remembered between runs.
+//  Snow builds when it snows and melts above freezing; rain and meltwater soak the soil, which slowly drains.
+//  ?snow=0..1 and ?wet=0..1 pin them for previews.
+// =====================================================================
+const GROUND_KEY = 'lookout.ground.v1';
+const Ground = { snow: 0, wet: 0.25, t: null, saved: 0 };
+{ const sn = PV.season || seasonOf(new Date(SimClock.now())); Ground.snow = sn === 'winter' ? 0.55 : sn === 'spring' ? 0.25 : 0;
+  if (!IS_PREVIEW) { try { const j = JSON.parse(localStorage.getItem(GROUND_KEY) || 'null'); if (j && isFinite(j.snow) && isFinite(j.wet)) { Ground.snow = j.snow; Ground.wet = j.wet; Ground.t = j.t; } } catch (e) { /* no storage */ } }
+  if (PV.snow != null) Ground.snow = clamp(PV.snow); if (PV.wet != null) Ground.wet = clamp(PV.wet); }
+S.snowpack = Ground.snow; S.soilWet = Ground.wet; S.frost = 0;      // defaults until the first frame updates them
+function updateGround(ms, realT) {
+  if (Ground.t == null) Ground.t = ms;
+  let h = (ms - Ground.t) / 3.6e6; Ground.t = ms;
+  if (h > 0 && PV.snow == null) {
+    h = Math.min(h, 72); const wx = S.wx, snowing = wx.precip === 'snow' ? wx.intensity : 0, rain = wx.precip === 'rain' ? wx.intensity : 0;
+    while (h > 1e-6) {
+      const st = Math.min(h, 0.5); h -= st;
+      const melt = wx.temp > 32 ? (wx.temp - 32) * 0.004 * st * (S.sun.alt > 0 ? 1.4 : 1) : 0, rainMelt = rain * 0.03 * st * (Ground.snow > 0 ? 1 : 0), sub = Ground.snow > 0 ? 0.0006 * st : 0;
+      Ground.snow = clamp(Ground.snow + snowing * 0.06 * st - Math.min(Ground.snow, melt + rainMelt + sub));
+      if (PV.wet == null) Ground.wet = clamp(Ground.wet + (rain * 0.35 + (melt + rainMelt) * 4) * st * (1 - Ground.wet) - 0.03 * st * Ground.wet);
+    }
+  }
+  if (!IS_PREVIEW && realT - Ground.saved > 30) { Ground.saved = realT; try { localStorage.setItem(GROUND_KEY, JSON.stringify({ snow: Ground.snow, wet: Ground.wet, t: ms })); } catch (e) { /* no storage */ } }
+}
+
+// =====================================================================
+//  DOWN VIEW — the cutaway hillside (Phase 7), winter. The camera tilts toward the ground below
+//  the tower: the ground line rises up the screen, then a clean slice opens a cross-section.
+//  Above the surface: a strip of sky (the clock lives here) and the snowpack. Below: frozen topsoil,
+//  subsoil, a gravel aquifer, bedrock, tree roots, a spring-fed creek, and the burrows of a marmot,
+//  a ground squirrel and a chipmunk, all hibernating. A vole still runs a tunnel at the base of the snow.
+//  Snow depth, soil moisture and frost follow the real weather; rain and meltwater soak down through the soil.
+// =====================================================================
+const dSurf = lx => 0.225 + 0.008 * Math.sin(lx * 2.3 + 0.7) + 0.006 * (fbm(lx * 5 + 3, 401, 3) - 0.5) - 0.012 * smooth(0, 1.2, lx) + 0.05 * Math.exp(-Math.pow((lx + 0.62) / 0.09, 2));
+const dB1 = lx => 0.335 + 0.009 * Math.sin(lx * 2.1 + 2) + 0.01 * (fbm(lx * 4 + 8, 403, 3) - 0.5);                  // topsoil | subsoil
+const dB2 = lx => 0.50 + 0.014 * Math.sin(lx * 1.5 + 1) + 0.012 * (fbm(lx * 3 + 1, 405, 3) - 0.5);                // subsoil | gravel aquifer
+const dB3 = lx => 0.63 + 0.016 * Math.sin(lx * 1.2 + 4) + 0.01 * (fbm(lx * 3 + 5, 407, 3) - 0.5) - 0.02 * lx;     // gravel | bedrock
+const D_TOP = [66, 46, 34], D_SUB = [112, 84, 58], D_GRAV = [136, 120, 98], D_ROCK = [106, 108, 114], D_ROCK2 = [80, 84, 96], D_ROOT = [158, 118, 82], D_GRASS = [182, 150, 88];
+const dGK = () => clamp(0.3 + 0.95 * (L.amb[0] + L.amb[1] + L.amb[2]) / 3, 0.36, 0.98);          // the ground is lit by the sky: dark at night, never black
+
+function drawSleeper(kind, x, y, s, br, k) {
+  const C = a => rgb(scl(a, k)), fur = kind === 'marmot' ? [132, 106, 84] : kind === 'squirrel' ? [156, 128, 102] : [170, 120, 74], dark = kind === 'marmot' ? [74, 58, 46] : [100, 78, 60], belly = [208, 188, 160];
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, br);
+  const ell = (px, py, rx, ry, col, rot = 0) => { ctx.fillStyle = C(col); ctx.beginPath(); ctx.ellipse(px * s, py * s, rx * s, ry * s, rot, 0, TAU); ctx.fill(); };
+  ell(-0.95, -0.25, 0.5, 0.26, kind === 'chipmunk' ? [150, 102, 64] : dark, -0.5);          // tail
+  ell(0, -0.55, 1.0, 0.7, fur); ell(0.08, -0.88, 0.72, 0.28, scl(fur, 1.15)); ell(0.3, -0.12, 0.6, 0.26, belly);   // curled body, sheen, belly
+  if (kind === 'squirrel') { ctx.strokeStyle = C(scl(fur, 1.22)); ctx.lineWidth = 0.22 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(-0.1 * s, -0.5 * s, 0.95 * s, 1.05 * PI, 1.85 * PI); ctx.stroke(); }
+  if (kind === 'chipmunk') { ctx.strokeStyle = C([58, 38, 26]); ctx.lineWidth = 0.07 * s; ctx.lineCap = 'round'; for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(0, -0.55 * s, (0.95 - i * 0.04) * s, 1.12 * PI + i * 0.07, 1.62 * PI + i * 0.07); ctx.stroke(); } }
+  ell(0.72, -0.28, 0.4, 0.34, fur); ell(0.52, -0.58, 0.1, 0.11, dark); ell(1.04, -0.24, 0.09, 0.07, [60, 44, 40]); ell(0.5, -0.04, 0.2, 0.1, dark);   // head, ear, nose, paws
+  ctx.strokeStyle = C([50, 38, 34]); ctx.lineWidth = Math.max(1, s * 0.045); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0.78 * s, -0.34 * s, 0.09 * s, 0.15 * PI, 0.85 * PI); ctx.stroke();   // closed eye
+  ctx.restore();
+}
+
+const Down = {
+  id: 'down', heading: 180, reveal: 0,
+  par: { section: 1.1 },
+  clockAnchor: { lx: -0.6, y: 0.075 },                              // in the strip of sky above the surface
+  previewMoon: { alt: 22, az: 170 },
+  G: null, layers: {}, sprites: {}, dirtyQueue: [], flow: [], drops: [], spring: [], glints: [], mouse: { u: 0.2, dir: 1, pause: 2, ph: 0 },
+  paintSky: North.paintSky, drawSky: North.drawSky, drawStars: North.drawStars, drawSunMoon: North.drawSunMoon, drawClouds: North.drawClouds,
+  shift: North.shift, sx: North.sx, camera: North.camera, refresh: North.refresh, refreshSome: North.refreshSome, refreshAll: North.refreshAll,
+
+  markDirty() { this.dirtyQueue = ['sky', 'closed', 'section', 'clouds']; },
+  closed() { return this.reveal <= 0.01; },
+
+  build() {
+    const G = this.G = {}, R = rngFor('down');
+    G.yW = 0.225 * H; G.M = Math.ceil(0.1 * H); G.LW = W + 2 * G.M; G.lakeBottom = G.yW; G.step = Math.max(2, Math.round(H / 360)); G.X = lx => G.LW / 2 + lx * H;
+    G.cut0 = 0.1 * H; G.y1 = 1.03 * H;
+    // roots: a ponderosa on the right, a sagebrush at the left of centre
+    G.roots = [];
+    const grow = (x, y, ang, len, w, d) => {
+      if (d <= 0 || y > 0.72) return; let cx0 = x, cy0 = y, a = ang;
+      for (let i = 0; i < 4; i++) { a += (R() - 0.5) * 0.5 + (PI / 2 - a) * 0.03; const nx = cx0 + Math.cos(a) * len / 4, ny = cy0 + Math.sin(a) * len / 4; G.roots.push([cx0, cy0, nx, ny, w * (1 - i / 4 * 0.4)]); cx0 = nx; cy0 = ny; if (cy0 > 0.74) return; }
+      if (R() < 0.9) grow(cx0, cy0, a + (R() - 0.5) * 0.9, len * 0.75, w * 0.62, d - 1);
+      if (R() < 0.7) grow(x + (cx0 - x) * 0.55, y + (cy0 - y) * 0.55, a + (R() < 0.5 ? 1 : -1) * (0.5 + R() * 0.7), len * 0.6, w * 0.5, d - 1);
+    };
+    G.tree = { lx: 0.62 }; { const bx = 0.62, by = dSurf(bx) + 0.004; grow(bx, by, PI / 2, 0.42, 0.012, 4); for (let i = 0; i < 7; i++) grow(bx, by + R() * 0.02, PI / 2 + (i % 2 ? 1 : -1) * (0.75 + R() * 0.65), 0.25 + R() * 0.18, 0.008, 4); }
+    { const bx = -0.12, by = dSurf(bx) + 0.004; grow(bx, by, PI / 2, 0.2, 0.005, 3); for (let i = 0; i < 4; i++) grow(bx, by, PI / 2 + (i % 2 ? 1 : -1) * (0.7 + R() * 0.6), 0.13 + R() * 0.08, 0.004, 3); }
+    // burrows: chamber (cx, cy, rx, ry), tunnel width, entrances
+    G.burrows = [
+      { kind: 'marmot', cx: 0.2, cy: 0.425, rx: 0.085, ry: 0.05, w: 0.03, ents: [0.06, 0.34], size: 0.064, ph: 0.0, period: 11 },
+      { kind: 'squirrel', cx: -0.2, cy: 0.385, rx: 0.06, ry: 0.034, w: 0.02, ents: [-0.32], size: 0.045, ph: 1.7, period: 8 },
+      { kind: 'chipmunk', cx: 0.43, cy: 0.295, rx: 0.046, ry: 0.025, w: 0.014, ents: [0.52], size: 0.032, ph: 3.1, period: 5 },
+    ];
+    for (const b of G.burrows) b.tunnels = b.ents.map(xe => { const ys = dSurf(xe), sgn = xe < b.cx ? -1 : 1;
+      return smoothPath([[xe, ys - 0.008], [xe, ys + 0.035], [lerp(xe, b.cx, 0.55), lerp(ys + 0.035, b.cy, 0.7)], [b.cx + sgn * b.rx * 0.55, b.cy - b.ry * 0.15]], 8); });
+    G.vole = smoothPath([[-0.52, 0], [-0.44, -0.004], [-0.36, 0.002], [-0.27, -0.003], [-0.18, 0.001], [-0.08, -0.004], [0.0, 0], [0.06, -0.003]], 10).map(p => [p[0], dSurf(p[0]) + p[1]]);   // subnivean tunnel along the ground
+    for (let i = 0; i < 46; i++) this.flow.push({ x: -1.25 + R() * 2.5, o: (R() - 0.5) * 0.03, a: 0.3 + R() * 0.5 });
+    for (let i = 0; i < 14; i++) this.spring.push({ u: R(), s: 0.04 + R() * 0.03 });
+    for (let i = 0; i < 9; i++) this.glints.push({ x: -0.74 + R() * 0.24, u: R(), a: R() });
+    this.drops = [];
+    buildClouds(G); buildBands(G);
+    for (const k of ['closed', 'section']) this.layers[k] = { cv: mk(G.LW, G.y1 - G.cut0), y0: G.cut0 };
+    this.sprites = {}; this.markDirty();
+  },
+
+  // ---------- the closed ground: a snowy meadow seen from the tower, before the slice opens ----------
+  paint_closed(c) {
+    const G = this.G, X = G.X, k = dGK(), R = rngFor('dclosed'), snowK = S.snowpack, snow = shade(SNOW, [0, 0.3, 0.95]), shadow = mulc(shade(SNOW, [0, 0.2, 0.6]), [0.82, 0.88, 1.06]);
+    const grass = shade(D_GRASS, [0, 0.15, 0.95]), earth = shade([96, 76, 56], [0, 0.2, 0.9]), top = [];
+    for (let lx = -1.3; lx <= 1.3; lx += 0.02) top.push([X(lx), dSurf(lx) * H - snowK * 0.075 * H * 0.8]);
+    c.beginPath(); c.moveTo(X(-1.3), G.y1); top.forEach(p => c.lineTo(p[0], p[1])); c.lineTo(X(1.3), G.y1); c.closePath();
+    const gr = c.createLinearGradient(0, 0.2 * H, 0, H), cover = mix(earth, snow, clamp(snowK * 1.4));
+    gr.addColorStop(0, rgb(mix(cover, L.haze, 0.25))); gr.addColorStop(0.35, rgb(cover)); gr.addColorStop(1, rgb(mix(cover, shadow, 0.55))); c.fillStyle = gr; c.fill();
+    c.save(); c.clip();
+    for (let i = 0; i < 40; i++) { const y = (0.26 + Math.pow(R(), 1.3) * 0.72) * H, kk = 0.3 + (y / H - 0.22) * 1.6; c.fillStyle = rgb(shadow, 0.35); c.beginPath(); c.ellipse(R() * G.LW, y, (0.05 + R() * 0.15) * H * kk, (0.006 + R() * 0.012) * H * kk, 0, 0, TAU); c.fill(); }
+    const tufts = Math.round(900 * (1.15 - snowK));
+    for (let i = 0; i < tufts; i++) { const y = (0.245 + Math.pow(R(), 1.2) * 0.75) * H, kk = 0.35 + (y / H - 0.22) * 1.7, px = R() * G.LW; c.strokeStyle = rgb(R() < 0.5 ? grass : mix(grass, earth, 0.4)); c.lineWidth = 0.0015 * H * kk; c.lineCap = 'round';
+      for (let j = 0; j < 3; j++) { const dx = (j - 1) * 0.004 * H * kk, len = (0.012 + R() * 0.012) * H * kk; c.beginPath(); c.moveTo(px + dx, y); c.quadraticCurveTo(px + dx, y - len * 0.6, px + dx + (R() - 0.5) * 0.01 * H * kk, y - len); c.stroke(); } }
+    c.restore();
+  },
+
+  // ---------- the cross-section ----------
+  paint_section(c) {
+    const G = this.G, X = G.X, k = dGK(), R = rngFor('dsec'), wet = S.soilWet, frost = S.frost, snowT = S.snowpack * 0.075, snowCol = shade(SNOW, [0, 0.3, 0.95]);
+    const xs = []; for (let lx = -1.3; lx <= 1.3; lx += 0.015) xs.push(lx);
+    const band = (topFn, botFn, fillFn) => { c.beginPath(); xs.forEach((lx, i) => i ? c.lineTo(X(lx), topFn(lx) * H) : c.moveTo(X(lx), topFn(lx) * H)); for (let i = xs.length - 1; i >= 0; i--) c.lineTo(X(xs[i]), botFn(xs[i]) * H); c.closePath(); c.fillStyle = fillFn; c.fill(); };
+    const vg = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0 * H, 0, y1 * H); g.addColorStop(0, rgb(scl(a, k))); g.addColorStop(1, rgb(scl(b, k))); return g; };
+    const inBand = (topFn, botFn, fn) => { c.save(); c.beginPath(); xs.forEach((lx, i) => i ? c.lineTo(X(lx), topFn(lx) * H) : c.moveTo(X(lx), topFn(lx) * H)); for (let i = xs.length - 1; i >= 0; i--) c.lineTo(X(xs[i]), botFn(xs[i]) * H); c.closePath(); c.clip(); fn(); c.restore(); };
+    // bedrock with strata, fractures, a quartz vein
+    band(dB3, () => 1.04, vg(0.63, 1.0, D_ROCK, D_ROCK2));
+    inBand(dB3, () => 1.04, () => {
+      c.lineWidth = 0.003 * H; for (let i = 1; i < 8; i++) { c.strokeStyle = rgb(scl(D_ROCK2, k * 0.7), 0.4); c.beginPath(); for (let lx = -1.3; lx <= 1.3; lx += 0.03) { const y = (dB3(lx) + 0.06 * i + 0.012 * Math.sin(lx * 1.7 + i)) * H; lx < -1.29 ? c.moveTo(X(lx), y) : c.lineTo(X(lx), y); } c.stroke(); }
+      for (let i = 0; i < 7; i++) { const y0 = (0.65 + i * 0.06) * H; c.fillStyle = i % 2 ? `rgba(160,150,140,${0.1})` : `rgba(40,50,70,${0.12})`; c.beginPath(); for (let lx = -1.3; lx <= 1.3; lx += 0.03) { const y = y0 + (0.012 * Math.sin(lx * 1.7 + i) - 0.02 * lx) * H; lx < -1.29 ? c.moveTo(X(lx), y) : c.lineTo(X(lx), y); } for (let lx = 1.3; lx >= -1.3; lx -= 0.03) c.lineTo(X(lx), y0 + (0.06 + 0.012 * Math.sin(lx * 1.7 + i + 1) - 0.02 * lx) * H); c.closePath(); c.fill(); }
+      for (let i = 0; i < 700; i++) { c.fillStyle = R() < 0.5 ? 'rgba(220,220,230,0.18)' : 'rgba(20,24,34,0.22)'; c.fillRect(X(-1.25 + R() * 2.5), (0.64 + R() * 0.38) * H, 0.003 * H, 0.002 * H); }
+      { const fx = X(-0.4), fy = 0.84 * H, fr = 0.036 * H; c.strokeStyle = rgb(scl([196, 180, 150], k), 0.85); c.lineWidth = 0.0035 * H; c.beginPath(); for (let a = 0; a < 5.2 * PI; a += 0.15) { const rr = fr * (0.12 + a / (5.2 * PI) * 0.88); a === 0 ? c.moveTo(fx + Math.cos(a) * rr, fy + Math.sin(a) * rr) : c.lineTo(fx + Math.cos(a) * rr, fy + Math.sin(a) * rr); } c.stroke(); c.strokeStyle = rgb(scl([196, 180, 150], k), 0.35); c.lineWidth = 0.0012 * H; c.beginPath(); c.arc(fx, fy, fr * 1.08, 0, TAU); c.stroke(); }   // an ammonite fossil
+      c.strokeStyle = rgb(scl([60, 62, 72], k), 0.7); c.lineWidth = 0.0022 * H; for (let i = 0; i < 22; i++) { let x = X(-1.2 + R() * 2.4), y = (0.66 + R() * 0.36) * H; c.beginPath(); c.moveTo(x, y); for (let j = 0; j < 4; j++) { x += (R() - 0.35) * 0.06 * H; y += (R() - 0.2) * 0.07 * H; c.lineTo(x, y); } c.stroke(); }
+      c.strokeStyle = rgb(scl([214, 214, 220], k), 0.55); c.lineWidth = 0.005 * H; c.beginPath(); c.moveTo(X(-0.9), 1.0 * H); c.bezierCurveTo(X(-0.4), 0.92 * H, X(0.1), 0.84 * H, X(0.5), 0.7 * H); c.stroke();
+    });
+    // spring fissure rising from below into the aquifer
+    c.strokeStyle = rgb(scl([34, 40, 54], k), 0.9); c.lineWidth = 0.011 * H; c.lineCap = 'round'; c.beginPath(); c.moveTo(X(0.84), 1.04 * H); c.bezierCurveTo(X(0.8), 0.85 * H, X(0.86), 0.7 * H, X(0.78), (dB3(0.78) - 0.01) * H); c.stroke();
+    c.strokeStyle = rgb([90, 150, 190], 0.55); c.lineWidth = 0.0045 * H; c.stroke();
+    // gravel aquifer: pebbles, saturated band
+    band(dB2, dB3, vg(0.5, 0.63, D_GRAV, scl(D_GRAV, 0.82)));
+    inBand(dB2, dB3, () => { for (let i = 0; i < 520; i++) { const lx = -1.25 + R() * 2.5, y = lerp(dB2(lx), dB3(lx), R()) * H, r = (0.003 + R() * 0.008) * H; c.fillStyle = rgb(scl(mix([150, 138, 120], [92, 88, 84], R()), k)); c.beginPath(); c.ellipse(X(lx), y, r, r * 0.7, R() * PI, 0, TAU); c.fill(); c.fillStyle = rgb([255, 255, 255], 0.12); c.beginPath(); c.ellipse(X(lx) - r * 0.25, y - r * 0.25, r * 0.4, r * 0.25, 0, 0, TAU); c.fill(); } });
+    band(lx => dB2(lx) + 0.035, lx => dB3(lx) - 0.012, (() => { const g = c.createLinearGradient(0, 0.535 * H, 0, 0.62 * H); g.addColorStop(0, 'rgba(70,130,180,0)'); g.addColorStop(0.5, `rgba(70,130,185,${0.22 + wet * 0.2})`); g.addColorStop(1, 'rgba(70,130,180,0)'); return g; })());
+    // subsoil: clasts and rootlets
+    band(dB1, dB2, vg(0.335, 0.5, D_SUB, scl(D_SUB, 0.85)));
+    inBand(dB1, dB2, () => { for (let i = 0; i < 520; i++) { const lx = -1.25 + R() * 2.5, y = lerp(dB1(lx), dB2(lx), R()) * H, r = (0.002 + R() * 0.006) * H; c.fillStyle = rgb(scl(mix([140, 120, 96], [76, 58, 44], R()), k)); c.beginPath(); c.ellipse(X(lx), y, r, r * 0.7, R() * PI, 0, TAU); c.fill(); } });
+    // topsoil: organic, dark, full of fine roots
+    band(lx => dSurf(lx), dB1, vg(0.22, 0.335, D_TOP, scl(D_TOP, 1.25)));
+    inBand(lx => dSurf(lx), dB1, () => {
+      for (let i = 0; i < 900; i++) { const lx = -1.25 + R() * 2.5, y = lerp(dSurf(lx), dB1(lx), R()) * H, r = (0.0012 + R() * 0.003) * H; c.fillStyle = rgb(scl(mix([40, 28, 22], [120, 92, 66], R()), k)); c.beginPath(); c.arc(X(lx), y, r, 0, TAU); c.fill(); }
+      c.strokeStyle = rgb(scl(D_ROOT, k * 0.9), 0.55); c.lineWidth = 0.0013 * H; c.lineCap = 'round';
+      for (let i = 0; i < 520; i++) { const lx = -1.25 + R() * 2.5, y0 = dSurf(lx) * H, len = (0.01 + R() * 0.05) * H; c.beginPath(); c.moveTo(X(lx), y0); c.quadraticCurveTo(X(lx) + (R() - 0.5) * 0.012 * H, y0 + len * 0.5, X(lx) + (R() - 0.5) * 0.02 * H, y0 + len); c.stroke(); }
+    });
+    // roots (darker and plumper when the soil is wet)
+    c.lineCap = 'round'; const rootCol = mix(scl(D_ROOT, k), scl([96, 70, 52], k), wet * 0.6);
+    for (const r of G.roots) { c.strokeStyle = rgb(rootCol); c.lineWidth = Math.max(1, r[4] * H * (1 + wet * 0.25)); c.beginPath(); c.moveTo(X(r[0]), r[1] * H); c.lineTo(X(r[2]), r[3] * H); c.stroke(); }
+    // creek bed: water in the dip, an ice cap in the cold
+    { const level = dSurf(-0.62) - 0.03 + wet * 0.006, ice = clamp(S.ice * 1.2) * 0.012;
+      c.beginPath(); let started = false; for (let lx = -0.8; lx <= -0.44; lx += 0.01) { const yb = Math.max(dSurf(lx) + 0.004, level) * H; started ? c.lineTo(X(lx), yb) : c.moveTo(X(lx), yb); started = true; } for (let lx = -0.44; lx >= -0.8; lx -= 0.01) c.lineTo(X(lx), level * H); c.closePath();
+      const g = c.createLinearGradient(0, level * H, 0, (level + 0.03) * H); g.addColorStop(0, rgb(scl([60, 110, 150], k * 1.1))); g.addColorStop(1, rgb(scl([30, 66, 100], k))); c.fillStyle = g; c.fill();
+      if (ice > 0.001) { c.fillStyle = rgb(scl([196, 220, 236], k * 1.05), 0.92); c.fillRect(X(-0.77), (level - ice * 0.3) * H, 0.3 * H, ice * H); c.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 14; i++) c.fillRect(X(-0.78 + R() * 0.32), (level - ice * 0.2) * H, 0.012 * H * (0.5 + R()), 0.0014 * H); } }
+    // burrows: tunnels, chambers lined with nest, an entrance plugged with snow
+    for (const b of G.burrows) {
+      const hole = scl([28, 20, 16], k * 1.1), rim = scl([76, 56, 42], k);
+      for (const tp of b.tunnels) { c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = rgb(rim); c.lineWidth = (b.w + 0.008) * H; c.beginPath(); tp.forEach((p, i) => i ? c.lineTo(X(p[0]), p[1] * H) : c.moveTo(X(p[0]), p[1] * H)); c.stroke(); c.strokeStyle = rgb(hole); c.lineWidth = b.w * H; c.stroke(); }
+      c.fillStyle = rgb(rim); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, (b.rx + 0.006) * H, (b.ry + 0.006) * H, 0, 0, TAU); c.fill(); c.fillStyle = rgb(hole); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, b.rx * H, b.ry * H, 0, 0, TAU); c.fill();
+      c.save(); c.beginPath(); c.ellipse(X(b.cx), b.cy * H, b.rx * H, b.ry * H, 0, 0, TAU); c.clip();                   // nest bedding: dry grass in the lower half
+      c.strokeStyle = rgb(scl(D_GRASS, k * 0.95), 0.9); c.lineWidth = 0.0022 * H; for (let i = 0; i < 46; i++) { const a0 = PI * (0.08 + R() * 0.84), rr = 0.35 + R() * 0.7; c.beginPath(); c.moveTo(X(b.cx) + Math.cos(a0) * b.rx * H * rr, (b.cy + 0.004) * H + Math.sin(a0) * b.ry * H * rr); c.quadraticCurveTo(X(b.cx) + Math.cos(a0 + 0.5) * b.rx * H * rr * 0.6, (b.cy + 0.006) * H + Math.sin(a0 + 0.5) * b.ry * H * 0.9, X(b.cx) + (R() - 0.5) * b.rx * H, (b.cy + b.ry * 0.5) * H); c.stroke(); }
+      if (b.kind === 'chipmunk') { for (let i = 0; i < 34; i++) { c.fillStyle = rgb(scl(R() < 0.5 ? [196, 168, 98] : [120, 90, 60], k)); c.beginPath(); c.ellipse(X(b.cx - b.rx * 0.55) + (R() - 0.3) * 0.03 * H, (b.cy + b.ry * 0.62) * H - R() * 0.008 * H, 0.0028 * H, 0.0018 * H, R() * PI, 0, TAU); c.fill(); } }   // seed cache
+      c.restore();
+      for (const xe of b.ents) { const ys = dSurf(xe), g = c.createLinearGradient(0, (ys - 0.008) * H, 0, (ys + 0.03) * H); g.addColorStop(0, rgb(snowCol)); g.addColorStop(0.5, rgb(scl([226, 232, 242], k * 1.15), 0.9)); g.addColorStop(1, rgb(scl([226, 232, 242], k), 0)); c.fillStyle = g; c.beginPath(); c.moveTo(X(xe) - b.w * H * 0.5, (ys - 0.008) * H); c.lineTo(X(xe) + b.w * H * 0.5, (ys - 0.008) * H); c.lineTo(X(xe) + b.w * H * 0.3, (ys + 0.03) * H); c.lineTo(X(xe) - b.w * H * 0.3, (ys + 0.03) * H); c.closePath(); c.fill(); }
+    }
+    // frost: the top of the soil freezes, needle ice grows
+    if (frost > 0.03) { const fd = frost * 0.035;
+      inBand(lx => dSurf(lx), lx => dSurf(lx) + fd, () => { const g = c.createLinearGradient(0, 0.22 * H, 0, 0.3 * H); g.addColorStop(0, 'rgba(210,230,245,0.75)'); g.addColorStop(1, 'rgba(180,205,225,0.35)'); c.fillStyle = g; c.fillRect(0, 0.2 * H, G.LW, 0.12 * H);
+        c.strokeStyle = 'rgba(240,248,255,0.55)'; c.lineWidth = 0.0012 * H; for (let i = 0; i < 380; i++) { const lx = -1.25 + R() * 2.5, y = dSurf(lx) * H + R() * fd * H, a = R() * PI; c.beginPath(); c.moveTo(X(lx), y); c.lineTo(X(lx) + Math.cos(a) * 0.01 * H, y + Math.sin(a) * 0.01 * H); c.stroke(); } }); }
+    // wet front: rain and meltwater darken the soil from the top down
+    if (wet > 0.03) { const front = 0.225 + wet * 0.42;
+      inBand(lx => dSurf(lx), dB3, () => { const g = c.createLinearGradient(0, 0.22 * H, 0, (front + 0.03) * H); g.addColorStop(0, 'rgba(18,28,44,0.38)'); g.addColorStop(0.85, 'rgba(24,40,64,0.26)'); g.addColorStop(1, 'rgba(24,40,64,0)'); c.fillStyle = g; c.fillRect(0, 0.2 * H, G.LW, (front + 0.04 - 0.2) * H); }); }
+    // snowpack: depth hoar at the base, settled snow, fresh snow on top; wind ripples at the surface
+    if (snowT > 0.002) {
+      const open = lx => 1 - 0.95 * Math.exp(-Math.pow((lx + 0.62) / 0.1, 2)), top = lx => dSurf(lx) - snowT * open(lx) * (0.82 + 0.34 * fbm(lx * 3 + 12, 411, 3)), mid1 = lx => dSurf(lx) - snowT * open(lx) * 0.3 * (0.9 + 0.2 * Math.sin(lx * 4)), mid2 = lx => dSurf(lx) - snowT * open(lx) * 0.7 * (0.9 + 0.2 * Math.sin(lx * 3 + 1));
+      band(top, mid2, rgb(shade(SNOW, [0, 0.2, 0.98]))); band(mid2, mid1, rgb(mix(shade(SNOW, [0, 0.2, 0.9]), [168, 190, 214], 0.3))); band(mid1, lx => dSurf(lx), rgb(mix(shade(SNOW, [0, 0.2, 0.8]), [150, 176, 206], 0.55)));
+      c.strokeStyle = 'rgba(120,150,190,0.4)'; c.lineWidth = 0.0016 * H; for (const f of [mid1, mid2]) { c.beginPath(); xs.forEach((lx, i) => i ? c.lineTo(X(lx), f(lx) * H) : c.moveTo(X(lx), f(lx) * H)); c.stroke(); }
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 0.0022 * H; c.beginPath(); xs.forEach((lx, i) => i ? c.lineTo(X(lx), top(lx) * H) : c.moveTo(X(lx), top(lx) * H)); c.stroke();
+      if (snowT > 0.02) { c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = rgb(scl([64, 84, 108], 1)); c.lineWidth = 0.013 * H; c.beginPath(); G.vole.forEach((p, i) => i ? c.lineTo(X(p[0]), (p[1] - 0.004) * H) : c.moveTo(X(p[0]), (p[1] - 0.004) * H)); c.stroke();   // the vole's subnivean tunnel
+        c.strokeStyle = rgb([34, 46, 64]); c.lineWidth = 0.009 * H; c.stroke(); }
+    } else {                                                                                           // bare ground: dead grass stalks
+      c.strokeStyle = rgb(scl(D_GRASS, 1.05)); c.lineWidth = 0.0018 * H; c.lineCap = 'round'; for (let i = 0; i < 400; i++) { const lx = -1.25 + R() * 2.5, y = dSurf(lx) * H, len = (0.01 + R() * 0.02) * H; c.beginPath(); c.moveTo(X(lx), y); c.quadraticCurveTo(X(lx) + (R() - 0.5) * 0.01 * H, y - len * 0.6, X(lx) + (R() - 0.5) * 0.02 * H, y - len); c.stroke(); }
+    }
+  },
+
+  // ---------- life in the section ----------
+  update(dt, ms, t) {
+    const target = (Director.cur === this && Director.state === 'idle') ? 1 : 0;
+    this.reveal = clamp(this.reveal + Math.sign(target - this.reveal) * Math.min(Math.abs(target - this.reveal), dt / (target > this.reveal ? 3.2 : 2.2)));
+    const wet = S.soilWet, f = 0.012 + 0.05 * wet, raining = S.wx.precip === 'rain';
+    for (const p of this.flow) { p.x -= f * dt; if (p.x < -1.25) p.x += 2.5; }
+    for (const p of this.spring) { p.u += p.s * dt * (0.5 + wet); if (p.u > 1) p.u -= 1; }
+    for (const g of this.glints) { g.u += dt * (0.02 + wet * 0.05); if (g.u > 1) g.u -= 1; }
+    if (this.drops.length < 70 && Math.random() < dt * (wet * (raining ? 9 : 2.4) + 0.2)) this.drops.push({ x: -1.2 + Math.random() * 2.4, y: 0, v: 0.025 + Math.random() * 0.02, a: 0.5 + Math.random() * 0.4 });
+    for (const d of this.drops) { if (d.y === 0) d.y = dSurf(d.x) + 0.004; d.y += d.v * dt; }
+    const front = 0.225 + wet * 0.42; this.drops = this.drops.filter(d => d.y < Math.min(front, dB3(d.x) - 0.01));
+    const m = this.mouse; m.ph += dt * 12;                                                              // the vole: scurry, pause, turn
+    if (m.pause > 0) m.pause -= dt; else { m.u += m.dir * dt * 0.05; if (m.u > 0.98 || m.u < 0.02) { m.dir *= -1; m.pause = 3 + Math.random() * 5; } else if (Math.random() < dt * 0.25) m.pause = 1 + Math.random() * 4; }
+  },
+
+  drawLife(t) {
+    const G = this.G, X = G.X, k = dGK();
+    // aquifer flow, spring seep, creek glints
+    ctx.save(); ctx.lineCap = 'round';
+    for (const p of this.flow) { const y = (dB2(p.x) + dB3(p.x)) / 2 + p.o, x = X(p.x); ctx.strokeStyle = `rgba(190,226,246,${(p.a * (0.35 + S.soilWet * 0.45)).toFixed(3)})`; ctx.lineWidth = 0.0022 * H; ctx.beginPath(); ctx.moveTo(x, y * H); ctx.lineTo(x + 0.018 * H, y * H + (p.o * 0.3) * H); ctx.stroke(); }
+    for (const p of this.spring) { const x = X(lerp(0.84, 0.78, p.u)) + Math.sin(p.u * 8) * 0.004 * H, y = lerp(1.03, dB3(0.78) - 0.01, p.u) * H; ctx.fillStyle = `rgba(150,206,240,${(0.7 * Math.sin(p.u * PI)).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 0.0032 * H, 0, TAU); ctx.fill(); }
+    for (const g of this.glints) { const lx = g.x + g.u * 0.06, a = Math.sin(g.u * PI) * 0.5; ctx.fillStyle = `rgba(210,236,250,${a.toFixed(3)})`; ctx.fillRect(X(lx), (dSurf(-0.62) + 0.004 + g.a * 0.014) * H, 0.012 * H, 0.0014 * H); }
+    // soaking drops
+    for (const d of this.drops) { ctx.fillStyle = `rgba(140,190,235,${(d.a * 0.8).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(X(d.x), d.y * H, 0.0014 * H, 0.0042 * H, 0, 0, TAU); ctx.fill(); }
+    ctx.restore();
+    // sleepers breathe slowly; a hibernating marmot takes only a few breaths a minute
+    for (const b of G.burrows) { const br = 1 + 0.035 * Math.sin(TAU * t / b.period + b.ph); drawSleeper(b.kind, X(b.cx) + b.rx * H * 0.05, (b.cy + b.ry * 0.42) * H, b.size * H, br, k * 1.05); }
+    // the vole at the base of the snow
+    if (S.snowpack * 0.075 > 0.02) { const m = this.mouse, n = G.vole.length - 1, f = m.u * n, i = Math.min(n - 1, Math.floor(f)), p = G.vole[i], q = G.vole[i + 1], x = X(lerp(p[0], q[0], f - i)), y = (lerp(p[1], q[1], f - i) - 0.004) * H, s2 = 0.018 * H;
+      ctx.save(); ctx.translate(x, y); ctx.scale(m.dir, 1); const bob = m.pause > 0 ? 0 : Math.sin(m.ph) * 0.0015 * H;
+      ctx.fillStyle = rgb(scl([112, 96, 82], 1.1)); ctx.beginPath(); ctx.ellipse(0, bob, s2 * 0.62, s2 * 0.34, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(s2 * 0.6, bob - s2 * 0.03, s2 * 0.3, s2 * 0.24, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = rgb([70, 54, 46]); ctx.beginPath(); ctx.arc(s2 * 0.5, bob - s2 * 0.24, s2 * 0.1, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(s2 * 0.85, bob - s2 * 0.04, s2 * 0.045, 0, TAU); ctx.fill();
+      ctx.strokeStyle = rgb([150, 120, 104]); ctx.lineWidth = Math.max(1, s2 * 0.08); ctx.beginPath(); ctx.moveTo(-s2 * 0.6, bob); ctx.quadraticCurveTo(-s2 * 1.0, bob - s2 * 0.2, -s2 * 1.2, bob + s2 * 0.05); ctx.stroke(); ctx.restore(); }
+    // glitter on the snow surface
+    if (S.snowpack > 0.05) { const R = mulberry32(77), a0 = smooth(-4, 6, S.sun.alt) * 0.7 + L.moonUp * 0.3; for (let i = 0; i < 26; i++) { const lx = -1.2 + R() * 2.4, tw = Math.max(0, Math.sin(t * (0.7 + R() * 1.2) + R() * TAU)); if (tw < 0.6) continue; ctx.fillStyle = `rgba(255,255,255,${(a0 * (tw - 0.6) * 2).toFixed(3)})`; const x = X(lx), y = (dSurf(lx) - S.snowpack * 0.075 * 0.85) * H; ctx.fillRect(x - 1, y - 1, 2.4, 2.4); } }
+  },
+};
+Director.views.down = Down;
+
+function drawSceneDown(t, dt) {
+  const V = VIEW, G = V.G;
+  V.drawSky(); V.drawStars(t); V.drawSunMoon(); Sky.drawMeteors(); V.drawClouds(dt); Sky.drawBolt();
+  const sx = V.shift(1.1), dy = cam.dy * 1.1, X = G.X, k = dGK();
+  ctx.save(); ctx.translate(-G.M + sx, dy);
+  ctx.drawImage(V.layers.closed.cv, 0, V.layers.closed.y0);
+  const rv = V.reveal;
+  if (rv > 0.004) {
+    const cutH = (G.y1 - G.cut0) * rv, yc = G.cut0 + cutH;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, G.cut0, G.LW, cutH); ctx.clip();
+    ctx.drawImage(V.layers.section.cv, 0, V.layers.section.y0); V.drawLife(t);
+    ctx.restore();
+    if (rv < 0.995) { const g = ctx.createLinearGradient(0, yc - 0.05 * H, 0, yc + 0.012 * H); g.addColorStop(0, 'rgba(160,210,255,0)'); g.addColorStop(0.85, 'rgba(210,235,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0.95)'); ctx.fillStyle = g; ctx.fillRect(0, yc - 0.05 * H, G.LW, 0.062 * H); }   // the slice
+  }
+  const tx = X(G.tree.lx), ty = (dSurf(G.tree.lx) - S.snowpack * 0.075 * 0.8) * H, bark = shade([128, 78, 48], [0.4, 0.7, 0.6]), barkD = shade([84, 52, 36], [0, 0.8, 0.4]);    // the ponderosa's trunk rises out of the snow
+  ctx.fillStyle = rgb(bark); ctx.beginPath(); ctx.moveTo(tx - 0.03 * H, ty + 0.004 * H); ctx.lineTo(tx - 0.022 * H, -0.2 * H); ctx.lineTo(tx + 0.022 * H, -0.2 * H); ctx.lineTo(tx + 0.032 * H, ty + 0.004 * H); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = rgb(barkD, 0.7); ctx.lineWidth = 0.003 * H; for (let i = 0; i < 6; i++) { const xx = tx + (i - 2.5) * 0.009 * H; ctx.beginPath(); ctx.moveTo(xx, ty); ctx.lineTo(xx + (i % 2 ? 1 : -1) * 0.002 * H, 0.02 * H + (i * 0.013) * H); ctx.stroke(); }
+  ctx.fillStyle = rgb(shade(SNOW, [0, 0.4, 0.92]), 0.9); ctx.beginPath(); ctx.ellipse(tx, ty + 0.002 * H, 0.05 * H, 0.008 * H, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, G.yW + cam.dy); ctx.clip(); Precip.draw(); ctx.restore();
+  if (Sky.flash > 0) { ctx.fillStyle = `rgba(215,222,255,${Sky.flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+}
+
 // ---------------------------------------------------------------- wind helper
 function windX() { const toward = (S.wx.windDir + 180) * RAD, rel = toward - VIEW.heading * RAD; return Math.sin(rel) * S.wx.wind; } // mph, +right
 
@@ -2466,7 +2718,7 @@ const ClockFace = {
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
 function withView(v, fn) { const pv = VIEW; setView(v); try { return fn(); } finally { setView(pv); } }
 function lightRefresh(v, realT) {                                   // repaint a view's cached layers when the light has moved enough
-  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), S.wx.freshSnow, S.wx.precip, (S.ice * 20 | 0), S.season].join('|');
+  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), S.wx.freshSnow, S.wx.precip, (S.ice * 20 | 0), (S.snowpack * 40 | 0), (S.soilWet * 30 | 0), (S.frost * 20 | 0), S.season].join('|');
   if (lk !== v._lk && realT - (v._lr || -9) > 0.4) { v._lk = lk; v._lr = realT; v.markDirty(); }
   v.refreshSome(2);
 }
@@ -2474,7 +2726,7 @@ function lightRefresh(v, realT) {                                   // repaint a
 Object.assign(Director, {
   on: DIR_ON, cur: null, next: null, state: 'idle', p: 0, startReal: 0, dur: 30, mode: 'pan', dir: 1, reason: '',
   dwellEnd: 0, minEnd: 0, lastEval: -99, lastLeft: {}, scores: {}, special: {}, why: {}, buf: null,
-  ids: ['north', 'up', 'west', 'east', 'south'],
+  ids: ['north', 'up', 'west', 'east', 'south', 'down'],
 
   init() { this.dwellEnd = S.ms + this.dwellMs(S.ms); this.minEnd = S.ms + this.minDwellMs(); },
   dwellMs(ms) { return PV.dwell != null ? PV.dwell * 1000 : (3 + 5 * hash1(Math.floor(ms / 6e4), 77)) * 60e3; },
@@ -2516,6 +2768,12 @@ Object.assign(Director, {
     add('south', 1.5 * (1 - wx.cover) * smooth(3, 10, S.sun.alt), 'golden hills');
     add('east', 1.2 * night * (S.hol.has('winterLights') ? 1.6 : 1), 'town lights');
     add('north', 1.5 * night * L.moonUp, 'moonlit lake');
+    const cold = S.season === 'winter' ? clamp((24 - wx.temp24) / 14) : 0;                                           // deep winter, cold snap: look down at the hibernators
+    if (cold > 0.05) add('down', 7 * cold, 'cold snap');
+    if (S.season === 'winter') add('down', 1.2 * (1 - night * 0.5), 'hibernation');
+    if (wx.precip === 'rain' && S.soilWet > 0.05) add('down', 2.5 * wx.intensity, 'rain soaking in');
+    if (S.snowpack > 0.1 && wx.temp > 38) add('down', 3 * clamp((wx.temp - 38) / 10), 'snowmelt');
+    sc.down -= 1.0 * night;
     sc.south -= 1.2 * night;
     return { sc, sp, why };
   },
@@ -2534,7 +2792,7 @@ Object.assign(Director, {
   },
   go(v, reason) {
     this.ensureBuilt(v); v.markDirty(); this.next = v; this.state = 'prep'; this.reason = reason;
-    if (this.cur.id === 'up' || v.id === 'up') { this.mode = 'tilt'; this.dir = v.id === 'up' ? 1 : -1; this.dur = 16; }
+    if (['up', 'down'].includes(this.cur.id) || ['up', 'down'].includes(v.id)) { this.mode = 'tilt'; this.dir = (v.id === 'up' || this.cur.id === 'down') ? 1 : -1; this.dur = 16; }   // look up: the world slides down; look down: it slides up
     else { const d = wrap180(v.heading - this.cur.heading); this.mode = 'pan'; this.dir = d >= 0 ? 1 : -1; this.dur = lerp(20, 40, Math.min(1, Math.abs(d) / 180)); }
     if (PV.pan != null) this.dur = PV.pan;
   },
@@ -2547,7 +2805,8 @@ Object.assign(Director, {
     const black = S.night.black;
     if (this.state === 'move') { this.p = clamp((realT - this.startReal) / this.dur); if (this.p >= 1) this.finish(ms); }
     if (black > 0.995 && !(this.cur.id === 'up' && this.state === 'idle')) { this.snapTo(this.views.up); return; }     // near-black: settle on the dim star view
-    if (this.state === 'prep') { if (this.ready(this.next)) { this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
+    if (this.state === 'prep') { if (this.ready(this.next) && (!this.cur.closed || this.cur.closed())) {      // the cutaway closes its slice before the camera tilts back up
+       this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
     if (this.state !== 'idle') return;
     if (black > 0.5) {
       if (this.cur.id !== 'up') this.go(this.views.up, 'night'); else { this.dwellEnd = ms + this.minDwellMs() * 2; this.minEnd = ms + this.minDwellMs(); }
@@ -2608,6 +2867,7 @@ function updateWorld(ms, realT, dt) {
   for (const f of ['precip', 'thunder', 'windDir', 'freshSnow', 'recentRain', 'cond', 'source']) S.wx[f] = S.wxT[f];
   if (S.wx.precip !== 'none' && S.wx.intensity < 0.05) S.wx.intensity = 0.05;
   S.ice = S.look.ice ? clamp((35 - S.wx.temp24) / 26) * 0.85 + 0.08 : 0;
+  updateGround(ms, realT); S.snowpack = Ground.snow; S.soilWet = Ground.wet; S.frost = clamp((32 - S.wx.temp24) / 22) * (1 - 0.6 * Ground.snow);
   S.night = nightState(S.t);
   S.front = frontNow();
   { const k = kpNow(), target = smooth(TUNE.auroraKpLow, TUNE.auroraKpHigh, k.kp);
@@ -2682,6 +2942,7 @@ function drawScene(t, dt) {
   if (VIEW.id === 'west') return drawSceneWest(t, dt);
   if (VIEW.id === 'east') return drawSceneEast(t, dt, S.ms);
   if (VIEW.id === 'south') return drawSceneSouth(t, dt);
+  if (VIEW.id === 'down') return drawSceneDown(t, dt);
   const N = VIEW, wx = S.wx;
   N.drawSky();
   N.drawStars(t);
