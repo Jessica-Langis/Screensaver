@@ -426,11 +426,17 @@ function planDay(day0) {
     const ne = 2 + Math.floor(R() * 4);
     for (let i = 0; i < ne; i++) ev.push({ kind: 'eagle', start: rise + 30 * m + R() * Math.max(0, set - rise - 60 * m), dur: (80 + R() * 50) * 1000, seed: R() * 1e9 | 0 });
     if (look.swans && R() < 0.5) ev.push({ kind: 'swans', start: rise + 60 * m + R() * (set - rise) * 0.4, dur: (90 + R() * 150) * m, seed: R() * 1e9 | 0 });
+    { const nr = 2 + Math.floor(R() * 3);                          // ravens and hawks crossing the valley by day
+      for (let i = 0; i < nr; i++) { const sd = R() * 1e9 | 0; ev.push({ kind: sd % 3 ? 'raven' : 'hawk', start: rise + 60 * m + R() * Math.max(0, set - rise - 110 * m), dur: (45 + R() * 25) * 1000, seed: sd }); } }
+    if (R() < 0.7) ev.push({ kind: 'deerS', start: rise + (-10 + R() * 40) * m, dur: (12 + R() * 12) * m, seed: R() * 1e9 | 0 });        // south foothills: dawn
+    if (R() < 0.75) ev.push({ kind: 'deerS', start: set + (-40 + R() * 45) * m, dur: (12 + R() * 14) * m, seed: R() * 1e9 | 0 });         // and dusk
+    if (R() < 0.6) ev.push({ kind: 'owlW', start: set + (15 + R() * 25) * m, dur: (15 + R() * 15) * m, seed: R() * 1e9 | 0 });            // an owl at dusk, west valley
     if (dusk && R() < 0.14) { const late = day0 + 22.75 * 3600e3; ev.push({ kind: 'fireball', start: dusk + R() * Math.max(0, late - dusk), dur: 4000, seed: R() * 1e9 | 0 }); }
   }
   if (holidaysOf(new Date(day0)).has('christmasEve')) ev.push({ kind: 'santa', start: day0 + 18.4 * 3600e3 + R() * 80 * m, dur: 40e3, seed: 7 });
-  { const nt = 3 + Math.floor(R() * 2);                          // freight trains a few times a day
-    for (let i = 0; i < nt; i++) ev.push({ kind: 'train', start: day0 + (5 + R() * 17.5) * 3600e3, dur: (70 + R() * 40) * 1000, seed: R() * 1e9 | 0 });
+  { const hrs = [16.9 + R() * 4.3, 17.6 + R() * 4.8, 5.1 + R() * 1.7, 10 + R() * 5];       // freight: one by day, a few after dark and before dawn (the headlight crossing the valley)
+    if (R() < 0.5) hrs.push(21 + R() * 1.4);
+    for (const h of hrs) ev.push({ kind: 'train', start: day0 + h * 3600e3, dur: (70 + R() * 40) * 1000, seed: R() * 1e9 | 0 });
     const wd = new Date(day0).getDay();
     if (wd >= 1 && wd <= 5) ev.push({ kind: 'bus', start: day0 + (7.1 + R() * 0.4) * 3600e3, dur: 3.5 * m, seed: R() * 1e9 | 0 }); }   // school bus, weekday mornings
   ev.forEach((e, i) => e.id = key + ':' + i);
@@ -851,8 +857,8 @@ const North = {
     for (let i = 0; i < 9; i++) { const lx = -1.1 + i * 0.27 + R() * 0.1, y = (0.93 + R() * 0.06) * H; c.beginPath(); c.ellipse(X(lx), y, (0.08 + R() * 0.1) * H, 0.012 * H, 0, 0, TAU); c.fill(); }
     c.strokeStyle = rgb(mix(shadow, [40, 60, 90], 0.15), 0.35); c.lineWidth = 0.004 * H;   // water-edge shadow line
     c.beginPath(); for (let px = 0; px <= G.LW; px += 0.008 * H) c.lineTo(px, nearEdge((px - G.LW / 2) / H) * H + 0.004 * H); c.stroke();
-    if (S.wx.freshSnow && S.wx.precip === 'none') {
-      c.fillStyle = rgb(mix(shadow, [30, 50, 80], 0.25), 0.75);
+    if (S.tracks > 0.03) {                                                // tracks come after fresh snow and fade over the following days
+      c.fillStyle = rgb(mix(shadow, [30, 50, 80], 0.25), 0.75 * S.tracks);
       for (const t of G.tracks) { c.beginPath(); c.ellipse(X(t.lx), t.y * H, t.r * H, t.r * 0.55 * H, 0, 0, TAU); c.fill(); }
     }
     c.restore();
@@ -1297,6 +1303,10 @@ const West = {
     c.fillStyle = gr; c.fill(); c.save(); c.clip();
     const R = rngFor('westdrifts'); c.fillStyle = rgb(shadow, 0.28);
     for (let i = 0; i < 9; i++) { const lx = -1.1 + i * 0.27 + R() * 0.1; c.beginPath(); c.ellipse(G.X(lx), (0.95 + R() * 0.05) * H, (0.08 + R() * 0.1) * H, 0.012 * H, 0, 0, TAU); c.fill(); }
+    if (S.tracks > 0.03) {                                                   // a fox's line of prints across the bank
+      const T = rngFor('tracks' + this.id); let lx = -0.5 + T() * 0.3, y = 0.99, ang = -0.25; c.fillStyle = rgb(mix(shadow, [30, 50, 80], 0.25), 0.7 * S.tracks);
+      for (let i = 0; i < 40 && y > wNearEdge(lx) + 0.025; i++) { ang += (T() - 0.5) * 0.1; lx += Math.cos(ang) * 0.017; y += Math.sin(ang) * 0.007; const o = i % 2 ? 0.004 : -0.004; c.beginPath(); c.ellipse(G.X(lx + o * 0.5), (y + o * 0.7) * H, 0.0045 * H, 0.0026 * H, 0, 0, TAU); c.fill(); }
+    }
     c.restore();
   },
 
@@ -1345,7 +1355,7 @@ function drawSceneWest(t, dt) {
   { const y0 = G.yW - 0.02 * H, g = ctx.createLinearGradient(0, y0, 0, H);           // valley floor below the horizon: mist fading to dark forest
     g.addColorStop(0, rgb(L.haze)); g.addColorStop(0.35, rgb(mix(L.haze, shade([22, 38, 36], [0, 0.7, 0.7]), 0.65))); g.addColorStop(1, rgb(shade([14, 26, 26], [0, 0.7, 0.6])));
     ctx.fillStyle = g; ctx.fillRect(0, y0, W, H - y0 + 2); }
-  V.layer('far', par.far);
+  V.layer('far', par.far); Ambient.ridgeSnow(V, G.far.pts, par.far, t);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.drawSquall(t);
   V.layer('mid', par.mid);
@@ -1354,14 +1364,15 @@ function drawSceneWest(t, dt) {
   { const sw = 0.004 + clamp(wx.wind / 30) * 0.02, pl = par.low;
     for (const tr of G.lowTrees) { const sp = V.sprites['s' + tr.v.s]; if (!sp) continue;
       ctx.save(); ctx.translate(V.sx(tr.lx, pl), tr.base * H + cam.dy * pl); ctx.transform(1, 0, Math.sin(t * 0.6 + tr.ph) * sw * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); } }
-  V.drawLights(t);
+  V.drawLights(t); Ambient.cabins(V, G.lights, par.low, 3, t, 1); Fauna.draw('west', t);
   V.drawBand(2, clamp(wx.fog * 0.55), dt);
   V.layer('near', par.near);
-  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+    Ambient.shed(t, tr, V.sx(tr.lx, parN), tr.base * H + cam.dy * parN, tr.h * H);
   }
   frontOff();
 }
@@ -1681,7 +1692,9 @@ const East = {
         ctx.restore();
         if (i === 0 && dusk) {                                                  // headlight, bright against the dusk
           const a = smooth(5, -2, S.sun.alt), hx = x + tr.dir * w * 0.5, hy = y - h * 0.6, g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 0.03 * H);
-          g.addColorStop(0, `rgba(255,244,210,${(0.85 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,230,180,0)'); ctx.fillStyle = g; ctx.fillRect(hx - 0.04 * H, hy - 0.04 * H, 0.08 * H, 0.08 * H);
+          g.addColorStop(0, `rgba(255,244,210,${(0.9 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,230,180,0)'); ctx.fillStyle = g; ctx.fillRect(hx - 0.04 * H, hy - 0.04 * H, 0.08 * H, 0.08 * H);
+          const bm = ctx.createLinearGradient(hx, 0, hx + tr.dir * 0.16 * H, 0); bm.addColorStop(0, `rgba(255,240,200,${(0.22 * a).toFixed(3)})`); bm.addColorStop(1, 'rgba(255,240,200,0)');    // the beam raking along the snow ahead
+          ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = bm; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + tr.dir * 0.16 * H, hy - 0.012 * H); ctx.lineTo(hx + tr.dir * 0.16 * H, hy + 0.02 * H); ctx.closePath(); ctx.fill(); ctx.restore();
         }
       }
     }
@@ -1761,17 +1774,18 @@ function drawSceneEast(t, dt, ms) {
   skyPass(t);
   V.layer('far', par.far);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
-  V.layer('mid', par.mid);
+  V.layer('mid', par.mid); Ambient.ridgeSnow(V, G.mid.pts, par.mid, t); Fauna.draw('east', t);
   V.layer('valley', par.valley);
   V.zoomOn(par.valley); V.drawTrains(t, ms); V.drawTraffic(t, ms); V.drawPlumes(); V.drawNight(t); ctx.restore();
   V.drawSkiLights(t);
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.16 * smooth(6, -4, S.sun.alt) * (1 - wx.cover)), dt);        // river mist, thickest before and after sunrise
   V.layer('near', par.near);
-  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + tr.s) * sway * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+    Ambient.shed(t, tr, V.sx(tr.lx, parN), tr.base * H + cam.dy * parN, tr.h * H);
   }
   frontOff();
 }
@@ -1963,20 +1977,21 @@ Director.views.south = South;
 function drawSceneSouth(t, dt) {
   const V = VIEW, wx = S.wx, G = V.G, par = V.par;
   skyPass(t);
-  V.layer('far', par.far);
+  V.layer('far', par.far); Ambient.ridgeSnow(V, G.far.pts, par.far, t);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   V.layer('mid', par.mid);
-  V.drawLights(t);
+  V.drawLights(t); Ambient.cabins(V, G.lights, par.mid, 2, t, 5);
   V.drawSquall(t);
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.1 * smooth(8, -2, S.sun.alt) * (1 - wx.cover)), dt);
   V.drawShadows(t);
-  V.layer('slope', par.slope);
+  V.layer('slope', par.slope); Fauna.draw('south', t);
   V.drawBand(2, clamp(wx.fog * 0.45), dt);
-  const sway = 0.004 + clamp(wx.wind / 30) * 0.02, parN = par.near;
+  const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
   for (const tr of G.nearTrees) {
     const sp = V.sprites['n' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(V.sx(tr.lx, parN), tr.base * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.5 + tr.s) * sway * 0.4, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
+    Ambient.shed(t, tr, V.sx(tr.lx, parN), tr.base * H + cam.dy * parN, tr.h * H);
   }
   frontOff();
 }
@@ -1987,14 +2002,18 @@ function drawSceneSouth(t, dt) {
 //  ?snow=0..1 and ?wet=0..1 pin them for previews.
 // =====================================================================
 const GROUND_KEY = 'lookout.ground.v1';
-const Ground = { snow: 0, wet: 0.25, t: null, saved: 0 };
+const Ground = { snow: 0, wet: 0.25, t: null, saved: 0, snowT: null };    // snowT: when it last snowed (tracks follow it)
 { const sn = PV.season || seasonOf(new Date(SimClock.now())); Ground.snow = sn === 'winter' ? 0.55 : sn === 'spring' ? 0.25 : 0;
-  if (!IS_PREVIEW) { try { const j = JSON.parse(localStorage.getItem(GROUND_KEY) || 'null'); if (j && isFinite(j.snow) && isFinite(j.wet)) { Ground.snow = j.snow; Ground.wet = j.wet; Ground.t = j.t; } } catch (e) { /* no storage */ } }
+  if (!IS_PREVIEW) { try { const j = JSON.parse(localStorage.getItem(GROUND_KEY) || 'null'); if (j && isFinite(j.snow) && isFinite(j.wet)) { Ground.snow = j.snow; Ground.wet = j.wet; Ground.t = j.t; if (isFinite(j.snowT)) Ground.snowT = j.snowT; } } catch (e) { /* no storage */ } }
   if (PV.snow != null) Ground.snow = clamp(PV.snow); if (PV.wet != null) Ground.wet = clamp(PV.wet); }
-S.snowpack = Ground.snow; S.soilWet = Ground.wet; S.frost = 0;      // defaults until the first frame updates them
+S.snowpack = Ground.snow; S.soilWet = Ground.wet; S.frost = 0; S.tracks = 0;      // defaults until the first frame updates them
 function updateGround(ms, realT) {
   if (Ground.t == null) Ground.t = ms;
   let h = (ms - Ground.t) / 3.6e6; Ground.t = ms;
+  if (S.wx && S.wx.precip === 'snow') Ground.snowT = ms;
+  else if (S.wx && S.wx.freshSnow && (Ground.snowT == null || ms - Ground.snowT > 2 * 3.6e6)) Ground.snowT = ms - 2 * 3.6e6;     // the weather says it snowed lately
+  if (Ground.snowT == null) Ground.snowT = ms - 4 * 3.6e6;
+  { const age = (ms - Ground.snowT) / 3.6e6; S.tracks = PV.moment === 'tracks' ? 1 : (Ground.snow > 0.12 && !(S.wx && S.wx.precip === 'snow')) ? smooth(0, 1.5, age) * (1 - smooth(12, 72, age)) : 0; }
   if (h > 0 && PV.snow == null) {
     h = Math.min(h, 72); const wx = S.wx, snowing = wx.precip === 'snow' ? wx.intensity : 0, rain = wx.precip === 'rain' ? wx.intensity : 0;
     while (h > 1e-6) {
@@ -2004,7 +2023,7 @@ function updateGround(ms, realT) {
       if (PV.wet == null) Ground.wet = clamp(Ground.wet + (rain * 0.35 + (melt + rainMelt) * 4) * st * (1 - Ground.wet) - 0.03 * st * Ground.wet);
     }
   }
-  if (!IS_PREVIEW && realT - Ground.saved > 30) { Ground.saved = realT; try { localStorage.setItem(GROUND_KEY, JSON.stringify({ snow: Ground.snow, wet: Ground.wet, t: ms })); } catch (e) { /* no storage */ } }
+  if (!IS_PREVIEW && realT - Ground.saved > 30) { Ground.saved = realT; try { localStorage.setItem(GROUND_KEY, JSON.stringify({ snow: Ground.snow, wet: Ground.wet, t: ms, snowT: Ground.snowT })); } catch (e) { /* no storage */ } }
 }
 
 // =====================================================================
@@ -2460,6 +2479,142 @@ class Santa {
   }
 }
 
+// ---------------------------------------------------------------- winter life outside the lake (Phase 1 / Session B)
+// Small, restrained, seeded motion in every view. Wildlife is scheduled by planDay (so a restart doesn't reroll it),
+// follows time of day, and stays home in storms. Ambient effects are pure functions of the clock: no state to carry across turns.
+function drawRaven(c, x, y, s, face, fl) {                          // a raven in flight, side-on
+  const col = animalCol([30, 30, 38]), wv = Math.sin(fl) * 0.75;
+  c.save(); c.translate(x, y); c.scale(face * s, s); c.fillStyle = rgb(col);
+  c.beginPath(); c.ellipse(0, 0, 0.42, 0.14, -0.05, 0, TAU); c.fill();
+  c.beginPath(); c.moveTo(-0.36, -0.03); c.lineTo(-0.72, -0.06 + wv * 0.04); c.lineTo(-0.7, 0.07); c.lineTo(-0.34, 0.07); c.closePath(); c.fill();     // tail
+  c.beginPath(); c.arc(0.44, -0.05, 0.11, 0, TAU); c.fill(); c.beginPath(); c.moveTo(0.52, -0.1); c.lineTo(0.76, -0.04); c.lineTo(0.52, 0.0); c.closePath(); c.fill();   // head and beak
+  for (const k of [0, 1]) {                                          // wings: far one lags slightly
+    const w2 = Math.sin(fl - k * 0.35) * 0.75, tip = -w2 * 0.95;
+    c.globalAlpha = k ? 0.7 : 1; c.beginPath(); c.moveTo(0.18, -0.06); c.quadraticCurveTo(-0.05, tip - 0.25, -0.5, tip * 1.15);
+    c.lineTo(-0.3, tip * 0.5 + 0.06); c.quadraticCurveTo(-0.05, 0.02, -0.15, 0.04); c.closePath(); c.fill();
+  }
+  c.restore();
+}
+class RavenFly {
+  constructor(seed, durMs) { const R = mulberry32(seed); this.kind = 'raven'; this.view = 'east'; this.done = false; this.u = 0; this.fl = 0; this.dir = R() < 0.5 ? 1 : -1;
+    this.y0 = 0.33 + R() * 0.15; this.dur = Math.min(durMs / 1000, 55); this.ph = R() * TAU; }
+  update(dt) { this.u += dt / this.dur; if (this.u >= 1) this.done = true; if (Math.sin(this.u * 31) > -0.35) this.fl += dt * 11; }   // flap bursts and short glides
+  draw() { const u = this.dir > 0 ? this.u : 1 - this.u; drawRaven(ctx, lerp(-0.08, 1, u) * W + lerp(0, 0.08, u) * H, this.y0 * H + Math.sin(this.u * TAU * 1.4 + this.ph) * 0.02 * H + cam.dy, 0.058 * H, this.dir, this.fl); }
+}
+class HawkSoar extends Eagle {                                       // a hawk riding the air over the valley (the eagle's flight, smaller)
+  constructor(seed, durMs) { super(seed, durMs); this.kind = 'hawk'; this.view = 'east'; this.y0 = 0.3 + (this.y0 - 0.24) * 1.1; this.dur = Math.min(this.dur, 70); }
+  draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H, Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0); }
+}
+class FoothillDeer {                                                 // deer grazing the south foothills at dawn and dusk
+  constructor(seed, endMs) {
+    const R = mulberry32(seed), n = 1 + Math.floor(R() * 3), t0 = -0.45 + R() * 0.8; this.kind = 'deerS'; this.view = 'south'; this.endMs = endMs; this.done = false; this.leaving = false; this.from = R() < 0.5 ? -1 : 1; this.deer = [];
+    for (let i = 0; i < n; i++) this.deer.push({ lx: this.from * (1.04 + i * 0.1), target: clamp(t0 + i * 0.11 * -this.from, -0.7, 0.7), face: -this.from, st: 'in', head: 0, headT: 0.1, timer: 1 + R() * 3, ph: R() * TAU, R: mulberry32(seed + i * 71), size: i ? 0.84 + R() * 0.1 : 1, tail: 0, buck: i === 0 && R() < 0.35 });
+  }
+  update(dt, ms) {
+    if (!this.leaving && ms > this.endMs) this.leaving = true;
+    let gone = true;
+    for (const d of this.deer) {
+      const sp = 0.028;
+      if (this.leaving) { d.st = 'walk'; d.face = -this.from; d.headT = 0.1; d.lx += this.from * sp * dt; if (Math.abs(d.lx) < 1.1) gone = false; }
+      else {
+        gone = false;
+        if (d.st === 'in') { const dir = Math.sign(d.target - d.lx); d.face = dir || d.face; d.lx += dir * sp * dt; d.headT = 0.1; if (Math.abs(d.target - d.lx) < 0.004) { d.st = 'idle'; d.timer = 2; } }
+        else { d.timer -= dt; if (d.timer <= 0) { const r = d.R(); d.headT = r < 0.6 ? 0 : r < 0.85 ? 0.62 : 1; d.timer = 4 + d.R() * 9; } }   // mostly grazing, now and then looking up
+      }
+      if (d.st !== 'idle') d.ph += dt * 3.2;
+      d.head += (d.headT - d.head) * Math.min(1, dt * 1.5); d.tail = Math.max(0, d.tail - dt * 2); if (d.R() < dt * 0.12) d.tail = 1;
+    }
+    if (this.leaving && gone) this.done = true;
+  }
+  draw() {
+    const V = South, par = V.par.slope;
+    for (const d of [...this.deer].sort((a, b) => a.lx - b.lx)) drawDeer(ctx, V.sx(d.lx, par), (sSlopeY(d.lx) + 0.055) * H + cam.dy * par, 0.05 * H * d.size, d.face, d.head, d.ph, d.st !== 'idle', d.buck, d.tail);
+  }
+}
+class DuskOwl extends Owl {                                          // an owl on a foothill pine in the west valley at dusk
+  constructor(seed, endMs) { super(seed, endMs); this.kind = 'owlW'; this.view = 'west'; this.wild = false; const R = mulberry32(seed + 5); this.pick = R(); }
+  tree() { const G = West.G, ok = G.lowTrees.filter(t => Math.abs(t.lx) < 0.65); return ok[Math.floor(this.pick * ok.length) % ok.length] || G.lowTrees[0]; }
+  perch() { const V = West, tr = this.tree(), sp = V.sprites['s' + tr.v.s], par = V.par.low, h = sp ? sp.ay : 0.1 * H; return [V.sx(tr.lx, par), tr.base * H + cam.dy * par - h * 0.94]; }
+  draw(t) { const [px, py] = this.perch(), s = 0.05 * H;
+    if (this.st === 'perch') return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null);
+    const u = smooth(0, 1, this.u), [x0, y0, x1, y1] = this.st === 'in' ? [W + 0.1 * H, 0.4 * H, px, py] : [px, py, -0.12 * H, 0.36 * H];
+    drawOwl(ctx, lerp(x0, x1, u), lerp(y0, y1, u) - Math.sin(u * PI) * 0.05 * H, s * 0.9, 0, false, t * 9); }
+}
+const Fauna = {
+  list: [], kinds: new Set(['raven', 'hawk', 'deerS', 'owlW']),
+  quiet() { const w = S.wx; return w.intensity > 0.55 || w.thunder || w.fog > 0.6 || w.wind > 25; },   // storms keep everything home
+  make(kind, seed, endMs, durMs) {
+    if (kind === 'raven') return new RavenFly(seed, durMs);
+    if (kind === 'hawk') return new HawkSoar(seed, durMs);
+    if (kind === 'deerS') return new FoothillDeer(seed, endMs);
+    if (kind === 'owlW') return new DuskOwl(seed, endMs);
+  },
+  spawn(e) { if (this.list.filter(f => !f.done).length >= 2 || this.quiet()) return; const f = this.make(e.kind, e.seed, e.start + e.dur, e.dur); if (f) this.list.push(f); },
+  update(dt, ms) { for (const f of this.list) f.update(dt, ms); this.list = this.list.filter(f => !f.done); },
+  draw(view, t) { for (const f of this.list) if (f.view === view) f.draw(t); },
+  has(view) { return this.list.some(f => f.view === view && !f.done); },
+};
+
+const Ambient = {
+  gust(t) { return 1 + 0.55 * Math.sin(t * 0.37) * Math.sin(t * 0.113 + 1); },          // trees sway harder in gusts
+  winter() { return S.season === 'winter' || S.snowpack > 0.15; },
+  crests(G, pts) {                                                  // a few high points on a ridge, spread across the view
+    if (G._crest) return G._crest;
+    const win = Math.max(3, Math.round(0.05 * H / G.step)), c = [];
+    for (let i = win; i < pts.length - win; i++) {
+      if (pts[i][0] < G.M + 0.05 * W || pts[i][0] > G.M + 0.95 * W) continue;
+      let low = true; for (let k = -win; k <= win; k++) if (pts[i + k][1] < pts[i][1]) { low = false; break; }
+      if (low && pts[i][1] < 0.56 * H) c.push(pts[i]);
+    }
+    c.sort((a, b) => a[1] - b[1]); G._crest = [];
+    for (const p of c) if (G._crest.length < 4 && G._crest.every(q => Math.abs(q[0] - p[0]) > 0.22 * H)) G._crest.push(p);
+    return G._crest;
+  },
+  ridgeSnow(V, pts, par, t) {                                       // snow lifting off the crests and streaming downwind; faint in calm, stronger in wind
+    const wx = S.wx; if (!this.winter() || wx.precip === 'rain' || wx.temp > 38) return;
+    const w = clamp(wx.wind / 22), k = 0.3 + 0.7 * w, dir = Math.sign(windX() || 1), G = V.G, sh = V.shift(par) - G.M;
+    ctx.save();
+    this.crests(G, pts).forEach((p, j) => {
+      const gate = clamp(noise1(t * 0.02 + j * 7.3, 5) * 1.7 - 0.4); if (gate < 0.02) return;
+      for (let q = 0; q < 4; q++) {
+        const u = (t * (0.05 + 0.04 * w) + j * 0.37 + q / 4) % 1, x = p[0] + sh + dir * u * 0.17 * H * (1 + 0.8 * w), y = p[1] + cam.dy * par - 0.004 * H - u * 0.016 * H + Math.sin(u * 7 + j) * 0.003 * H;
+        const a = clamp(k * gate * 0.9) * (1 - u) * Math.min(1, u * 6), r = 0.034 * H * (0.6 + u);
+        if (a < 0.01) continue;
+        ctx.save(); ctx.translate(x, y); ctx.scale(2.6, 0.5); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        g.addColorStop(0, rgb(mix(shade(SNOW, [0, 0.4, 0.9]), L.haze, 0.25), a)); g.addColorStop(1, rgb(L.haze, 0)); ctx.fillStyle = g; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore();
+      }
+    });
+    ctx.restore();
+  },
+  smoke(x, y, t, seed, s) {                                         // a chimney's smoke: soft puffs rising, bending downwind
+    const cold = clamp(0.55 + (34 - S.wx.temp) / 40, 0.35, 1), w = clamp(Math.abs(S.wx.wind) / 20), dir = Math.sign(windX() || 1), col = mix(shade([220, 220, 224], [0, 0.5, 0.8]), L.haze, 0.35);
+    for (let k = 0; k < 7; k++) {
+      const u = (t / 11 + k / 7 + seed * 0.13) % 1, px = x + dir * u * u * 0.04 * H * (0.4 + w * 2) * s + Math.sin(u * 5 + seed + k) * 0.003 * H * s, py = y - u * 0.07 * H * s, r = (0.0035 + u * 0.01) * H * s, a = 0.3 * cold * (1 - u) * Math.min(1, u * 6);
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, rgb(col, a)); g.addColorStop(1, rgb(col, 0)); ctx.fillStyle = g; ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+  },
+  cabins(V, list, par, n, t, seed) {                                // a few small cabins with chimney smoke in a valley
+    if (!this.winter()) return;
+    const a = 0.1 + L.hazeAmt * 0.3, wall = aer(shade([104, 70, 50], [0, 0.9, 0.4]), a), roof = aer(shade(SNOW, [0, 0.3, 0.95]), a);
+    for (let i = 0; i < Math.min(n, list.length); i++) {
+      const l = list[i], x = V.sx(l.lx, par), y = l.y * H + cam.dy * par, w = 0.02 * H;
+      ctx.fillStyle = rgb(wall); ctx.fillRect(x - w / 2, y - 0.009 * H, w, 0.009 * H);
+      ctx.fillStyle = rgb(roof); ctx.beginPath(); ctx.moveTo(x - w * 0.62, y - 0.008 * H); ctx.lineTo(x, y - 0.019 * H); ctx.lineTo(x + w * 0.62, y - 0.008 * H); ctx.closePath(); ctx.fill();
+      this.smoke(x + w * 0.2, y - 0.017 * H, t, seed + i * 3, 1);
+    }
+  },
+  shed(t, tr, x, baseY, hpx) {                                      // a load of snow slides off a tree now and then
+    if (!S.look.snowTrees || S.snowpack < 0.1 || S.wx.precip === 'rain') return;
+    const calm = S.wx.wind < 4 && S.sun.alt < 3; if (calm) return;
+    const P = 70 - 30 * clamp(S.wx.wind / 20) + (tr.s * 13) % 40, ph = (t + tr.s * 7.7) % P, dur = 3.4; if (ph > dur) return;
+    const u = ph / dur, dir = Math.sign(windX() || 1);
+    for (let i = 0; i < 18; i++) {
+      const r1 = hash1(i, tr.s * 31), r2 = hash1(i + 50, tr.s * 31), px = x + (r1 - 0.5) * hpx * 0.34 + dir * u * u * 0.03 * H, py = baseY - hpx * (0.3 + 0.45 * r2) + u * u * hpx * (0.25 + 0.3 * r1);
+      ctx.fillStyle = rgb(shade(SNOW, [0, 0.4, 0.9]), 0.8 * (1 - u) * Math.min(1, u * 8)); ctx.beginPath(); ctx.arc(px, py, (0.003 + 0.005 * r1) * H * (0.6 + u), 0, TAU); ctx.fill();
+    }
+  },
+};
+
 // ---------------------------------------------------------------- sky effects: meteors, lightning, rainbow
 const Sky = {
   meteors: [], flash: 0, bolt: null, nextBolt: 5,
@@ -2855,7 +3010,7 @@ function skyPass(t) {                                               // the whole
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
 function withView(v, fn) { const pv = VIEW; setView(v); try { return fn(); } finally { setView(pv); } }
 function lightRefresh(v, realT) {                                   // repaint a view's cached layers when the light has moved enough
-  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), S.wx.freshSnow, S.wx.precip, (S.ice * 20 | 0), (S.snowpack * 40 | 0), (S.soilWet * 30 | 0), (S.frost * 20 | 0), S.season].join('|');
+  const lk = [L.alt.toFixed(1), (S.wx.cover * 40 | 0), (S.wx.fog * 20 | 0), (S.wx.intensity * 20 | 0), (L.moonUp * 20 | 0), (S.tracks * 12 | 0), S.wx.precip, (S.ice * 20 | 0), (S.snowpack * 40 | 0), (S.soilWet * 30 | 0), (S.frost * 20 | 0), S.season].join('|');
   if (lk !== v._lk && realT - (v._lr || -9) > 0.4) { v._lk = lk; v._lr = realT; v.markDirty(); }
   v.refreshSome(2);
 }
@@ -2902,6 +3057,7 @@ Object.assign(Director, {
     if (Actors.list.some(a => a.kind === 'santa' && !a.done)) add('north', 8, 'Santa');
     const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['deer', 'owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
     if (wild || soon) add('north', wild ? 6 : 4, 'wildlife');
+    for (const f of Fauna.list) if (!f.done) add(f.view, f.kind === 'owlW' || f.kind === 'deerS' ? 5 : 3, 'wildlife');
     if (S.events.some(e => e.kind === 'train' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 4, 'freight train');
     if (S.events.some(e => e.kind === 'bus' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 3, 'school bus');
     if (East.G && East.millSteam() > 0.7) add('east', 2, 'mill shift change');
@@ -3091,6 +3247,7 @@ function updateWorld(ms, realT, dt) {
   for (const e of S.events) {
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
     if (e.kind === 'train' || e.kind === 'bus') continue;        // east-view routines are drawn straight from the plan
+    if (Fauna.kinds.has(e.kind)) { S.spawned.add(e.id); Fauna.spawn(e); continue; }
     if (e.kind === 'fireball') { if (L.starVis > 0.2) Sky.spawnMeteor(true); S.spawned.add(e.id); continue; }
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
     if (wildCount() >= TUNE.maxWildlife) continue;
@@ -3110,6 +3267,9 @@ function forceMoment() {
   if (m === 'deer' || m === 'owl' || m === 'swans') Actors.list.push(makeActor(m, 1234, long, 0).placeNow());
   if (m === 'eagle') { const e = new Eagle(99, 110e3); e.u = 0.4; Actors.list.push(e); }
   if (m === 'santa') Actors.list.push(new Santa());
+  if (m === 'raven' || m === 'hawk') Fauna.list.push(Fauna.make(m, 4242, long, 55e3));
+  if (m === 'deers') Fauna.list.push(Fauna.make('deerS', 99, long, 0));
+  if (m === 'owlw') Fauna.list.push(Fauna.make('owlW', 77, long, 0).placeNow());
   if (m === 'fireball') setTimeout(() => Sky.spawnMeteor(true), 1500);
 }
 
@@ -3128,7 +3288,7 @@ function frame(now) {
   if (North.G) withView(North, () => { for (const a of Actors.list) a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
   Sky.update(dt); Precip.update(dt);
-  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt);
+  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms);
 
   const black = S.night.black;
   if (black > 0.995) {                                    // near-black: faint stars + clock only
@@ -3156,7 +3316,7 @@ function drawScene(t, dt) {
   const N = VIEW, wx = S.wx;
   skyPass(t);
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);
-  N.layer('far', N.par.far);
+  N.layer('far', N.par.far); Ambient.ridgeSnow(N, N.G.far.pts, N.par.far, t);
   N.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
   N.layer('mid', N.par.mid);
   N.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + (L.darkness > 0.3 && L.darkness < 0.9 ? 0.1 : 0)), dt);
@@ -3176,7 +3336,7 @@ function drawScene(t, dt) {
     ctx.save(); ctx.globalAlpha = 0.2; ctx.translate(x, wl + 0.004 * H); ctx.scale(1, -0.5); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
   N.layer('spit', parS);
-  const sway = (0.004 + clamp(wx.wind / 30) * 0.02);
+  const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t);
   for (const tr of G.spitTrees) {
     const sp = N.sprites['s' + tr.s]; if (!sp) continue;
     const x = N.sx(tr.lx, parS), base = lerpPts(SPIT_TOP, tr.lx) * H + 0.012 * H + cam.dy * parS;
@@ -3199,7 +3359,7 @@ function drawScene(t, dt) {
   drawSprite(N.sprites.snag, G.snag.lx, G.snag.base, 0, 0);
   for (const a of Actors.list) if (a.kind === 'owl') a.draw(t);
   drawSprite(N.sprites.birch, G.birch.lx, G.birch.base, sway * 0.8, 2);
-  for (const tr of G.nearTrees) drawSprite(N.sprites['n' + tr.s], tr.lx, tr.base, sway * 0.5, tr.s);
+  for (const tr of G.nearTrees) { drawSprite(N.sprites['n' + tr.s], tr.lx, tr.base, sway * 0.5, tr.s); Ambient.shed(t, tr, N.sx(tr.lx, parN), tr.base * H + cam.dy * parN, tr.h * H); }
   frontOff();
 }
 
