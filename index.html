@@ -943,6 +943,7 @@ const North = {
     cam.alt = 30;
     cam.heading = this.heading + 2.2 * Math.sin(TAU * realT / (47 * 60)) + 0.7 * Math.sin(TAU * realT / (13 * 60) + 1.3);
     cam.dy = H * (0.007 * Math.sin(TAU * realT / (31 * 60) + 0.4) + 0.003 * Math.sin(TAU * realT / (9 * 60) + 2.1));
+    Attn.apply(this);                                              // attention: a small offset on top of the drift (zero almost always)
     camBasis(this.G.yW + cam.dy);
   },
   shift(par) { return -(cam.heading - this.heading) * pxPerDeg * par; },
@@ -1111,8 +1112,14 @@ const Up = {
     cam.alt = g.alt;
     cam.heading = this.heading + g.head + 2.2 * Math.sin(TAU * realT / (47 * 60)) + 0.7 * Math.sin(TAU * realT / (13 * 60) + 1.3);
     cam.dy = 0;
+    const ay = Attn.applyUp(this);                                  // attention: heading and vertical offsets on top of the drift
     camBasis(0);
-    SKY_CY = H * this.cyFrac + H * (0.008 * Math.sin(TAU * realT / (31 * 60) + 0.4) + 0.003 * Math.sin(TAU * realT / (9 * 60) + 2.1));
+    SKY_CY = H * this.cyFrac + ay + H * (0.008 * Math.sin(TAU * realT / (31 * 60) + 0.4) + 0.003 * Math.sin(TAU * realT / (9 * 60) + 2.1));
+  },
+  attnTargets() {                                                   // meteors (a plain one only matters in a shower; a fireball always does)
+    const out = [];
+    for (const m of Sky.meteors) { const head = m.u * m.len * 1.6; out.push({ key: 'met:' + (m.id || (m.id = ++Attn.n)), screen: true, x: m.x + m.dx * head, y: m.y + m.dy * head, interest: m.fire ? 0.9 : 0.22 + 0.4 * clamp(S.shower.rate), expectedDuration: m.dur * (1 - m.u) }); }
+    return out;
   },
 
   drawSky() {
@@ -2727,7 +2734,7 @@ const East = {
     }
     if (ms > 0) for (const e of S.events) if (e.kind === 'logtruck' && ms >= e.start && ms <= e.start + e.dur && !this.sched.has(e.id)) {
       this.sched.add(e.id); const dir = e.seed % 2 ? 1 : -1;
-      this.vehicles.push({ kind: 'logtruck', dir, s: -0.05, v: 0.036, wait: 0, stopAt: dir > 0 ? G.millS : G.hwy.len - G.millS, col: [[150, 60, 50], [60, 90, 130], [90, 110, 80]][e.seed % 3] });
+      this.vehicles.push({ kind: 'logtruck', dir, s: -0.05, v: 0.036, wait: 0, stopAt: dir > 0 ? G.millS : G.hwy.len - G.millS, sched: e.id, col: [[150, 60, 50], [60, 90, 130], [90, 110, 80]][e.seed % 3] });
     }
     this.nextPlow -= dt;
     if (this.nextPlow <= 0) { this.nextPlow = 240 + Math.random() * 240; if ((S.wx.precip === 'snow' || S.tracks > 0.4) && hr > 5 && hr < 21 && this.vehicles.length < 8) this.vehicles.push({ kind: 'plow', dir: Math.random() < 0.5 ? 1 : -1, s: -0.05, v: 0.02, wait: 0, stopAt: null, col: [226, 120, 34] }); }
@@ -2745,8 +2752,8 @@ const East = {
 
   activeTrains(ms, t) {
     const out = [];
-    for (const e of S.events) if (e.kind === 'train' && ms >= e.start && ms <= e.start + e.dur) out.push({ u: (ms - e.start) / e.dur, dir: e.seed % 2 ? 1 : -1, seed: e.seed });
-    if (PV.moment === 'train') out.push({ u: ((ms / 1000) % 45) / 45, dir: 1, seed: 5 });
+    for (const e of S.events) if (e.kind === 'train' && ms >= e.start && ms <= e.start + e.dur) out.push({ u: (ms - e.start) / e.dur, dir: e.seed % 2 ? 1 : -1, seed: e.seed, id: e.id, dur: e.dur / 1000 });
+    if (PV.moment === 'train') out.push({ u: ((ms / 1000) % 45) / 45, dir: 1, seed: 5, id: 'pv', dur: 45 });
     return out;
   },
   activeBuses(ms, t) {
@@ -2760,6 +2767,23 @@ const East = {
   wpos(lx, y) { return [this.G.X(lx), y * H]; },
   zoomOn(par) { const G = this.G; ctx.save(); ctx.translate(-G.M + this.shift(par), cam.dy * par); ctx.translate(G.LW / 2, G.yW); ctx.scale(EZ, EZ); ctx.translate(-G.LW / 2, -G.yW); },
 
+  zoomPt(lx, y, par) { const G = this.G, [X, Y] = this.wpos(lx, y); return [-G.M + this.shift(par) + G.LW / 2 + (X - G.LW / 2) * EZ, cam.dy * par + G.yW + (Y - G.yW) * EZ]; },   // screen position of a valley point (same transform as zoomOn)
+  attnTargets(ms) {                                                // scheduled sights only: freight trains and the planned log trucks (not the background traffic)
+    const G = this.G, par = this.par.valley, out = [], sp = Math.max(1, PV.speed || 1);
+    if (!G) return out;
+    for (const tr of this.activeTrains(ms)) {
+      const n = 8 + (tr.seed % 7), total = 0.056 + n * 0.022, s = lerp(-0.02, G.rail.len + total + 0.02, tr.u) - total * 0.3;
+      if (s < 0 || s > G.rail.len) continue;
+      const p = pathAt(G.rail, tr.dir > 0 ? s : G.rail.len - s), q = this.zoomPt(p.x, p.y, par);
+      out.push({ key: 'train:' + tr.id, x: q[0], y: q[1] - 0.012 * H, interest: 0.7, expectedDuration: tr.dur * (1 - tr.u) / sp });
+    }
+    for (const v of this.vehicles) {
+      if (!v.sched || v.s < 0 || v.s > G.hwy.len) continue;
+      const p = pathAt(G.hwy, v.dir > 0 ? v.s : G.hwy.len - v.s), q = this.zoomPt(p.x, p.y - 0.002, par);
+      out.push({ key: 'truck:' + v.sched, x: q[0], y: q[1] - 0.01 * H, interest: 0.35, p: 0.35, expectedDuration: 30 + (v.wait || 0) });     // routine: only some are worth a look
+    }
+    return out;
+  },
   drawTrains(t, ms) {
     const G = this.G, par = this.par.valley, dusk = S.sun.alt < 5;
     for (const tr of this.activeTrains(ms, t)) {
@@ -3578,6 +3602,12 @@ class DeerGroup {
     if (this.leaving && gone) this.done = true;
   }
   placeNow() { for (const d of this.deer) { d.lx = d.target; d.st = 'idle'; } return this; }
+  attn(v) {                                                          // north view only: the group's middle, at body height
+    if (v.id !== 'north' || this.leaving) return null;
+    const N = v, par = N.par.spit; let x = 0, y = 0;
+    for (const d of this.deer) { x += N.sx(d.lx, par); y += lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), 0.72) * H + cam.dy * par - 0.04 * H; }
+    return { key: this.key || (this.key = 'deer:' + (++Attn.n)), x: x / this.deer.length, y: y / this.deer.length, interest: 0.6, expectedDuration: 40 };
+  }
   draw() {
     const N = VIEW, par = N.par.spit;
     for (const d of [...this.deer].sort((a, b) => a.lx - b.lx)) {
@@ -3724,6 +3754,11 @@ function drawReindeer(c, x, y, s, ph) {
 class Santa {
   constructor() { this.kind = 'santa'; this.wild = false; this.u = 0; this.done = false; }
   update(dt) { this.u += dt / 32; if (this.u >= 1) this.done = true; }
+  attn(v) {                                                          // overhead in the lake and zenith views; same path as draw()
+    if (v.id !== 'north' && v.id !== 'up') return null;
+    const wu = clamp((cam.alt - 30) / 60);
+    return { key: 'santa', screen: true, x: lerp(-0.4 * W, 1.3 * W, this.u) + 0.15 * H, y: (lerp(0.2, 0.62, wu) + 0.03 * Math.sin(this.u * 9)) * H + cam.dy, interest: 1, expectedDuration: 32 * (1 - this.u) };
+  }
   draw(t) {
     const wu = clamp((cam.alt - 30) / 60), dark = clamp(L.starVis * 1.5);                    // looking up: fly lower, clear of the clock; after dark: lit, so he reads against the sky
     const x = lerp(-0.4 * W, 1.3 * W, this.u), y = (lerp(0.2, 0.62, wu) + 0.03 * Math.sin(this.u * 9)) * H + cam.dy, s = 0.032 * H, col = mix([70, 58, 52], [196, 176, 150], dark * 0.75);
@@ -3787,6 +3822,12 @@ class FoothillDeer {                                                 // deer gra
       d.head += (d.headT - d.head) * Math.min(1, dt * 1.5); d.tail = Math.max(0, d.tail - dt * 2); if (d.R() < dt * 0.12) d.tail = 1;
     }
     if (this.leaving && gone) this.done = true;
+  }
+  attn(v) {
+    if (v.id !== 'south' || this.leaving) return null;
+    const par = South.par.slope; let x = 0, y = 0;
+    for (const d of this.deer) { x += South.sx(d.lx, par); y += (sSlopeY(d.lx) + 0.055) * H + cam.dy * par - 0.035 * H; }
+    return { key: this.key || (this.key = 'deerS:' + (++Attn.n)), x: x / this.deer.length, y: y / this.deer.length, interest: 0.6, expectedDuration: 40 };
   }
   draw() {
     const V = South, par = V.par.slope;
@@ -4320,6 +4361,88 @@ function lightRefresh(v, realT) {                                   // repaint a
   v.refreshSome(2);
 }
 
+// ---------------------------------------------------------------- attention: one reusable "look at what is happening" layer for the camera
+// Any actor, fauna or scheduled event may expose attn(view) -> { key, x, y, interest, expectedDuration [, p, screen] } (x, y in screen px as drawn this frame;
+// p: chance a given subject is ever worth a look; screen: the subject is drawn in screen space, so the camera does not move it). A view may expose attnTargets(ms).
+// The camera adds a small damped offset (heading / vertical) on top of its drift and parallax. No zoom, never during a turn, idle most of the time.
+// States: idle -> orienting -> observing <-> following -> releasing -> returning -> idle
+const Attn = {
+  state: 'idle', view: null, key: null, ox: 0, oy: 0, vx: 0, vy: 0, t0: 0, tEnd: 0, hold: 0, lost: 0, wx: null, wy: 0, speed: 0, fast: false, n: 0,
+  cool: new Map(), restUntil: 25, nextLook: 0,
+  MIN_INTEREST: 0.3, COOL_S: 600,                                  // below this a sight is not worth turning for; a watched subject is not watched again for ten minutes
+  busy() { return this.state === 'orienting' || this.state === 'observing' || this.state === 'following'; },
+  reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; },
+  amp() { return (0.5 + 0.5 * smooth(0.6, 1, S.night.dim)) * (1 - 0.5 * clamp(S.wx.intensity)); },    // gentler in the dim hours and in precipitation
+  maxX() { return 0.065 * H * this.amp(); },
+  maxY(v) { return (v.id === 'up' ? 0.03 : 0.012) * H * this.amp(); },    // side views: no more than the existing vertical drift, so the shared horizon stays where it is
+  apply(v) { if (v !== this.view || (!this.ox && !this.oy)) return; cam.heading += this.ox / pxPerDeg; cam.dy += this.oy; },
+  applyUp(v) { if (v !== this.view || (!this.ox && !this.oy)) return 0; cam.heading += clamp(this.ox / pxPerDeg / clamp(Math.cos(cam.alt * RAD), 0.35, 1), -4, 4); return this.oy; },
+  inClock(x, y) { const a = Director.anchor(); return Math.abs(x - (cx + a.lx * H)) < 0.22 * H && Math.abs(y - a.y * H) < 0.12 * H; },
+  targets(v, ms) {
+    const out = [], add = t => { if (t) out.push(t); };
+    if (v.id === 'north' || v.id === 'up') for (const a of Actors.list) if (a.attn && !a.done) add(a.attn(v));
+    for (const f of Fauna.list) if (f.attn && f.view === v.id && !f.done) add(f.attn(v));
+    if (v.attnTargets) for (const t of v.attnTargets(ms)) add(t);
+    return out;
+  },
+  pick(v, ms, realT) {                                              // the most interesting subject that is not cooling down, not routine-skipped, in frame and clear of the clock
+    let best = null;
+    for (const t of this.targets(v, ms)) {
+      if (t.interest < this.MIN_INTEREST || (this.cool.get(t.key) || 0) > realT) continue;
+      if (t.p != null && hash1(hashStr(t.key), 11) >= t.p) continue;
+      if (t.x < 0.08 * W || t.x > 0.92 * W || t.y < 0.05 * H || t.y > 0.95 * H || this.inClock(t.x, t.y)) continue;
+      if (!best || t.interest > best.interest) best = t;
+    }
+    return best;
+  },
+  release(realT, fast) {
+    this.state = 'releasing'; this.fast = fast; this.hold = realT + (fast ? 0 : 1.2); this.cool.set(this.key, realT + this.COOL_S);
+    if (this.cool.size > 60) for (const [k, u] of this.cool) if (u < realT) this.cool.delete(k);
+  },
+  update(dt, realT, ms) {                                           // once a frame, after the camera, with the main view set
+    const D = Director, v = D.cur;
+    const ok = D.state === 'idle' && v.id !== 'down' && S.night.black < 0.5 && !Fauna.quiet();       // never during a turn; storms and the near-black hours keep the camera at rest
+    if (this.state === 'idle') {
+      if (!ok || realT < this.restUntil || realT < this.nextLook) return;
+      this.nextLook = realT + 0.5;
+      const b = this.pick(v, ms, realT); if (!b) return;
+      this.state = 'orienting'; this.view = v; this.key = b.key; this.t0 = realT; this.tEnd = realT + clamp(b.expectedDuration, 8, 75);
+      this.hold = realT + 0.8 + 1.4 * hash1(Math.floor(realT), 3); this.lost = 0; this.wx = null; this.speed = 0; this.fast = false;
+      return;
+    }
+    if (this.busy() && (!ok || v !== this.view)) this.release(realT, true);
+    let vdx = 0, vdy = 0;
+    if (this.busy()) {
+      const tg = this.targets(v, ms).find(t => t.key === this.key);
+      if (!tg || tg.x < -0.12 * W || tg.x > 1.12 * W) this.lost += dt; else this.lost = 0;
+      if (this.lost > 1 || realT > this.tEnd) this.release(realT, false);
+      else if (tg && realT >= this.hold) {
+        const wxp = tg.screen ? tg.x : tg.x + this.ox, wyp = tg.screen ? tg.y : tg.y - this.oy;           // the subject's place with our own offset taken out
+        if (this.wx != null) this.speed += (Math.hypot(wxp - this.wx, wyp - this.wy) / Math.max(dt, 1e-3) - this.speed) * Math.min(1, dt / 1.5);
+        this.wx = wxp; this.wy = wyp;
+        if (this.state === 'orienting' && realT > this.t0 + 4) this.state = 'observing';
+        else if (this.state !== 'orienting') this.state = this.speed > 0.02 * H ? 'following' : this.speed < 0.01 * H ? 'observing' : this.state;
+        const ex = tg.x - cx, ey = tg.y - (v.id === 'up' ? 0.4 : 0.45) * H;
+        let sx = Math.sign(ex) * Math.max(0, Math.abs(ex) - 0.1 * H), sy = Math.sign(ey) * Math.max(0, Math.abs(ey) - 0.08 * H);      // dead zone: a subject near the middle moves nothing
+        if (this.inClock(tg.x, tg.y)) sx = sy = 0;
+        const vmx = 0.02 * H, vmy = (v.id === 'up' ? 0.01 : 0.004) * H;                                  // slow: a subject faster than this simply drifts off-frame
+        vdx = clamp(sx * 0.3, -vmx, vmx); vdy = clamp(-sy * 0.3, -vmy, vmy);
+      }
+    }
+    if (this.state === 'releasing' && realT >= this.hold) this.state = 'returning';
+    if (this.state === 'returning') { vdx = -this.ox * 0.35; vdy = -this.oy * 0.35; }
+    const k = Math.min(1, dt / (this.fast ? 1 : 2.5));              // damped: the velocity eases toward what is wanted, so there is no sudden start or stop
+    this.vx += (vdx - this.vx) * k; this.vy += (vdy - this.vy) * k;
+    this.ox += this.vx * dt; this.oy += this.vy * dt;
+    const mx = this.maxX(), my = this.maxY(this.view || v);
+    if (Math.abs(this.ox) > mx) { this.ox = Math.sign(this.ox) * mx; this.vx = 0; }
+    if (Math.abs(this.oy) > my) { this.oy = Math.sign(this.oy) * my; this.vy = 0; }
+    if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3) {
+      this.reset(); this.restUntil = realT + 40 + 50 * hash1(Math.floor(realT), 5);                // back at rest: stay idle for a good while
+    }
+  },
+};
+
 Object.assign(Director, {
   on: DIR_ON, cur: null, next: null, chain: [], state: 'idle', p: 0, startReal: 0, dur: 30, mode: 'pan', dir: 1, reason: '',
   dwellEnd: 0, minEnd: 0, lastEval: -99, lastLeft: {}, scores: {}, special: {}, why: {}, buf: null,
@@ -4343,9 +4466,9 @@ Object.assign(Director, {
     const tb = (w = W) => { const c = mk(w, H); return { cv: c, ctx: c.getContext('2d') }; };
     this.FM = Math.round(0.45 * H);                                  // near trees spill past the screen edge, so their buffer has a margin each side
     this.buf = [tb(), tb(), tb()]; this.bufF = [tb(W + 2 * this.FM), tb(W + 2 * this.FM), tb(W + 2 * this.FM)]; this.scratch = tb();     // transparent land and near-tree buffers (up to three views are in play on a half-turn)
-    this.state = 'idle'; this.next = null; this.chain = [];
+    this.state = 'idle'; this.next = null; this.chain = []; Attn.reset();
   },
-  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.chain = []; this.state = 'idle'; },
+  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.chain = []; this.state = 'idle'; Attn.reset(); },
 
   // ---- activity and the schedule (Phase 1 "Later" item 1)
   EV_VIEW: { deer: 'north', owl: 'north', eagle: 'north', swans: 'north', raven: 'east', hawk: 'east', train: 'east', bus: 'east', logtruck: 'east', deerS: 'south', owlW: 'west' },
@@ -4422,10 +4545,10 @@ Object.assign(Director, {
       if (v > bv) { bv = v; best = id; }
     }
     if (ms >= this.dwellEnd) {
-      if (act.has(cur) && ms - this.dwellBase < cap) { this.dwellEnd = ms + 12e3; return; }                       // activity underway here: stay until it finishes (within a limit)
+      if ((act.has(cur) || Attn.busy()) && ms - this.dwellBase < cap) { this.dwellEnd = ms + 12e3; return; }                       // activity underway here: stay until it finishes (within a limit)
       if (sp[cur] >= 6 && sc[cur] >= bv) { this.dwellEnd = ms + this.dwellMs(ms); this.dwellBase = ms; return; }   // something here is still worth watching
       this.go(this.views[best], (why[best] && why[best][1]) || 'drifting');
-    } else if (ms >= this.minEnd && bv >= sc[cur] + (act.has(cur) ? 10 : 5)) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
+    } else if (ms >= this.minEnd && bv >= sc[cur] + (act.has(cur) || Attn.busy() ? 10 : 5)) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
   },
   go(v, reason) {
     const C = this.cur;
@@ -4549,7 +4672,7 @@ Object.assign(Director, {
   },
   debug() {
     const top = Object.entries(this.scores).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => id + ' ' + v.toFixed(1) + (this.why[id] ? ' (' + this.why[id][1] + ')' : '')).join(', ');
-    return `dir ${this.on ? this.state : 'pinned'} ${this.cur.id}${this.next ? '>' + this.next.id + ' ' + ((this.p * 100) | 0) + '%' : ''} ${this.reason}  [${top}]`;
+    return `dir ${this.on ? this.state : 'pinned'} ${this.cur.id}${this.next ? '>' + this.next.id + ' ' + ((this.p * 100) | 0) + '%' : ''} ${this.reason}  [${top}]${Attn.state === 'idle' ? '' : ' attn ' + Attn.state}`;
   },
 });
 
@@ -4629,6 +4752,7 @@ function frame(now) {
   for (const a of Actors.list) if (a.kind === 'santa') a.update(dt, ms);          // the sleigh flies over every view, so it doesn't wait for the lake to be built
   if (North.G) withView(North, () => { for (const a of Actors.list) if (a.kind !== 'santa') a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
+  Attn.update(dt, realT, ms);                             // attention: small damped offsets toward what is happening (applied from the next frame)
   Sky.update(dt); Precip.update(dt);
   SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms);
 
