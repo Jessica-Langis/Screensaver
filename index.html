@@ -1832,30 +1832,35 @@ const East = {
     // ---- orchards: rows of bare trees on the flats
     G.orchards = [{ x0: -0.35, x1: -0.12, y0: 0.748, y1: 0.775 }, { x0: -1.5, x1: -0.3, y0: 0.62, y1: 0.652 }, { x0: 0.3, x1: 1.6, y0: 0.618, y1: 0.632 }];
     // ---- the town
-    const B = G.bldgs = [], add = (k, lx0, row, w, h, extra) => { const lx = k === 'house' ? lx0 : ETC(lx0), sc = k === 'house' ? 1.15 : ETS, hy = pathY(G.hwy, lx), y = hy - 0.009 - row * 0.03; B.push(Object.assign({ k, lx, y, w: w * sc, h: h * sc, wall: R() * 7 | 0, lit: R() < 0.55, ph: R() * TAU, wins: [] }, extra)); };
+    const B = G.bldgs = [], add = (k, lx0, row, w, h, extra) => { const lx = k === 'house' ? lx0 : ETC(lx0), sc = k === 'house' ? 1.3 : ETS, hy = pathY(G.hwy, lx), y = hy - 0.009 - row * 0.03; B.push(Object.assign({ k, lx, y, w: w * sc, h: h * sc, wall: R() * 7 | 0, lit: R() < 0.55, ph: R() * TAU, wins: [] }, extra)); };
     const sp = [['church', -0.28, 1, 0.032, 0.05], ['hardware', -0.235, 0, 0.04, 0.026], ['diner', -0.17, 0, 0.04, 0.02], ['general', -0.1, 0, 0.05, 0.034], ['grange', -0.03, 1, 0.05, 0.032], ['gas', 0.07, 0, 0.04, 0.018], ['school', -0.4, 1, 0.09, 0.03],
-      ['store', -0.19, 1, 0.034, 0.054, { flat: true, brick: true }], ['store', 0.04, 1, 0.036, 0.046, { flat: true, brick: true }]];            // two tall brick storefronts
+      ['store', -0.19, 1, 0.034, 0.054, { flat: true, brick: true }], ['store', 0.04, 1, 0.036, 0.046, { flat: true, brick: true }],            // two tall brick storefronts
+      ['block', -0.125, 1, 0.05, 0.062, { flat: true, tall: true, alb: [128, 60, 48] }], ['firehouse', 0.19, 0, 0.05, 0.026, { flat: true, alb: [150, 68, 52] }],      // a tall brick block and the fire station
+      ['tavern', -0.305, 0, 0.04, 0.024, { alb: [104, 78, 58] }], ['skishop', -0.375, 0, 0.04, 0.022, { alb: [122, 94, 68] }], ['motel', -0.5, 0, 0.07, 0.016, { flat: true, alb: [186, 176, 158] }]];
     sp.forEach(s => add(s[0], s[1], s[2], s[3], s[4], s[5]));
     for (let lx = -0.34; lx < 0.2; lx += 0.06 + R() * 0.02) { if (sp.some(s => Math.abs(s[1] - lx) < 0.045)) continue; add('store', lx, R() < 0.5 ? 0 : 1, 0.03 + R() * 0.018, 0.02 + R() * 0.026, { flat: R() < 0.55, brick: R() < 0.5 }); }
-    for (let lx = -1.25; lx < -0.62; lx += 0.05 + R() * 0.05) add('house', lx, 0.3 + R() * 1.4, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6 });
-    for (let lx = 0.7; lx < 1.5; lx += 0.06 + R() * 0.06) add('house', lx, 0.3 + R() * 1.2, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6 });
+    for (let lx = -1.25; lx < -0.56; lx += 0.05 + R() * 0.05) add('house', lx, 0.3 + R() * 1.4, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6, alt: R() < 0.4 });
+    for (let lx = 0.64; lx < 1.5; lx += 0.06 + R() * 0.06) add('house', lx, 0.3 + R() * 1.2, 0.024 + R() * 0.012, 0.016 + R() * 0.01, { porch: R() < 0.6, alt: R() < 0.4 });
     const put = (k, lx, y, w, h, extra) => B.push(Object.assign({ k, lx, y, w, h, wall: R() * 7 | 0, lit: R() < 0.75, ph: R() * TAU, wins: [] }, extra));
     const BARN = [150, 58, 46], SILO = [150, 156, 162];
     put('farmhouse', 0.12, 0.805, 0.034, 0.022, { wall: 4 }); put('barn', 0.185, 0.8, 0.054, 0.03, { alb: BARN }); put('silo', 0.232, 0.8, 0.011, 0.052, { alb: SILO }); put('shed', 0.068, 0.812, 0.02, 0.012);   // farmstead A
     put('farmhouse', 0.43, 0.785, 0.032, 0.02, { wall: 1 }); put('barn', 0.5, 0.778, 0.046, 0.027, { alb: [96, 112, 92] }); put('shed', 0.545, 0.79, 0.022, 0.012); put('shed', 0.4, 0.8, 0.016, 0.01);  // farmstead C
     put('elevator', 0.025, 0.647, 0.03, 0.07, { alb: [178, 174, 166] }); put('watertower', 0.15, 0.646, 0.004, 0.05, { alb: [96, 70, 56] });          // grain elevator and water tower by the depot
-    put('farmhouse', -0.47, 0.785, 0.03, 0.02, { wall: 2 }); put('barn', -0.4, 0.782, 0.04, 0.025, { alb: BARN }); put('shed', -0.525, 0.797, 0.018, 0.011);     // farmstead D
+    put('farmhouse', -0.9, 0.835, 0.03, 0.02, { wall: 2 }); put('barn', -0.83, 0.832, 0.04, 0.025, { alb: BARN }); put('shed', -0.955, 0.847, 0.018, 0.011);     // farmstead D (out on the western outskirts)
+    G.streets = []; G.drives = []; { const rY = lx => pathY(G.hwy, lx) + 0.027, st = []; for (let lx = -0.64; lx <= -0.36; lx += 0.04) st.push([lx, rY(lx)]); G.streets.push(st);      // a residential street on the near slope, with cross streets and driveways
+      for (const lx of [-0.62, -0.5, -0.38]) G.streets.push([[lx, pathY(G.hwy, lx) + 0.005], [lx, rY(lx)]]);
+      for (const lx of [-0.595, -0.53, -0.465, -0.4]) { const w = (0.026 + R() * 0.01) * 1.3, y = rY(lx) + 0.024; put('house', lx, y, w, (0.017 + R() * 0.009) * 1.3, { porch: R() < 0.7, alt: R() < 0.5 }); G.drives.push([[lx + w * 0.3, rY(lx)], [lx + w * 0.3, y - 0.002]]); } }
     G.yard = B.filter(b => b.k === 'barn').map(b => ({ lx: b.lx - b.w * 0.7, y: b.y - 0.034 }));
     const hyAt = lx => pathY(G.hwy, lx), rvAt = lx => pathY(G.river, lx);
-    G.lanes = [[[0.12, 0.792], [0.14, rvAt(0.14) + 0.007], [0.15, hyAt(0.15) + 0.004]], [[0.46, 0.77], [0.43, rvAt(0.43) + 0.007], [0.4, hyAt(0.4) + 0.004]], [[-0.47, 0.778], [-0.47, hyAt(-0.47) + 0.004]]];
+    G.lanes = [[[0.12, 0.792], [0.14, rvAt(0.14) + 0.007], [0.15, hyAt(0.15) + 0.004]], [[0.46, 0.77], [0.43, rvAt(0.43) + 0.007], [0.4, hyAt(0.4) + 0.004]], [[-0.84, 0.82], [-0.84, hyAt(-0.84) + 0.004]]];
     G.bridges = [0.14, 0.43];
     G.fences = [];
     { const road = []; for (let lx = -0.62; lx <= 0.17; lx += 0.05) road.push([lx, hyAt(lx) + 0.014]); G.fences.push(road);               // roadside fence along the highway
       G.fences.push([[0.265, 0.79], [0.395, 0.79], [0.395, 0.826], [0.265, 0.826], [0.265, 0.79]]);                                        // pasture
       G.fences.push([[0.055, 0.828], [0.262, 0.828], [0.262, 0.79]]); G.fences.push([[0.395, 0.806], [0.57, 0.806], [0.57, 0.77]]);       // farmyards A and C
-      G.fences.push([[-0.56, 0.81], [-0.355, 0.81], [-0.355, 0.775]]); }
+      G.fences.push([[-0.97, 0.862], [-0.765, 0.862], [-0.765, 0.826]]); }
     G.cows = []; for (let i = 0; i < 8; i++) G.cows.push({ lx: 0.285 + R() * 0.095, y: 0.797 + R() * 0.022, col: [[44, 36, 32], [86, 56, 40], [214, 208, 196], [60, 48, 40]][R() * 4 | 0], face: R() < 0.5 ? 1 : -1, patch: R() < 0.4 });
-    G.bales = [[0.415, 0.808], [0.43, 0.81], [0.515, 0.806], [0.003, 0.837], [-0.37, 0.812]];
+    G.bales = [[0.415, 0.808], [0.43, 0.81], [0.515, 0.806], [0.003, 0.837], [-0.74, 0.858]];
     B.sort((a, b) => a.y - b.y);
     for (const b of B) { if (b.k === 'barn' || b.k === 'shed' || b.k === 'silo' || b.k === 'elevator' || b.k === 'watertower') { b.wins = b.k === 'barn' ? [{ dx: 0, dy: 0.2, on: true }] : []; continue; } const nc = Math.max(1, Math.round(b.w / 0.012)), nr = b.k === 'house' ? 1 : Math.max(1, Math.round(b.h / 0.011));
       for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) b.wins.push({ dx: (c + 0.5) / nc - 0.5, dy: (r + 0.55) / nr, on: R() < 0.6 }); }
@@ -1864,6 +1869,9 @@ const East = {
     G.pond = { lx: 0.39, y: 0.706, rx: 0.075, ry: 0.012 };
     G.emitters = [{ lx: G.mill.lx - 0.02 * MS, y: G.mill.y - 0.052 * MS, kind: 'mill' }, { lx: G.mill.lx + 0.03 * MS, y: G.mill.y - 0.04 * MS, kind: 'mill' }, { lx: G.mill.lx + (G.mill.burner.lx - G.mill.lx) * MS, y: G.mill.y - 0.085 * MS, kind: 'burner' }];     // the mill is drawn at MS: steam follows
     G.lamps = []; for (let lx = -0.36; lx <= 0.34; lx += 0.07) G.lamps.push({ lx, y: pathY(G.hwy, lx) + 0.0055 });       // streetlights along Front Street
+    for (let lx = -0.6; lx <= -0.38; lx += 0.11) G.lamps.push({ lx, y: pathY(G.hwy, lx) + 0.027 + 0.0055 });
+    for (const lx of [0.25, 0.3]) G.lamps.push({ lx, y: pathY(G.hwy, lx) + 0.0055 });
+    G.hillTrees = []; { const Rh = mulberry32(77); for (let i = 0; i < 38; i++) { const lx = -1.05 + Rh() * 0.62, k = smooth(-0.4, -1.0, lx); G.hillTrees.push({ lx, d: Rh(), h: 0.06 + 0.07 * Rh() + 0.07 * k, w: 0.4 + 0.15 * Rh() }); } G.hillTrees.sort((a, b) => a.d - b.d); }
     for (const b of B) if (b.k === 'house' && R() < 0.5 && G.emitters.length < 14) G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
     for (const b of B) if (b.k === 'farmhouse') G.emitters.push({ lx: b.lx + b.w * 0.25, y: b.y - b.h - 0.012, kind: 'house' });
     this.puffs = []; this.acc = G.emitters.map(() => R() * 2); this.sched = new Set(); this.walkers = []; this.nextWalker = 20; this.nextPlow = 90;
@@ -1919,6 +1927,11 @@ const East = {
         c.fillStyle = rgb(forest, 0.85); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.36, y); c.lineTo(px + s2 * 0.36, y); c.closePath(); c.fill();
         c.fillStyle = rgb(cap, 0.6); c.beginPath(); c.moveTo(px, y - s2); c.lineTo(px - s2 * 0.16, y - s2 * 0.62); c.lineTo(px + s2 * 0.16, y - s2 * 0.62); c.closePath(); c.fill();
       } }
+    { const R = rngFor('skibase'), forest = aer(shade([22, 38, 36], [0, 0.7, 0.7]), a), cap = aer(gShade([22, 38, 36], [0, 0.4, 0.9]), a), j = k.jump;     // the base of the hill blends into woods: a belt of conifers either side of the runs, lodge and jump
+      for (let i = 0; i < 190; i++) { const lx = -1.2 + R() * 1.0, py = (0.584 + R() * 0.03) * H, s2 = (0.016 + 0.024 * R()) * H;
+        if (Math.abs(lx - k.lodge.lx) < 0.05 || (lx > j.lx - 0.03 && lx < j.lx + 0.24) || k.runs.some(r => Math.abs(lx - lerp(r.x0, r.x1, clamp((py / H - r.y0) / (r.y1 - r.y0)))) < lerp(r.w0, r.w1, 0.8) * 0.8)) continue;
+        const px = X(lx); c.fillStyle = rgb(forest, 0.92); c.beginPath(); c.moveTo(px, py - s2); c.lineTo(px - s2 * 0.36, py); c.lineTo(px + s2 * 0.36, py); c.closePath(); c.fill();
+        c.fillStyle = rgb(cap, 0.7); c.beginPath(); c.moveTo(px, py - s2); c.lineTo(px - s2 * 0.17, py - s2 * 0.6); c.lineTo(px + s2 * 0.17, py - s2 * 0.6); c.closePath(); c.fill(); } }
     for (const r of k.runs) {
       c.beginPath(); c.moveTo(X(r.x0) - r.w0 * H / 2, r.y0 * H); c.lineTo(X(r.x0) + r.w0 * H / 2, r.y0 * H); c.lineTo(X(r.x1) + r.w1 * H / 2, r.y1 * H); c.lineTo(X(r.x1) - r.w1 * H / 2, r.y1 * H); c.closePath();
       c.fillStyle = rgb(snow, 0.92); c.fill(); c.strokeStyle = rgb(edge, 0.6); c.lineWidth = 0.003 * H; c.stroke();
@@ -1954,6 +1967,10 @@ const East = {
     c.fillStyle = gr; c.fillRect(-G.LW, G.yW - 0.006 * H, 3 * G.LW, 0.6 * H);
     const R = rngFor('fields'); c.fillStyle = rgb(shadow, 0.22);                              // field boundaries and drifts
     for (let i = 0; i < 26; i++) { const lx = -1.5 + R() * 3.1, y = 0.63 + R() * 0.3; c.beginPath(); c.ellipse(X(lx), y * H, (0.04 + R() * 0.1) * H, (0.003 + (y - 0.62) * 0.02) * H, 0, 0, TAU); c.fill(); }
+    for (const d of [-0.07, -0.038, 0.03, 0.065]) {                                              // gentle terracing: snowy benches with a shadowed retaining edge, so the slope rolls
+      const pts = []; for (let lx = -1.4; lx <= 1.6; lx += 0.05) pts.push([X(lx), (pathY(G.hwy, lx) + d + 0.004 * Math.sin(lx * 8 + d * 60)) * H]);
+      c.lineJoin = 'round'; c.strokeStyle = rgb(shadow, 0.32); c.lineWidth = 0.0035 * H; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke();
+      c.strokeStyle = rgb(mix(snow, [255, 255, 255], 0.4), 0.55); c.lineWidth = 0.0028 * H; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1] + 0.003 * H) : c.moveTo(q[0], q[1] + 0.003 * H)); c.stroke(); }
     // orchards: bare winter trees in rows
     const trunk = shade([70, 56, 48], [0, 0.8, 0.5]), cr = mix(shade([78, 66, 62], [0, 0.8, 0.5]), shadow, 0.2);
     for (const o of G.orchards) {
@@ -2002,6 +2019,8 @@ const East = {
       const hy = pathY(G.hwy, lx), k = 0.8 + (hy - 0.62) * 3.2, side = Rb() < 0.5 ? -1 : 1, rx = 0.018 * k * H * (0.6 + Rb()), ry = 0.0026 * k * H * (0.7 + Rb() * 0.6);
       c.fillStyle = rgb(shadow, 0.4); c.beginPath(); c.ellipse(X(lx), (hy + side * 0.0046) * H + ry * 0.5, rx, ry, 0, 0, TAU); c.fill(); c.fillStyle = rgb(snow, 0.95); c.beginPath(); c.ellipse(X(lx), (hy + side * 0.0046) * H, rx * 0.95, ry * 0.8, 0, 0, TAU); c.fill(); } }
     for (const lxs of [-0.3, -0.135, 0.0, 0.1].map(ETC)) ribbon(pathMake([[lxs, pathY(G.hwy, lxs) - 0.004], [lxs, pathY(G.hwy, lxs) - 0.05]]), () => 0.0032 * H, mix(snow, shadow, 0.5));     // narrow cross streets off Front Street
+    for (const st of G.streets) ribbon(pathMake(st), () => 0.0036 * H, mix(snow, shadow, 0.5));
+    for (const dr of G.drives) ribbon(pathMake(dr), () => 0.0022 * H, mix(snow, shadow, 0.45));
     for (const ln of G.lanes) ribbon(pathMake(ln), p => (0.0042 + (p[1] - 0.65) * 0.02) * H, mix(snow, shadow, 0.55));           // plowed farm lanes
     for (const bx of G.bridges) { const by = pathY(G.river, bx) * H, bw = eRiverW(pathY(G.river, bx)) * H * 1.5; c.fillStyle = rgb(shade([150, 128, 100], [0, 0.8, 0.6])); c.fillRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); c.strokeStyle = rgb(shade([92, 76, 62], [0, 0.8, 0.5]), 0.8); c.lineWidth = 0.001 * H; c.strokeRect(X(bx) - 0.007 * H, by - bw * 0.42, 0.014 * H, bw * 0.84); }
     // buildings, back to front
@@ -2039,7 +2058,14 @@ const East = {
         c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h - 0.0125 * H, w * 1.12, 0.003 * H);
         c.fillStyle = rgb(b.k === 'hardware' ? [60, 110, 70] : b.k === 'general' ? [150, 50, 44] : scl(wall, 0.7)); c.fillRect(x - w * 0.55, y - h * 0.5, w * 1.1, 0.004 * H); }
       else if (b.flat || b.k === 'school' || b.k === 'diner' || b.k === 'gas') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h - 0.004 * H, w * 1.12, 0.006 * H); }
-      else { const rh = Math.min(w * 0.55, 0.022 * H); c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill(); }
+      else { const rh = Math.min(w * (b.alt ? 0.8 : 0.55), 0.03 * H); if (b.alt && b.k === 'house') { c.fillStyle = rgb(scl(wall, 0.6)); c.fillRect(x + w * 0.22, y - h - rh * 1.05, w * 0.1, rh * 0.9); } c.fillStyle = rgb(roofSnow); c.beginPath(); c.moveTo(x - w * 0.58, y - h + 0.001 * H); c.lineTo(x, y - h - rh); c.lineTo(x + w * 0.58, y - h + 0.001 * H); c.closePath(); c.fill(); }
+      if (b.k === 'block') { c.fillStyle = rgb(scl(wall, 1.15)); for (const f of [0.3, 0.62]) c.fillRect(x - w / 2, y - h * f, w, 0.0016 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.58, y - h - 0.014 * H, w * 1.16, 0.004 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.58, y - h - 0.017 * H, w * 1.16, 0.003 * H);
+        c.fillStyle = rgb([84, 110, 84]); c.fillRect(x - w * 0.54, y - 0.016 * H, w * 1.08, 0.004 * H); }                                  // tall brick block: string courses, heavy cornice, ground-floor awning
+      if (b.k === 'firehouse') { const tw = w * 0.2; c.fillStyle = rgb(wall); c.fillRect(x + w * 0.32, y - h - 0.032 * H, tw, 0.032 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x + w * 0.3, y - h - 0.036 * H, tw + w * 0.04, 0.005 * H); c.fillStyle = rgb(scl(wall, 0.35)); c.fillRect(x + w * 0.38, y - h - 0.028 * H, tw * 0.4, 0.005 * H);
+        c.fillStyle = rgb([196, 190, 176]); for (const o of [-0.3, 0.02]) { c.beginPath(); c.moveTo(x + o * w - 0.007 * H, y); c.lineTo(x + o * w - 0.007 * H, y - h * 0.5); c.arc(x + o * w, y - h * 0.5, 0.007 * H, PI, TAU); c.lineTo(x + o * w + 0.007 * H, y); c.closePath(); c.fill(); } }   // hose tower and two engine bays
+      if (b.k === 'tavern') { c.fillStyle = rgb(scl(wall, 0.55)); c.fillRect(x - w * 0.56, y - h * 0.5, w * 1.12, 0.003 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.58, y - h * 0.52, w * 1.16, 0.002 * H); }
+      if (b.k === 'motel') { c.fillStyle = rgb(scl(wall, 0.45)); for (let i = 0; i < 7; i++) c.fillRect(x - w * 0.46 + i * w * 0.14, y - h * 0.62, 0.0036 * H, h * 0.62); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h * 0.68, w * 1.12, 0.003 * H); c.fillStyle = rgb([70, 60, 54]); c.fillRect(x + w * 0.6, y - 0.034 * H, 0.0016 * H, 0.034 * H); }      // a one-storey motel with a row of doors and a sign pole
+      { const sg = this.signOf(b, x, y, w, h); if (sg) { c.fillStyle = rgb(scl(sg[4], 0.55)); c.fillRect(sg[0], sg[1], sg[2], sg[3]); c.fillStyle = rgb(sg[4], 0.8); c.fillRect(sg[0] + sg[2] * 0.12, sg[1] + sg[3] * 0.25, sg[2] * 0.76, sg[3] * 0.5); } }
       if (b.k === 'grange') { c.fillStyle = rgb(wall); c.fillRect(x - w * 0.1, y - h - 0.018 * H, w * 0.2, 0.018 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.13, y - h - 0.021 * H, w * 0.26, 0.004 * H); }
       if (b.k === 'gas') { c.fillStyle = rgb(shade([180, 60, 50], [0, 0.9, 0.5])); c.fillRect(x - w * 0.62, y - h - 0.012 * H, w * 1.24, 0.004 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); c.fillRect(x + w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); }
       if (b.porch && b.k === 'house') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h * 0.44, w * 1.12, 0.003 * H); c.strokeStyle = rgb(dark, 0.9); c.lineWidth = 0.0012 * H; c.beginPath(); for (const o of [-0.5, -0.17, 0.17, 0.5]) { c.moveTo(x + o * w, y - h * 0.42); c.lineTo(x + o * w, y); } c.stroke(); }     // front porch
@@ -2125,6 +2151,11 @@ const East = {
     const hz = c.createLinearGradient(0, G.yW - 0.006 * H, 0, 0.74 * H); hz.addColorStop(0, rgb(L.haze, 0.62)); hz.addColorStop(1, rgb(L.haze, 0));
     c.fillStyle = hz; c.fillRect(-G.LW, G.yW - 0.006 * H, 3 * G.LW, 0.14 * H);
     c.restore();
+  },
+
+  signOf(b, x, y, w, h) {                                          // sign boards: [x, y, w, h, colour] for the tavern, motel and ski shop (neon at night)
+    return b.k === 'tavern' ? [x - w * 0.32, y - h * 0.9, w * 0.64, 0.0065 * H, [255, 70, 58]] : b.k === 'skishop' ? [x - w * 0.34, y - h - 0.013 * H, w * 0.68, 0.0075 * H, [70, 160, 255]]
+      : b.k === 'motel' ? [x + w * 0.6 - 0.008 * H, y - 0.045 * H, 0.016 * H, 0.011 * H, [255, 90, 160]] : null;
   },
 
   // ---------- routines ----------
@@ -2268,6 +2299,14 @@ const East = {
     const wood = shade([112, 90, 66], [0, 0.8, 0.5]), woodD = shade([74, 58, 44], [0, 0.8, 0.4]), snow = gShade([96, 90, 80], [0, 0.4, 0.95]), snowSh = mulc(gShade([96, 90, 80], [0, 0.2, 0.6]), [0.82, 0.88, 1.06]);
     const cap = (x, y, rx, ry) => { c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(x, y, rx, ry, 0, PI, TAU); c.fill(); };
     const mound = (lx, y, rx) => { c.fillStyle = rgb(snowSh, 0.5); c.beginPath(); c.ellipse(X(lx), y * H + dy + 0.003 * H, rx * H, rx * H * 0.12, 0, 0, TAU); c.fill(); c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(X(lx), y * H + dy, rx * H * 0.95, rx * H * 0.1, 0, PI, TAU); c.fill(); };
+    { const yT = lx => 1.0 - 0.2 * Math.pow(smooth(-0.45, -0.95, lx), 1.2) - 0.012 * Math.sin(lx * 9), pts = []; for (let lx = -1.25; lx <= -0.4; lx += 0.04) pts.push([X(lx), yT(lx) * H + dy]);       // a wooded hillside on the left, overlooking the town: the right side stays open
+      const g = c.createLinearGradient(0, 0.8 * H, 0, 1.06 * H); g.addColorStop(0, rgb(snow)); g.addColorStop(1, rgb(snowSh)); c.fillStyle = g; c.beginPath(); c.moveTo(X(-1.25), 1.1 * H); pts.forEach(q => c.lineTo(q[0], q[1])); c.lineTo(X(-0.35), 1.1 * H); c.closePath(); c.fill();
+      c.strokeStyle = rgb(snowSh, 0.5); c.lineWidth = 0.003 * H; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke();
+      const dk = shade([20, 34, 32], [0, 0.7, 0.7]), dk2 = shade([30, 48, 42], [0, 0.7, 0.7]);
+      for (const tr of this.G.hillTrees) { const x = X(tr.lx), yb = (yT(tr.lx) + 0.012 + tr.d * 0.055) * H + dy, h = tr.h * H, w = h * tr.w;
+        c.fillStyle = rgb(tr.d > 0.5 ? dk : dk2); for (let k = 0; k < 3; k++) { const y0 = yb - h * (0.05 + k * 0.28), y1 = y0 - h * (0.45 - k * 0.1), ww = w * (1 - k * 0.28); c.beginPath(); c.moveTo(x, y1); c.lineTo(x - ww / 2, y0); c.lineTo(x + ww / 2, y0); c.closePath(); c.fill(); }
+        c.fillStyle = rgb(snow, 0.75); c.beginPath(); c.moveTo(x, yb - h); c.lineTo(x - w * 0.09, yb - h * 0.8); c.lineTo(x + w * 0.09, yb - h * 0.8); c.closePath(); c.fill(); }
+      mound(-0.62, 0.99, 0.06); mound(-0.82, 0.96, 0.07); mound(0.72, 0.99, 0.07); mound(0.34, 0.998, 0.05); }
     for (const [a0, a1] of [[-0.46, -0.27], [0.4, 0.5]]) {                                      // rail fence along the near bank
       const n = Math.round((a1 - a0) / 0.04), pts = []; for (let i = 0; i <= n; i++) { const lx = a0 + (a1 - a0) * i / n; pts.push({ x: X(lx), y: (0.972 + 0.004 * Math.sin(lx * 6)) * H + dy }); }
       c.lineCap = 'butt'; c.strokeStyle = rgb(wood); c.lineWidth = 0.003 * H; for (const r of [0.42, 0.82]) { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q.x, q.y - 0.05 * H * r) : c.moveTo(q.x, q.y - 0.05 * H * r)); c.stroke(); }
@@ -2321,6 +2360,8 @@ const East = {
       for (const b of G.bldgs) {
         if (!b.lit && (b.k === 'house' || b.k === 'farmhouse')) continue; const x = X(b.lx), y = b.y * H + dy, w = b.w * H, ht = b.h * H, flick = 0.85 + 0.15 * Math.sin(t * 0.7 + b.ph);
         for (const wn of b.wins) { if (!wn.on) continue; ctx.fillStyle = `rgba(255,196,118,${(0.8 * night * flick).toFixed(3)})`; ctx.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - ht + wn.dy * ht * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H); }
+        { const sg = this.signOf(b, x, y, w, ht); if (sg && night > 0.02) { const fl = b.k === 'tavern' ? (Math.sin(t * 9 + b.ph) > 0.92 ? 0.35 : 1) : 0.9 + 0.1 * Math.sin(t * 2 + b.ph), cx = sg[0] + sg[2] / 2, cy = sg[1] + sg[3] / 2, gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, 0.03 * H);
+          gr.addColorStop(0, rgb(sg[4], 0.55 * night * fl)); gr.addColorStop(1, rgb(sg[4], 0)); ctx.fillStyle = gr; ctx.fillRect(cx - 0.03 * H, cy - 0.03 * H, 0.06 * H, 0.06 * H); ctx.fillStyle = rgb(mix(sg[4], [255, 255, 255], 0.35), 0.95 * night * fl); ctx.fillRect(sg[0] + sg[2] * 0.1, sg[1] + sg[3] * 0.2, sg[2] * 0.8, sg[3] * 0.6); } }
         if (b.k === 'diner' || b.k === 'gas') { const g = ctx.createRadialGradient(x, y - ht * 0.6, 0, x, y - ht * 0.6, 0.03 * H); g.addColorStop(0, `rgba(255,${b.k === 'diner' ? 70 : 200},${b.k === 'diner' ? 60 : 120},${(0.35 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.03 * H, y - ht * 0.6 - 0.03 * H, 0.06 * H, 0.06 * H); }
         if (S.hol.has('winterLights') && night > 0.02 && !['house', 'church', 'barn', 'shed', 'silo', 'elevator', 'watertower'].includes(b.k)) {
           const cols = [[255, 70, 60], [80, 220, 110], [255, 196, 70], [90, 150, 255]], n = Math.max(3, Math.round(w / (0.006 * H)));
