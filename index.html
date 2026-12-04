@@ -39,6 +39,7 @@
              &temp=12&moon=full|new|first-quarter|...&moment=deer|owl|eagle|swans|
              fireball|meteors|aurora|train|bus|steam|santa|rainbow|tracks&kp=6.5&debug=1&res=1440
    Aurora preview: ?view=up&moment=aurora&weather=clear  (or &kp=0..9; default hour 19)
+   Up-view composition and sights: ?view=up&tilt=58..90&head=-35..35  and  &moment=eagle|raven|hawk|geese|flock|aircraft|satellite|balloon|halo|sunbreak|perch|shed|branch
    ===================================================================== */
 
 // ---------------------------------------------------------------- config
@@ -60,7 +61,7 @@ const PV = {
   hour: qn('hour'), date: Q.get('date'), speed: qn('speed') || 1,
   season: Q.get('season'), weather: Q.get('weather'), temp: qn('temp'),
   moon: Q.get('moon'), view: Q.get('view') || 'north', moment: Q.get('moment'),
-  debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'), snow: qn('snow'), wet: qn('wet'),
+  tilt: qn('tilt'), head: qn('head'), debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'), snow: qn('snow'), wet: qn('wet'),
 };
 if (PV.moment === 'aurora' && PV.hour == null) PV.hour = 19;   // aurora needs a dark sky; 11 pm onward is the near-black mode
 const IS_PREVIEW = [...Q.keys()].length > 0;            // previews never write the weather cache
@@ -1081,7 +1082,7 @@ const Up = {
   clockAnchor: { lx: -0.62, y: 0.2 },
   previewMoon: { alt: 58, az: 215 },
   meteorBand: [0.08, 0.92], meteorMul: 2.2,
-  G: null, tree: [], clouds: [], mwSprite: null, dirty: true,
+  G: null, mwSprite: null, dirty: true,
   drawStars: North.drawStars, drawSunMoon: North.drawSunMoon,      // same sky engine, same projection
 
   build() {
@@ -1090,34 +1091,25 @@ const Up = {
     { const c = mk(128, 128), m = c.getContext('2d'), g = m.createRadialGradient(64, 64, 0, 64, 64, 64);
       g.addColorStop(0, 'rgba(205,218,255,1)'); g.addColorStop(0.5, 'rgba(205,218,255,0.35)'); g.addColorStop(1, 'rgba(205,218,255,0)');
       m.fillStyle = g; m.fillRect(0, 0, 128, 128); this.mwSprite = c; }
-    const R2 = rngFor('upclouds'); this.clouds = [];
-    for (let i = 0; i < 12; i++) {
-      const w = (0.35 + R2() * 0.45) * H, hgt = w * (0.3 + R2() * 0.15), c = mk(w * 1.2, hgt * 1.6), m = c.getContext('2d'), k = 6 + Math.floor(R2() * 6);
-      for (let j = 0; j < k; j++) {
-        const px = c.width * (0.15 + 0.7 * (j + R2() * 0.8) / k), py = c.height * (0.5 + (R2() - 0.5) * 0.3), r = hgt * (0.4 + R2() * 0.5) * (1 - Math.abs(j / k - 0.5) * 0.7);
-        const gr = m.createRadialGradient(px, py, 0, px, py, r); gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        m.fillStyle = gr; m.beginPath(); m.ellipse(px, py, r * 1.4, r, 0, 0, TAU); m.fill();
-      }
-      this.clouds.push({ mask: c, tint: mk(c.width, c.height), x: R2() * W, y: R2() * H, sp: 0.7 + R2() * 0.6, a: null });
-    }
+    this.buildForms(); this.buildBranches(); this.buildSkyline(); this.gz = null; this._open = false;
     this.markDirty();
   },
   markDirty() { this.dirty = true; },
-  refreshSome() { if (this.dirty) this.refreshAll(); },
+  refreshSome() {
+    if (this.paintQ && this.paintQ.length) { const f = this.paintQ.shift(); this.paintForm(f); f.ready = true; if (!this.paintQ.length) { this.formsTinted = false; this.dirty = true; } return; }
+    if (this.dirty) this.refreshAll();
+  },
   refreshAll() {
     this.dirty = false;
-    this.refreshTrees(); this.tintCirrus();
-    for (const c of this.clouds) {                                  // tint the cloud masks with the current light
-      const t = c.tint.getContext('2d'); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, c.tint.width, c.tint.height);
-      t.drawImage(c.mask, 0, 0); t.globalCompositeOperation = 'source-in';
-      const gr = t.createLinearGradient(0, 0, 0, c.tint.height); gr.addColorStop(0.1, rgb(L.cloudLit)); gr.addColorStop(1, rgb(L.cloudShade));
-      t.fillStyle = gr; t.fillRect(0, 0, c.tint.width, c.tint.height); t.globalCompositeOperation = 'source-over';
-    }
+    this.refreshTrees(); this.tintCirrus(); this.tintBranches();
+    if (!this.formsTinted) { for (const f of this.forms) if (f.ready) this.tintForm(f); this.formsTinted = !this.paintQ.length; } else this.tq = this.forms.filter(f => f.ready);   // later light changes repaint a few clouds per frame
   },
 
-  camera(realT) {       // facing north, tilted to the zenith; slow rotation + centre drift for burn-in protection
-    cam.alt = 90;
-    cam.heading = this.heading + 2.2 * Math.sin(TAU * realT / (47 * 60)) + 0.7 * Math.sin(TAU * realT / (13 * 60) + 1.3);
+  camera(realT) {       // faces its heading; the tilt and a heading offset drift with the composition and follow what is interesting; slow rotation + centre drift for burn-in protection
+    const g = this.gz || (this.gz = { alt: 90, head: 0, fw: 0, init: false });
+    if (!g.init) { const b = this.gazeBase(realT); g.alt = b.alt; g.head = b.head; g.init = true; }
+    cam.alt = g.alt;
+    cam.heading = this.heading + g.head + 2.2 * Math.sin(TAU * realT / (47 * 60)) + 0.7 * Math.sin(TAU * realT / (13 * 60) + 1.3);
     cam.dy = 0;
     camBasis(0);
     SKY_CY = H * this.cyFrac + H * (0.008 * Math.sin(TAU * realT / (31 * 60) + 0.4) + 0.003 * Math.sin(TAU * realT / (9 * 60) + 2.1));
@@ -1183,26 +1175,12 @@ const Up = {
     ctx.restore();
   },
 
-  drawClouds(dt) {
-    const wnd = windX(), n = Math.round(S.wx.cover * this.clouds.length);
-    for (let i = 0; i < this.clouds.length; i++) {
-      const c = this.clouds[i], w = c.tint.width;
-      c.x += (0.0006 * H + Math.abs(wnd) * 0.00045 * H) * Math.sign(wnd || 1) * c.sp * dt;
-      if (c.x > W + w * 0.5) c.x -= W + w; if (c.x < -w * 1.5) c.x += W + w;
-      c.a = c.a == null ? (i < n ? 1 : 0) : lerp(c.a, i < n ? 1 : 0, Math.min(1, dt * 0.1));
-      if (c.a < 0.01) continue;
-      ctx.globalAlpha = c.a * (0.7 + 0.25 * S.wx.cover); ctx.drawImage(c.tint, c.x - w / 2, c.y - c.tint.height / 2);
-    }
-    ctx.globalAlpha = 1;
-    if (L.oc > 0.35) { ctx.fillStyle = rgb(mix(L.cloudShade, L.u, 0.5), clamp((L.oc - 0.35) * 0.9)); ctx.fillRect(0, 0, W, H); }
-  },
-
   // ---------------------------------------------------------------- sky depth (up view only; the shared sky is untouched)
   drawSkyGrade(wu) {                                                // darker zenith, hazier rim, warm glow toward the low sun
     const c = ctx, p = {}, zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, day = smooth(-6, 10, L.alt), dark = [2, 6, 26];
     c.save(); c.globalAlpha = wu;
     const g = c.createRadialGradient(zp.x, zp.y, 0, zp.x, zp.y, 0.95 * H);
-    g.addColorStop(0, rgb(dark, 0.2 + 0.1 * day)); g.addColorStop(0.5, rgb(dark, 0)); g.addColorStop(0.5, rgb(L.h, 0)); g.addColorStop(1, rgb(L.h, 0.26 * (0.4 + 0.6 * day)));
+    g.addColorStop(0, rgb(dark, (0.2 + 0.1 * day) * (1 - 0.8 * L.oc))); g.addColorStop(0.5, rgb(dark, 0)); g.addColorStop(0.5, rgb(L.h, 0)); g.addColorStop(1, rgb(L.h, 0.26 * (0.4 + 0.6 * day)));
     c.fillStyle = g; c.fillRect(0, 0, W, H);
     if (L.glowStr > 0.02 && project(vecOf(clamp(S.sun.alt, 1, 12) * RAD, S.sun.az * RAD), p)) {
       const a = clamp(L.glowStr), g2 = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 1.15 * H);
@@ -1213,38 +1191,6 @@ const Up = {
       c.fillStyle = g3; c.fillRect(0, 0, W, H);
     }
     c.restore();
-  },
-
-  drawDepth(t, wu) {                                                // cloud undersides catch the low sun; thin high cirrus; birds
-    if (!this.cirrus) return;
-    const k = clamp(L.glowStr * 1.25) * (1 - L.oc * 0.5);
-    if (k > 0.03) this.underlight(k, wu);
-    this.drawCirrus(t, wu);
-    this.drawBirds(t, wu);
-  },
-  underlight(k, wu) {
-    const c = ctx, f = BASIS.f, sizeK = RSKY / (0.58 * H), tmp = {}, key = L.glow.map(v => v >> 4).join();
-    let budget = 3;
-    c.save(); c.globalCompositeOperation = 'lighter';
-    for (const cl of SkyClouds.list) {
-      if (cl.a < 0.02) continue;
-      const v = vecOf(cl.el * RAD, cl.az * RAD), d = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
-      if (!project(v, tmp)) continue;
-      const s = clamp(2 / (1 + d), 1, 1.3) * sizeK, w = cl.tint.width * s;
-      if (tmp.x < -w || tmp.x > W + w || tmp.y < -cl.tint.height * s || tmp.y > H + cl.tint.height * s) continue;
-      if (cl.wKey !== key) { if (!cl.warm && budget <= 0) continue; if (budget-- > 0) { this.paintWarm(cl); cl.wKey = key; } }
-      const sf = 0.3 + 0.7 * Math.pow(Math.cos(wrap180(cl.az - S.sun.az) * RAD / 2), 2), lowK = 0.55 + 0.45 * (1 - cl.el / 75);
-      c.globalAlpha = wu * k * sf * lowK * cl.a * 0.7;
-      c.save(); c.translate(tmp.x, tmp.y); c.scale(s, s); c.drawImage(cl.warm, -cl.tint.width / 2, -cl.tint.height * 0.6); c.restore();
-    }
-    c.restore();
-  },
-  paintWarm(cl) {
-    if (!cl.warm) cl.warm = mk(cl.mask.width, cl.mask.height);
-    const t = cl.warm.getContext('2d'), h = cl.warm.height; t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, cl.warm.width, h);
-    t.drawImage(cl.mask, 0, 0); t.globalCompositeOperation = 'source-in';
-    const g = t.createLinearGradient(0, 0, 0, h); g.addColorStop(0.3, rgb(L.glow, 0)); g.addColorStop(1, rgb(mix(L.glow, [255, 200, 140], 0.3)));
-    t.fillStyle = g; t.fillRect(0, 0, cl.warm.width, h); t.globalCompositeOperation = 'source-over';
   },
 
   buildCirrus() {
@@ -1277,6 +1223,7 @@ const Up = {
   },
 
   birdFlight(ms) {                                                  // the flight in progress at this moment, or null (also read by the Director as activity)
+    if (PV.moment === 'geese' || PV.moment === 'flock') return { b: 5, u: (0.3 + (performance.now() - realStart) / 40e3) % 1 };
     if (!L || L.alt < -3 || L.oc > 0.6 || Fauna.quiet()) return null;
     const P = 200e3, b = Math.floor(ms / P); if (hash1(b, 909) > 0.55) return null;
     const dur = 38e3 + hash1(b, 910) * 20e3, u = (ms - b * P - hash1(b, 911) * (P - dur)) / dur;
@@ -1284,14 +1231,14 @@ const Up = {
   },
   drawBirds(t, wu) {                                                // a small flight crosses overhead now and then (stateless: a pure function of the clock)
     const f = this.birdFlight(S.ms); if (!f) return;
-    const { b, u } = f;
-    const phi = hash1(b, 912) * TAU, off = (hash1(b, 913) - 0.5) * 0.5 * H, span = Math.hypot(W, H) * 1.1, n = 1 + Math.floor(hash1(b, 914) * 3);
-    const zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, dx = Math.cos(phi), dy = Math.sin(phi), c = ctx, sz = 0.014 * H;
+    const { b, u } = f, geese = this.isGeese(b);                    // in the migration seasons the flock is geese: bigger, in a V, slower wingbeats
+    const phi = hash1(b, 912) * TAU, off = (hash1(b, 913) - 0.5) * 0.5 * H, span = Math.hypot(W, H) * 1.1, n = geese ? 5 + Math.floor(hash1(b, 914) * 5) : 1 + Math.floor(hash1(b, 914) * 3);
+    const zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY }, dx = Math.cos(phi), dy = Math.sin(phi), c = ctx, sz = (geese ? 0.026 : 0.014) * H;
     c.save(); c.strokeStyle = rgb(mix([6, 10, 16], L.u, 0.15), 0.85 * wu); c.lineWidth = Math.max(1.2, sz * 0.22); c.lineCap = 'round'; c.lineJoin = 'round';
     for (let i = 0; i < n; i++) {
-      const along = (u - 0.5) * span - i * 0.05 * H, side = off + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.03 * H;
+      const along = (u - 0.5) * span - (geese ? Math.ceil(i / 2) * 0.05 * H : i * 0.05 * H), side = off + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (geese ? 0.036 : 0.03) * H;
       c.save(); c.translate(zp.x + dx * along - dy * side, zp.y + dy * along + dx * side); c.rotate(phi);
-      const fl = Math.sin(t * 8 + i * 1.7), wy = sz * (0.55 + 0.45 * fl), wx = -sz * (0.35 + 0.3 * (1 - Math.abs(fl)));
+      const fl = Math.sin(t * (geese ? 4.5 : 8) + i * (geese ? 0.35 : 1.7)), wy = sz * (0.55 + 0.45 * fl), wx = -sz * (0.35 + 0.3 * (1 - Math.abs(fl)));
       c.beginPath(); c.moveTo(wx, -wy); c.quadraticCurveTo(-sz * 0.2, -wy * 0.35, sz * 0.2, 0); c.quadraticCurveTo(-sz * 0.2, wy * 0.35, wx, wy); c.stroke();
       c.restore();
     }
@@ -1395,6 +1342,589 @@ const Up = {
   },
 };
 Director.views.up = Up;
+
+// =====================================================================
+//  UP VIEW, REFINED — a curious observer under the Cascade sky. Reuses the shared sky, light state, weather, the
+//  tree painter, the wildlife events and the scheduler pattern (stateless slots keyed by the clock). Adds:
+//    composition   a slow drift of heading and tilt (zenith / lean / deep lean) and a gentle follow of anything interesting
+//    foreground    occasional evergreen boughs, birds that land on them, snow that falls from them; a skyline of distant
+//                  mountains and treetops that shows only when the camera leans (never a ring round a zenith view)
+//    atmosphere    layered cloud formations (cells, rolls, decks, scud) that keep the real weather, sun breaking through
+//                  where the weather allows, a lunar halo, snowfall that streams down from the zenith (see Precip)
+//    discoveries   soaring eagles and hawks, ravens, geese and small flocks, aircraft and contrails, satellites, balloons
+//  Nothing here clears an overcast sky: every effect is gated by the live weather (S.wx) and the light state (L).
+// =====================================================================
+const nowS = () => performance.now() / 1000;
+Object.assign(Up, {
+  gz: null, fo: null, landA: 0, sbK: 0, haloK: 0, seen: {}, _ic: null, forms: [], tq: [], formsTinted: false, brs: [], perchLive: false, _pl: null, sk: null,
+
+  // ---------------------------------------------------------------- the registry: what can happen, and when (season, light, weather)
+  // w: weight by month (Jan..Dec) for migrants; by season otherwise. impl: false marks events prepared for later.
+  REG: {
+    flock:    { impl: 1, w: 'all',   when: () => L.alt > -3 && L.oc < 0.6 && !Fauna.quiet() },
+    geese:    { impl: 1, w: [0.05, 0.2, 0.7, 1, 0.45, 0, 0, 0.05, 0.5, 1, 0.8, 0.1], when: () => L.alt > -3 && S.wx.cover < 0.8 && !Fauna.quiet() },
+    aircraft: { impl: 1, w: 'all',   when: () => S.wx.cover < 0.85 && S.wx.fog < 0.5 && S.wx.intensity < 0.5 },
+    satellite:{ impl: 1, w: 'all',   when: () => L.alt < -5 && L.alt > -17.5 && L.starVis > 0.3 && S.night.black < 0.6 },
+    balloon:  { impl: 1, w: { winter: 0.12, spring: 0.7, summer: 1, autumn: 0.95 }, when: () => S.wx.wind < 8 && S.wx.cover < 0.55 && S.wx.precip === 'none' && S.wx.fog < 0.2 && L.alt > 3 && L.alt < 45 && !Fauna.quiet() },
+    halo:     { impl: 1, w: 'all',   when: () => S.moon.alt > 6 && S.moon.frac > 0.35 && L.darkness > 0.55 && S.wx.cover > 0.12 && S.wx.cover < 0.7 && S.wx.precip === 'none' && S.wx.fog < 0.35 && S.wx.temp < 42 },
+    // prepared, not yet drawn
+    cranes:   { impl: 0, w: [0, 0, 0.4, 1, 0.3, 0, 0, 0, 0.4, 1, 0.5, 0], when: () => L.alt > 0 && S.wx.cover < 0.7 },
+    swallows: { impl: 0, w: { winter: 0, spring: 0.6, summer: 1, autumn: 0.2 }, when: () => L.alt > -2 && L.alt < 12 && S.wx.wind < 15 && S.wx.precip === 'none' },
+    bats:     { impl: 0, w: { winter: 0, spring: 0.3, summer: 1, autumn: 0.4 }, when: () => L.alt < -1 && L.alt > -10 && S.wx.temp > 50 && S.wx.precip === 'none' },
+  },
+  weight(id) {                                                       // 0..1: how eligible an event is right now (season × conditions)
+    const r = this.REG[id]; if (!r || !r.when()) return 0;
+    if (r.w === 'all') return 1;
+    if (Array.isArray(r.w)) return PV.season ? ({ winter: 0.1, spring: 0.8, summer: 0.05, autumn: 0.9 }[S.season] || 0) : r.w[S.t.getMonth()];
+    return r.w[S.season] == null ? 0 : r.w[S.season];
+  },
+
+  // ---------------------------------------------------------------- stateless slots (pure functions of the clock, like birdFlight)
+  SLOT: { air: { P: 14 * 60e3, p: 0.5, dur: 100e3, tail: 180e3, seed: 920 }, sat: { P: 26 * 60e3, p: 0.3, dur: 190e3, tail: 0, seed: 930 }, balloon: { P: 4.5 * 3600e3, p: 0.4, dur: 300e3, tail: 0, seed: 940 } },
+  slot(kind, ms) {
+    const d = this.SLOT[kind], total = d.dur + d.tail;
+    if (PV.moment === { air: 'aircraft', sat: 'satellite', balloon: 'balloon' }[kind]) return { b: 7, u: (0.34 + (performance.now() - realStart) / d.dur) % 1, R: mulberry32(7 * 7919 + d.seed) };
+    const b = Math.floor(ms / d.P); if (hash1(b, d.seed) > d.p) return null;
+    const off = hash1(b, d.seed + 1) * (d.P - total), u = (ms - b * d.P - off) / d.dur;
+    return u < 0 || u > total / d.dur ? null : { b, u, R: mulberry32(b * 7919 + d.seed) };
+  },
+
+  // ---------------------------------------------------------------- composition: where the camera looks
+  GAZE_P: 170,
+  gazeBase(rt) {                                                     // a slow schedule: mostly the zenith, often a lean toward a skyline, sometimes a deep lean
+    if (PV.tilt != null) return { alt: clamp(PV.tilt, 40, 90), head: PV.head || 0 };
+    const P = this.GAZE_P, s = Math.floor(rt / P), f = (rt - s * P) / P;
+    const tg = k => { const r = hash1(k, 501), q = hash1(k, 503); return { alt: r < 0.46 ? 85 + 5 * q : r < 0.8 ? 67 + 10 * q : 58 + 8 * q, head: (hash1(k, 502) - 0.5) * 70 }; };
+    const a = tg(s - 1), b = tg(s), e = smooth(0, 0.22, f), z = smooth(0.2, 0.6, S.night.black);   // the near-black hours: just the stars overhead
+    return { alt: lerp(lerp(a.alt, b.alt, e), 90, z), head: lerp(a.head, b.head, e) };
+  },
+  update(dt, ms, realT) {
+    const g = this.gz; if (!g) return;
+    if (!this._open) { this._open = true; this.sbK = this.sunBreakTarget(ms); this.haloK = this.haloTarget(ms); if (Director.state === 'idle' && Director.cur === this) this.landA = 1; }      // opened straight onto this view: nothing to fade in
+    const b = this.gazeBase(realT), it = this.pickFollow(ms, realT);
+    g.fw += ((it ? 1 : 0) - g.fw) * Math.min(1, dt / 5);
+    let ta = b.alt, th = b.head;
+    if (it && g.fw > 0.001) {                                         // lean part of the way toward it, never centring it exactly
+      const wantAlt = clamp(lerp(b.alt, it.el, 0.7), 54, 90), rel = wrap180(it.az - (this.heading + b.head));
+      const wantHead = it.el < 82 ? b.head + clamp(rel * 0.65, -110, 110) : b.head;
+      ta = lerp(b.alt, wantAlt, g.fw); th = b.head + (wantHead - b.head) * g.fw;
+    }
+    const k = Math.min(1, dt / 3.5);
+    g.alt += (ta - g.alt) * k; g.head += clamp(wrap180(th - g.head), -60, 60) * k;
+    this.landA += ((Director.state === 'idle' && Director.cur === this ? 1 : 0) - this.landA) * Math.min(1, dt / 2.5);
+    this.sbK += (this.sunBreakTarget(ms) - this.sbK) * Math.min(1, dt * 0.25);
+    this.haloK += (this.haloTarget(ms) - this.haloK) * Math.min(1, dt * 0.2);
+    this.updateForms(dt);
+    for (let i = 0; i < 3 && this.tq.length; i++) this.tintForm(this.tq.shift());
+  },
+  pickFollow(ms, realT) {                                            // follow something for a while, then let go and rest: quiet stretches are kept
+    const f = this.fo || (this.fo = { key: null, since: 0, cool: 0 }), now = nowS(), list = this.interests(ms);
+    if (f.key) { const cur = list.find(i => i.key === f.key); if (cur && now - f.since < cur.maxFollow) return cur; f.key = null; f.cool = now + 70 + 50 * hash1(Math.floor(now), 9); }
+    if (now < f.cool || realT < 6) return null;
+    for (const i of list) if (i.pf > 0 && now - i.t0 > 4 && hash1(hashStr(i.key), 7) < i.pf) { f.key = i.key; f.since = now; return i; }
+    return null;
+  },
+
+  // ---------------------------------------------------------------- what is going on overhead (shared by the renderer, the camera and the director)
+  liveFly(ms) {                                                      // the day plan's eagles, hawks and ravens, seen from below
+    const out = [];
+    if (L.alt < -2 || Fauna.quiet()) return out;
+    const wx = S.wx;
+    const take = e => { const u = (ms - e.start) / e.dur; if (u < 0 || u > 1) return; if (e.kind === 'eagle' && (wx.intensity > 0.6 || wx.fog > 0.5)) return; out.push({ e, u }); };
+    for (const e of S.events) if (e.kind === 'eagle' || e.kind === 'hawk' || e.kind === 'raven') take(e);
+    if (PV.moment === 'eagle' || PV.moment === 'hawk' || PV.moment === 'raven') { const d = PV.moment === 'raven' ? 55e3 : 110e3; this._fs = this._fs || ms - 0.4 * d; out.push({ e: { kind: PV.moment, seed: 99, id: 'forced', start: this._fs, dur: d }, u: ((ms - this._fs) / d) % 1 }); }
+    return out;
+  },
+  soarPos(seed, u) {                                                 // riding a thermal: wide slow circles drifting across the sky
+    const R = mulberry32(seed), cel = 52 + R() * 26, caz = R() * 360, sg = R() < 0.5 ? 1 : -1, rr = 8 + R() * 7, turns = 1.3 + R() * 1.1, th0 = R() * TAU, drift = (R() - 0.5) * 70;
+    const th = th0 + sg * u * turns * TAU, el = clamp(cel + Math.sin(th) * rr * 0.75 + (u - 0.5) * 8, 28, 86);
+    return { el, az: caz + drift * (u - 0.5) + Math.cos(th) * rr / Math.max(0.3, Math.cos(el * RAD)), th };
+  },
+  crossPos(seed, u) {                                                // a straight crossing with a slight weave
+    const R = mulberry32(seed), az0 = R() * 360, sg = R() < 0.5 ? 1 : -1, span = 110 + R() * 70, peak = 52 + R() * 28, w = R() * TAU, uu = clamp(u);
+    return { el: 24 + (peak - 24) * Math.sin(PI * uu) + Math.sin(uu * TAU * 1.6 + w) * 2.5, az: az0 + sg * (uu - 0.5) * span, th: 0 };
+  },
+  flyPos(e, u) { return e.kind === 'raven' ? this.crossPos(e.seed, u) : this.soarPos(e.seed, u); },
+  airPath(R, u) {                                                    // an airliner at cruise altitude: a straight line, so the perspective is right
+    const beta = R() * TAU, off = (R() - 0.5) * 16, alt = 10.5 + R() * 1.5, spd = 0.25, T = this.SLOT.air.dur / 1000, along = (clamp(u) - 0.5) * T * spd;
+    const X = off * Math.cos(beta) + along * Math.sin(beta), Y = -off * Math.sin(beta) + along * Math.cos(beta), n = Math.hypot(X, Y, alt);
+    return { v: [X / n, Y / n, alt / n], X, Y, alt };
+  },
+  contrailOK() { const w = S.wx; return L.alt > -5 && w.cover < 0.75 && w.precip === 'none' && w.fog < 0.5 && L.oc < 0.7; },
+  satPos(R, u) {                                                     // a great circle across the sky
+    const elm = (50 + R() * 35) * RAD, azm = R() * TAU, chi = R() * PI, ph = (u - 0.5) * 2 * 1.2;
+    const p = vecOf(elm, azm), e = [Math.cos(azm), -Math.sin(azm), 0], n = [-Math.sin(elm) * Math.sin(azm), -Math.sin(elm) * Math.cos(azm), Math.cos(elm)];
+    const t = [e[0] * Math.cos(chi) + n[0] * Math.sin(chi), e[1] * Math.cos(chi) + n[1] * Math.sin(chi), e[2] * Math.cos(chi) + n[2] * Math.sin(chi)];
+    return [p[0] * Math.cos(ph) + t[0] * Math.sin(ph), p[1] * Math.cos(ph) + t[1] * Math.sin(ph), p[2] * Math.cos(ph) + t[2] * Math.sin(ph)];
+  },
+  balloonPos(R, u) {                                                 // drifting slowly, a couple of hundred metres up and a little off to one side
+    const beta = R() * TAU, off = (R() - 0.5) * 220, alt = 180 + R() * 120, along = (u - 0.5) * 300 * 1.8, bright = R() * 3 | 0, seed = R() * 1e9 | 0;
+    const X = off * Math.cos(beta) + along * Math.sin(beta), Y = -off * Math.sin(beta) + along * Math.cos(beta), n = Math.hypot(X, Y, alt);
+    return { v: [X / n, Y / n, alt / n], dist: n, bright, seed };
+  },
+  sunBreakTarget(ms) {                                               // sun through a gap: only where the weather has broken cloud, in gusts of a few minutes
+    const wx = S.wx; if (!(L.alt > 1.5) || wx.precip === 'rain' || wx.thunder || wx.fog > 0.4) return 0;
+    const perm = smooth(0.32, 0.5, wx.cover) * (1 - smooth(0.8, 0.94, wx.cover)) * (1 - clamp(wx.intensity * 1.6));
+    const gate = PV.moment === 'sunbreak' ? 1 : smooth(0.42, 0.72, noise1(ms / 300e3, 41));
+    return (PV.moment === 'sunbreak' ? Math.max(perm, 0.75) : perm) * gate;
+  },
+  haloTarget(ms) {
+    const w = this.weight('halo'); if (w <= 0) return 0;
+    return clamp(1 - Math.abs(S.wx.cover - 0.38) * 2.4) * (PV.moment === 'halo' ? 1 : smooth(0.35, 0.6, noise1(ms / 900e3, 77)));
+  },
+  vAz(v) { return ((Math.atan2(v[0], v[1]) / RAD) + 360) % 360; },
+  interests(ms) {                                                    // things worth a look right now (cached ~0.5 s); pf: chance the camera follows, w: director weight
+    const now = nowS(), ic = this._ic; if (ic && now - ic.t < 0.45) return ic.list;
+    const out = [], add = (key, kind, why, v, o) => { const t0 = this.seen[key] != null ? this.seen[key] : (this.seen[key] = now); out.push(Object.assign({ key, kind, why, az: v ? this.vAz(v) : 0, el: v ? Math.asin(v[2]) / RAD : 0, pf: 0, w: 0, hold: false, rare: false, maxFollow: 60, t0 }, o)); };
+    for (const { e, u } of this.liveFly(ms)) { const p = this.flyPos(e, u), v = vecOf(p.el * RAD, p.az * RAD); add(e.id + e.kind, e.kind, e.kind === 'raven' ? 'raven overhead' : 'soaring ' + e.kind, v, { w: e.kind === 'raven' ? 3.2 : 4.5, pf: 0.5, hold: true, maxFollow: 80 }); }
+    const air = this.slot('air', ms);
+    if (air && this.weight('aircraft') > 0 && air.u <= 1) add('air' + air.b, 'plane', 'aircraft', this.airPath(air.R, air.u).v, { w: this.contrailOK() ? 2.4 : 1.2, pf: 0.2 });
+    const sat = this.slot('sat', ms);
+    if (sat && this.weight('satellite') > 0) add('sat' + sat.b, 'satellite', 'satellite pass', this.satPos(sat.R, sat.u), { w: 3.8, pf: 0.55, hold: true, rare: true, maxFollow: 150 });
+    const bal = this.slot('balloon', ms);
+    if (bal && this.weight('balloon') > 0) add('bal' + bal.b, 'balloon', 'hot air balloon', this.balloonPos(bal.R, bal.u).v, { w: 7, pf: 0.85, hold: true, rare: true, maxFollow: 240 });
+    const fl = this.birdFlight(ms); if (fl) { const g = this.isGeese(fl.b); add('flk' + fl.b, g ? 'geese' : 'flock', g ? 'migrating geese' : 'birds crossing', null, { w: g ? 4 : 2.2, hold: true, rare: g }); }
+    const sbT = this.sunBreakTarget(ms), haloT = this.haloTarget(ms);           // the live targets (the eased values only move while this view is on screen)
+    if (sbT > 0.35) add('sunb', 'sunbreak', 'sun breaking through', S.sun.v, { w: 6 * sbT, pf: 0.6, hold: true, maxFollow: 150 });
+    if (haloT > 0.4) add('halo', 'halo', 'lunar halo', S.moon.v, { w: 5 * haloT, pf: S.moon.alt < 62 ? 0.4 : 0, hold: true, rare: true, maxFollow: 200 });
+    if (this.perchLive) add('perch', 'perch', 'bird on a branch', null, { w: 0, hold: true });
+    if (Object.keys(this.seen).length > 80) for (const k in this.seen) if (!out.some(o => o.key === k)) delete this.seen[k];
+    this._ic = { t: now, list: out }; return out;
+  },
+  noteworthy(ms) { return this.interests(ms).some(i => i.hold); },
+  rare(ms) { return this.interests(ms).some(i => i.rare); },
+
+  // ---------------------------------------------------------------- layered clouds
+  FORMS: [['cell', 5, 384, 240, 1.9, 0.55, -14], ['deck', 6, 448, 262, 2.6, 1, 0], ['scud', 5, 288, 124, 1.1, 2.6, 6]],
+  FORM_A: { cell: 0.9, deck: 0.7, scud: 0.72 },
+  noiseTex() {                                                       // one shared 256x256 tileable fractal noise; every cloud formation samples it differently
+    if (this._nz) return this._nz; const N = 256, T = new Float32Array(N * N), R = mulberry32(8675309);
+    for (let o = 0, n = 6, amp = 0.5, tot = 0; o < 5; o++, n *= 2, amp *= 0.5) {
+      const G = new Float32Array(n * n); for (let i = 0; i < G.length; i++) G[i] = R(); tot += amp;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const gx = x * n / N, gy = y * n / N, x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), x1 = (x0 + 1) % n, y1 = (y0 + 1) % n;
+        T[y * N + x] += amp * ((G[y0 * n + x0] * (1 - sx) + G[y0 * n + x1] * sx) * (1 - sy) + (G[y1 * n + x0] * (1 - sx) + G[y1 * n + x1] * sx) * sy);
+      }
+      if (o === 4) for (let i = 0; i < T.length; i++) T[i] /= tot;
+    }
+    return (this._nz = T);
+  },
+  buildForms() {
+    this.forms = []; this.cb = mk(W, H); this.cbc = this.cb.getContext('2d'); this.scr2 = mk(448, 262); this.buildSheet(); this.paintQ = [];
+    for (const [kind, n, w, h, size, vm, dOff] of this.FORMS) for (let i = 0; i < n; i++) {
+      const R = rngFor('upform' + kind + i), r = 3.4 * Math.sqrt(R()), th = R() * TAU;
+      const f = { kind, w, h, size: size * (0.8 + 0.5 * R()), vm, dOff, idx: i, x: Math.cos(th) * r, y: Math.sin(th) * r, a: null, k: 0.75 + 0.25 * R(), psi: 0, seed: hashStr('upform' + kind + i), mask: mk(w, h), core: mk(w, h), tint: mk(w, h) };
+      this.paintQ.push(f); this.forms.push(f);                       // painted one per frame while the view is being prepared (see refreshSome)
+    }
+    this.formsTinted = false; this.tq = [];
+  },
+  paintForm(f) {                                                     // a density field per kind (sheet, streets, rounded cells, ragged scud) -> thin-to-thick with defined edges; the shaded side of each lump is darker
+    const { kind, w, h } = f, R = mulberry32(f.seed), T = this.noiseTex(), N = 256, D = new Float32Array(w * h);
+    const o = [R() * N, R() * N, R() * N, R() * N, R() * N, R() * N];
+    const nz = (x, y, ox, oy) => { x = ((x + ox) % N + N) % N; y = ((y + oy) % N + N) % N; const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, x1 = (x0 + 1) & 255, y1 = (y0 + 1) & 255;
+      return (T[y0 * N + x0] * (1 - fx) + T[y0 * N + x1] * fx) * (1 - fy) + (T[y1 * N + x0] * (1 - fx) + T[y1 * N + x1] * fx) * fy; };
+    const sm = (x, a, b) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+    const cols = 2.2 + R() * 3.2, rows = cols * h / w * 1.3, ENV = new Float32Array(w * h);
+    let lo, hi;
+    if (kind === 'deck') { lo = 0.34; hi = 0.62; } else if (kind === 'cell') { lo = 0.42; hi = 0.62; } else { lo = 0.5; hi = 0.72; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w, v = y / h; let d;
+      if (kind === 'deck') d = 0.62 * nz(u * 38, v * 66, o[0], o[1]) + 0.38 * nz(u * 120, v * 200, o[2], o[3]) + 0.06;       // streaky along the wind
+      else if (kind === 'cell') { const a = (u * cols + (nz(u * 50, v * 50, o[0], o[1]) - 0.5) * 2.2) * TAU, b = (v * rows + (nz(u * 50, v * 50, o[2], o[3]) - 0.5) * 2.2) * TAU; d = 0.3 * Math.pow((Math.sin(a) + 1) * (Math.sin(b) + 1) / 4, 0.8) + 0.55 * nz(u * 58, v * 46, o[4], o[5]) + 0.2 * nz(u * 170, v * 150, o[0], o[3]) - 0.06; }
+      else d = 0.55 * nz(u * 70, v * 160, o[0], o[1]) + 0.45 * nz(u * 190, v * 400, o[2], o[3]);
+      D[y * w + x] = d; ENV[y * w + x] = 1 - sm(Math.hypot((u - 0.5) * 2, (v - 0.5) * 2), 0.5, 1);
+    }
+    const m = f.mask.getContext('2d'), k = f.core.getContext('2d'), mi = m.createImageData(w, h), ci = k.createImageData(w, h), md = mi.data, cd = ci.data, sd = Math.round(w * 0.02) + 1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, d = D[i], a = sm(d, lo, hi) * ENV[i], j = i * 4; md[j] = md[j + 1] = md[j + 2] = 255; md[j + 3] = a * 255;
+      const dl = D[Math.max(0, y - sd) * w + Math.max(0, x - sd)], emb = (d - dl) * 2.6, dens = sm(d, lo + (hi - lo) * 0.7, hi + 0.2);       // darker where thick and on the side away from the light
+      const sh = clamp(dens * (kind === 'cell' ? 0.45 : 0.8) + emb * (kind === 'scud' ? 0.3 : 0.5) - 0.05); cd[j] = cd[j + 1] = cd[j + 2] = 255; cd[j + 3] = sh * a * 240;
+    }
+    m.putImageData(mi, 0, 0); k.putImageData(ci, 0, 0);
+  },
+  tintForm(f) {
+    const t = f.tint.getContext('2d'), s = this.scr2.getContext('2d'), oc = L.oc, kind = f.kind;
+    const lift = c => mix(c, [240, 242, 250], 0.18 * oc), lit = kind === 'deck' ? lift(mix(L.cloudLit, L.cloudShade, 0.2)) : kind === 'cell' ? L.cloudLit : mix(L.cloudShade, L.u, 0.15);
+    const dark = scl(mix(L.cloudShade, scl(L.cloudShade, 0.5), clamp(oc * 1.2)), kind === 'scud' ? 0.8 : 1);
+    t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, f.w, f.h);
+    t.drawImage(f.mask, 0, 0); t.globalCompositeOperation = 'source-in'; t.fillStyle = rgb(lit); t.fillRect(0, 0, f.w, f.h);
+    s.setTransform(1, 0, 0, 1, 0, 0); s.globalCompositeOperation = 'source-over'; s.clearRect(0, 0, f.w, f.h);
+    s.drawImage(f.core, 0, 0); s.globalCompositeOperation = 'source-in'; s.fillStyle = rgb(dark); s.fillRect(0, 0, f.w, f.h); s.globalCompositeOperation = 'source-over';
+    t.globalCompositeOperation = 'source-atop'; t.drawImage(this.scr2, 0, 0, f.w, f.h, 0, 0, f.w, f.h); t.globalCompositeOperation = 'source-over';
+  },
+  buildSheet() { this.shW = 176; this.shH = Math.max(2, Math.round(176 * H / W)); this.sheet = mk(this.shW, this.shH); this.shC = this.sheet.getContext('2d'); this.shD = new Float32Array(this.shW * this.shH); this.shV = new Float32Array(this.shW * this.shH); this.shI = this.shC.createImageData(this.shW, this.shH); this.shOx = this.shOy = 0; this.shPsi = 0; this.shN = 0; },
+  sheetA() { return smooth(0.3, 0.55, S.wx.cover); },
+  updateSheet() {                                                    // the base layer, at low resolution: every pixel is unprojected through the real camera onto a cloud plane, so the sheet runs to the horizon in true perspective
+    const w = this.shW, h = this.shH, T = this.noiseTex(), B = BASIS, R2 = 2 * RSKY, kx = W / w, ky = H / h, c = S.wx.cover, oc = L.oc, D = this.shD, id = this.shI.data;
+    const thr = lerp(0.74, 0.3, smooth(0.3, 0.95, c)), lo = thr, hi = thr + 0.2, streets = smooth(0.22, 0.5, c) * (1 - smooth(0.68, 0.9, c)) * 0.75, ox = this.shOx, oy = this.shOy, ps = this.shPsi, cs = Math.cos(ps), sn = Math.sin(ps);
+    const lift = q => mix(q, [240, 242, 250], 0.18 * oc), lit = lift(mix(L.cloudLit, L.cloudShade, 0.22)), dark = scl(mix(L.cloudShade, scl(L.cloudShade, 0.5), clamp(oc * 1.2)), 1);
+    const sm = (x, a, b) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+    const nz = (x, y) => { x = x % 256; if (x < 0) x += 256; y = y % 256; if (y < 0) y += 256; const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, x1 = (x0 + 1) & 255, y1 = (y0 + 1) & 255;
+      return (T[y0 * 256 + x0] * (1 - fx) + T[y0 * 256 + x1] * fx) * (1 - fy) + (T[y1 * 256 + x0] * (1 - fx) + T[y1 * 256 + x1] * fx) * fy; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, X = ((x + 0.5) * kx - cx) / R2, Y = (SKY_CY - (y + 0.5) * ky) / R2, q = X * X + Y * Y, dd = (1 - q) / (1 + q), s = 2 / (1 + q), a = X * s, b = Y * s;
+      const vz = b * B.u[2] + dd * B.f[2];
+      if (vz < 0.12) { D[i] = -1; continue; }
+      const px = (a * B.r[0] + b * B.u[0] + dd * B.f[0]) / vz - ox, py = (a * B.r[1] + b * B.u[1] + dd * B.f[1]) / vz - oy;
+      const hf = sm(vz, 0.2, 0.55), w2 = 0.32 * hf, w3 = 0.18 * hf;                                    // fine detail only where the cloud plane is not compressed to nothing
+      let d = (0.5 + 0.5 * (1 - hf)) * nz(px * 26 + 31, py * 26 + 77) + w2 * nz(px * 70 + 5, py * 70 + 140) + w3 * nz(px * 170 + 90, py * 170 + 20);
+      if (streets > 0) { const wy = -px * sn + py * cs, n1 = nz(px * 40, py * 40), lane = Math.pow(0.5 + 0.5 * Math.sin((wy * 2.1 + (n1 - 0.5) * 1.6) * TAU), 0.8); d = lerp(d, lane * 0.6 + 0.4 * d, streets); }
+      D[i] = d; this.shV[i] = sm(vz, 0.12, 0.85);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, j = i * 4, d = D[i];
+      if (d < 0) { id[j + 3] = 0; continue; }
+      const vzk = this.shV[i], al = sm(d, lo, hi), dl = D[Math.max(0, y - 1) * w + Math.max(0, x - 1)], emb = dl < 0 ? 0 : (d - dl) * 5, dens = sm(d, lo + (hi - lo) * 0.7, hi + 0.25), sh = clamp(dens * 0.75 + emb * 0.5 - 0.05);
+      const ek = vzk, r0 = lit[0] + (dark[0] - lit[0]) * sh, r1 = lit[1] + (dark[1] - lit[1]) * sh, r2 = lit[2] + (dark[2] - lit[2]) * sh;
+      id[j] = L.h[0] + (r0 - L.h[0]) * ek; id[j + 1] = L.h[1] + (r1 - L.h[1]) * ek; id[j + 2] = L.h[2] + (r2 - L.h[2]) * ek; id[j + 3] = al * 235 * (0.5 + 0.5 * vzk) * Math.min(1, vzk * 2.5);
+    }
+    this.shC.putImageData(this.shI, 0, 0);
+  },
+  updateForms(dt) {
+    const wx = S.wx, c = wx.cover, toward = (wx.windDir + 180) * RAD, spd0 = 0.0022 + 0.00085 * wx.wind;
+    const cnt = { cell: 5 * smooth(0.08, 0.5, c) * (1 - 0.6 * smooth(0.75, 0.95, c)), deck: 6 * smooth(0.52, 0.95, c), scud: 5 * clamp((wx.precip !== 'none' ? 0.45 + wx.intensity : 0) + smooth(0.8, 1, c) * 0.55) };
+    for (const f of this.forms) {                                   // each layer drifts at its own speed and a slightly different heading: shear gives depth
+      const ang = toward + f.dOff * RAD, dx = Math.sin(ang), dy = Math.cos(ang), sp = spd0 * f.vm;
+      f.x += dx * sp * dt; f.y += dy * sp * dt; f.psi = Math.atan2(dy, dx); if (f.kind === 'deck') { this.shOx -= dx * sp * dt; this.shOy -= dy * sp * dt; this.shPsi = f.psi; }
+      if (f.x > 3.8) f.x -= 7.6; else if (f.x < -3.8) f.x += 7.6; if (f.y > 3.8) f.y -= 7.6; else if (f.y < -3.8) f.y += 7.6;
+      const want = f.idx < Math.round(cnt[f.kind]) ? 1 : 0; f.a = f.a == null ? want : lerp(f.a, want, Math.min(1, dt * 0.12));
+    }
+  },
+  drawForms(t, wu) {                                                // each formation is a flat sprite on its own cloud plane, drawn through the real projection (foreshortened toward the horizon)
+    const cb = this.cbc, P0 = {}, P1 = {}, P2 = {}, SP = {}, e = 0.04, sb = this.sbK;
+    if (this.sheetA() < 0.02 && sb < 0.03 && !this.forms.some(f => f.a > 0.01)) return;        // clear sky: nothing to composite
+    cb.setTransform(1, 0, 0, 1, 0, 0); cb.globalCompositeOperation = 'source-over'; cb.globalAlpha = 1; cb.clearRect(0, 0, W, H);
+    let n = 0; const shA = this.sheetA();
+    if (shA > 0.02) { if ((this.shN++ % 3) === 0) this.updateSheet(); cb.globalAlpha = shA * 0.85; cb.imageSmoothingEnabled = true; cb.drawImage(this.sheet, 0, 0, W, H); cb.globalAlpha = 1; n++; }
+    for (const f of this.forms) {
+      if (f.a < 0.01 || !f.ready) continue;
+      const r = Math.hypot(f.x, f.y), a = f.a * f.k * (1 - smooth(2.2, 3.2, r)) * this.FORM_A[f.kind]; if (a < 0.01) continue;
+      const q = 1 / Math.hypot(f.x, f.y, 1); if (q < 0.2 || !project([f.x * q, f.y * q, q], P0)) continue;
+      const th = Math.atan2(f.y, f.x), ct = Math.cos(th), st = Math.sin(th), xa = f.x + e * ct, ya = f.y + e * st, xb = f.x - e * st, yb = f.y + e * ct, qa = 1 / Math.hypot(xa, ya, 1), qb = 1 / Math.hypot(xb, yb, 1);
+      if (!project([xa * qa, ya * qa, qa], P1) || !project([xb * qb, yb * qb, qb], P2)) continue;
+      let ar = [(P1.x - P0.x) / e, (P1.y - P0.y) / e], at = [(P2.x - P0.x) / e, (P2.y - P0.y) / e];      // screen px per plane unit: outward from the zenith, and round it
+      const lr = Math.hypot(ar[0], ar[1]), lt = Math.hypot(at[0], at[1]); if (lr < 0.5 * lt) ar = [ar[0] * 0.5 * lt / lr, ar[1] * 0.5 * lt / lr];   // near the horizon, foreshorten no more than 2:1
+      const dl = f.psi - th, cd = Math.cos(dl), sd = Math.sin(dl), sc = f.size / f.w;
+      const m0 = (ar[0] * cd + at[0] * sd) * sc, m1 = (ar[1] * cd + at[1] * sd) * sc, m2 = (-ar[0] * sd + at[0] * cd) * sc, m3 = (-ar[1] * sd + at[1] * cd) * sc;
+      const rad = 0.5 * f.w * Math.max(Math.hypot(m0, m1), Math.hypot(m2, m3));
+      if (P0.x < -rad || P0.x > W + rad || P0.y < -rad || P0.y > H + rad) continue;
+      cb.setTransform(m0, m1, m2, m3, P0.x, P0.y); cb.globalAlpha = a; cb.drawImage(f.tint, -f.w / 2, -f.h / 2); n++;
+    }
+    cb.setTransform(1, 0, 0, 1, 0, 0); cb.globalAlpha = 1;
+    if (n && L.glowStr > 0.04 && project(vecOf(clamp(S.sun.alt, 1, 12) * RAD, S.sun.az * RAD), SP)) {   // undersides catch the low sun
+      const k = clamp(L.glowStr * 1.25) * (1 - L.oc * 0.5), g = cb.createRadialGradient(SP.x, SP.y, 0, SP.x, SP.y, 1.1 * H);
+      g.addColorStop(0, rgb(L.glow, k * 0.7)); g.addColorStop(0.5, rgb(L.glow, k * 0.3)); g.addColorStop(1, rgb(L.glow, 0));
+      cb.globalCompositeOperation = 'source-atop'; cb.fillStyle = g; cb.fillRect(0, 0, W, H); cb.globalCompositeOperation = 'source-over';
+    }
+    const hasSun = sb > 0.03 && project(S.sun.v, SP);
+    if (hasSun) {                                                   // a gap opens round the sun; the cloud edges nearby shine
+      const rH = (0.17 + 0.25 * sb) * H, g = cb.createRadialGradient(SP.x, SP.y, 0, SP.x, SP.y, rH);
+      g.addColorStop(0, `rgba(0,0,0,${(0.96 * sb).toFixed(3)})`); g.addColorStop(0.55, `rgba(0,0,0,${(0.5 * sb).toFixed(3)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      cb.globalCompositeOperation = 'destination-out'; cb.fillStyle = g; cb.fillRect(0, 0, W, H);
+      const g2 = cb.createRadialGradient(SP.x, SP.y, rH * 0.2, SP.x, SP.y, rH * 2), rim = mix(L.cloudLit, [255, 236, 200], 0.7);
+      g2.addColorStop(0, rgb(rim, 0)); g2.addColorStop(0.3, rgb(rim, 0.85 * sb)); g2.addColorStop(0.6, rgb(rim, 0.4 * sb)); g2.addColorStop(1, rgb(rim, 0));
+      cb.globalCompositeOperation = 'source-atop'; cb.fillStyle = g2; cb.fillRect(0, 0, W, H); cb.globalCompositeOperation = 'source-over';
+    }
+    ctx.save(); ctx.globalAlpha = wu; ctx.drawImage(this.cb, 0, 0); ctx.restore();
+    if (hasSun) {                                                   // beams fan out of the gap
+      const R = 1.3 * H; ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 10; i++) {
+        const ang = i * 0.63 + Math.sin(t * 0.05 + i * 1.9) * 0.04, wd = 0.05 + 0.04 * Math.abs(Math.sin(i * 2.3)), g = ctx.createLinearGradient(SP.x, SP.y, SP.x + Math.cos(ang) * R, SP.y + Math.sin(ang) * R);
+        g.addColorStop(0, rgb(L.glow, 0.075 * sb * wu * (0.6 + 0.4 * Math.sin(t * 0.3 + i)))); g.addColorStop(1, rgb(L.glow, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(SP.x, SP.y); ctx.lineTo(SP.x + Math.cos(ang - wd) * R, SP.y + Math.sin(ang - wd) * R); ctx.lineTo(SP.x + Math.cos(ang + wd) * R, SP.y + Math.sin(ang + wd) * R); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+  },
+  drawSunGlow(wu) {                                                 // behind a deck the sun is a bright, uneven patch: the cloud above it is thin there
+    if (L.alt < 1 || L.oc < 0.25) return; const SP = {}; if (!project(S.sun.v, SP)) return;
+    const k = smooth(1, 8, L.alt) * clamp((L.oc - 0.2) * 1.4) * 0.3 * wu, g = ctx.createRadialGradient(SP.x, SP.y, 0, SP.x, SP.y, 0.6 * H), col = mix(L.cloudLit, [255, 248, 235], 0.5);
+    g.addColorStop(0, rgb(col, k)); g.addColorStop(1, rgb(col, 0));
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+  },
+
+  // ---------------------------------------------------------------- the sky as a whole (called from skyPass)
+  drawSkyLife(t, wu) {
+    const ms = S.ms;
+    this.drawSunGlow(wu);
+    this.drawHalo(wu);
+    this.drawCirrus(t, wu);
+    this.drawAircraft(ms, t, wu);
+    this.drawSatellite(ms, wu);
+    this.drawForms(t, wu);
+    this.drawFlyers(ms, t, wu);
+    this.drawBirds(t, wu);
+  },
+  drawHalo(wu) {                                                    // 22° ring round the moon through thin high cloud
+    const k = this.haloK * wu; if (k < 0.03) return;
+    const m = S.moon.v, ref = Math.abs(m[2]) > 0.95 ? [1, 0, 0] : [0, 0, 1];
+    let e1 = [m[1] * ref[2] - m[2] * ref[1], m[2] * ref[0] - m[0] * ref[2], m[0] * ref[1] - m[1] * ref[0]]; const l = Math.hypot(...e1); e1 = e1.map(x => x / l);
+    const e2 = [m[1] * e1[2] - m[2] * e1[1], m[2] * e1[0] - m[0] * e1[2], m[0] * e1[1] - m[1] * e1[0]], P = {}, c = ctx, vis = S.moon.frac * (1 - L.oc);
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const [deg, col, wd, al] of [[21.2, [255, 190, 170], 0.012, 0.035], [22, [235, 240, 255], 0.035, 0.05], [22.4, [225, 235, 255], 0.008, 0.1], [24, [180, 205, 255], 0.03, 0.03]]) {   // soft bands, brighter in places: thin ice-crystal cloud is uneven
+      const cr = Math.cos(deg * RAD), sr = Math.sin(deg * RAD), seg = 24; c.lineWidth = wd * H;
+      for (let sI = 0; sI < seg; sI++) {
+        const lvl = 0.45 + 0.55 * noise1(sI * 0.55 + 3, 61); c.strokeStyle = rgb(col, al * k * vis * lvl); c.beginPath(); let on = false;
+        for (let i = 0; i <= 6; i++) {
+          const f = (sI * 5 + i) / (seg * 5) * TAU, v = [m[0] * cr + sr * (e1[0] * Math.cos(f) + e2[0] * Math.sin(f)), m[1] * cr + sr * (e1[1] * Math.cos(f) + e2[1] * Math.sin(f)), m[2] * cr + sr * (e1[2] * Math.cos(f) + e2[2] * Math.sin(f))];
+          if (v[2] < 0.02 || !project(v, P)) { on = false; continue; } if (on) c.lineTo(P.x, P.y); else { c.moveTo(P.x, P.y); on = true; }
+        }
+        c.stroke();
+      }
+    }
+    c.restore();
+  },
+  drawAircraft(ms, t, wu) {
+    const A = this.slot('air', ms); if (!A || this.weight('aircraft') <= 0) return;
+    const R0 = mulberry32(A.b * 7919 + this.SLOT.air.seed), Tm = this.SLOT.air.dur / 1000, Tdec = 180, c = ctx, P = {}, Q = {}, night = L.darkness;
+    const age = A.u * Tm, uNow = Math.min(A.u, 1), wind = S.wx.wind * 0.447 / 1000, toward = (S.wx.windDir + 180) * RAD, hz = clamp(1 - L.oc * 1.1) * wu;
+    const pos = (uu, ageS) => { const p = this.airPath(mulberry32(A.b * 7919 + this.SLOT.air.seed), uu), dr = wind * ageS * 2.2; const X = p.X + Math.sin(toward) * dr, Y = p.Y + Math.cos(toward) * dr, n = Math.hypot(X, Y, p.alt); return [X / n, Y / n, p.alt / n]; };
+    if (this.contrailOK() && night < 0.95 && hash1(A.b, 950) < (S.season === 'winter' ? 0.85 : 0.4)) {   // the trail: spreads and fades with age; sunlit white, pink at dusk
+      const n = 16, col = mix(mix(L.cloudLit, [255, 255, 255], 0.55), L.glow, clamp(L.glowStr * 0.6)); let prev = null;
+      c.save(); c.lineCap = 'round';
+      for (let i = 0; i <= n; i++) {
+        const uu = uNow * i / n, ageS = age - uu * Tm, v = pos(uu, ageS), al = clamp(1 - ageS / Tdec);
+        const p = project(v, P) ? { x: P.x, y: P.y } : null;
+        if (p && prev && al > 0.02) { c.strokeStyle = rgb(col, 0.5 * al * hz * (1 - night)); c.lineWidth = (0.0016 + 0.0042 * clamp(ageS / Tdec)) * H + 1; c.beginPath(); c.moveTo(prev.x, prev.y); c.lineTo(p.x, p.y); c.stroke(); }
+        prev = p;
+      }
+      c.restore();
+    }
+    if (A.u > 1 || L.oc > 0.8) return;
+    const p = project(pos(A.u, age), P), p2 = project(pos(Math.min(1, A.u + 0.004), age), Q); if (!p || !p2) return;
+    const ang = Math.atan2(Q.y - P.y, Q.x - P.x), s = 0.024 * H, vis = clamp(1 - L.oc * 1.2) * wu;
+    c.save(); c.translate(P.x, P.y); c.rotate(ang);
+    if (night < 0.5) {                                             // a small airliner seen from below
+      c.fillStyle = rgb(mix([46, 52, 62], L.u, 0.25), 0.9 * vis); c.beginPath(); c.ellipse(0, 0, s * 0.5, s * 0.055, 0, 0, TAU); c.fill();
+      c.beginPath(); c.moveTo(s * 0.08, 0); c.lineTo(-s * 0.12, -s * 0.46); c.lineTo(-s * 0.2, -s * 0.44); c.lineTo(-s * 0.1, 0); c.lineTo(-s * 0.2, s * 0.44); c.lineTo(-s * 0.12, s * 0.46); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(-s * 0.42, 0); c.lineTo(-s * 0.5, -s * 0.18); c.lineTo(-s * 0.54, -s * 0.17); c.lineTo(-s * 0.48, 0); c.lineTo(-s * 0.54, s * 0.17); c.lineTo(-s * 0.5, s * 0.18); c.closePath(); c.fill();
+    }
+    if (night > 0.2) {                                             // navigation lights and a strobe
+      const on = 0.6 + 0.4 * Math.sin(t * 2.4), strobe = (t % 1.2) < 0.09 ? 1 : 0, a = clamp(night * 1.3) * vis;
+      for (const [x, y, col, al] of [[-s * 0.2, -s * 0.45, [255, 60, 50], 0.8 * on], [-s * 0.2, s * 0.45, [70, 255, 110], 0.8 * on], [-s * 0.5, 0, [255, 255, 255], strobe]]) { c.fillStyle = rgb(col, al * a * 0.35); c.beginPath(); c.arc(x, y, s * 0.16, 0, TAU); c.fill(); c.fillStyle = rgb(col, al * a); c.beginPath(); c.arc(x, y, Math.max(1.2, s * 0.045), 0, TAU); c.fill(); }
+    }
+    c.restore();
+  },
+  drawSatellite(ms, wu) {
+    const A = this.slot('sat', ms); if (!A || this.weight('satellite') <= 0 || A.u > 1) return;
+    const v = this.satPos(A.R, A.u), P = {}; if (v[2] < 0.06 || !project(v, P)) return;
+    const a = smooth(0.06, 0.22, v[2]) * (hash1(A.b, 931) < 0.5 ? 1 - smooth(0.62, 0.8, A.u) : 1) * smooth(0, 0.06, A.u) * L.starVis * wu, c = ctx, r = 2.4 * HS + 0.6;
+    const g = c.createRadialGradient(P.x, P.y, 0, P.x, P.y, r * 4.5); g.addColorStop(0, `rgba(255,252,235,${(0.5 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,252,235,0)');
+    c.fillStyle = g; c.fillRect(P.x - r * 5, P.y - r * 5, r * 10, r * 10); c.fillStyle = `rgba(255,253,240,${a.toFixed(3)})`; c.beginPath(); c.arc(P.x, P.y, r, 0, TAU); c.fill();
+  },
+  isGeese(b) { if (PV.moment === 'geese') return true; if (PV.moment === 'flock') return false; const w = this.weight('geese'); return w > 0 && hash1(b, 915) < w * 0.9; },
+  drawFlyers(ms, t, wu) {
+    const c = ctx, P = {}, Q = {};
+    for (const { e, u } of this.liveFly(ms)) {
+      const p = this.flyPos(e, u), p2 = this.flyPos(e, Math.min(1.02, u + 0.004)), v = vecOf(p.el * RAD, p.az * RAD);
+      if (!project(v, P) || !project(vecOf(p2.el * RAD, p2.az * RAD), Q)) continue;
+      const ang = Math.atan2(Q.y - P.y, Q.x - P.x), fade = smooth(0, 0.06, u) * (1 - smooth(0.94, 1, u)) * wu;
+      c.save(); c.globalAlpha = fade;
+      if (e.kind === 'raven') { c.translate(P.x, P.y); c.rotate(ang); drawRaven(c, 0, 0, 0.06 * H, 1, Math.sin(u * 31) > -0.35 ? t * 11 : 0); }
+      else drawEaglePlan(c, P.x, P.y, (e.kind === 'hawk' ? 0.078 : 0.105) * H, ang, 0.42 + 0.4 * Math.abs(Math.sin(p.th)), Math.sin(t * 0.4 + e.seed) > 0.9 ? t * 9 : 0);
+      c.restore();
+    }
+    const B = this.slot('balloon', ms);
+    if (B && this.weight('balloon') > 0) {
+      const b = this.balloonPos(B.R, B.u), fade = smooth(0, 0.05, B.u) * (1 - smooth(0.95, 1, B.u)) * wu;
+      if (project(b.v, P)) {
+        const k = 2 * RSKY / (1 + b.v[2]), s = clamp(22 / b.dist * k, 0.05 * H, 0.1 * H);
+        c.save(); c.globalAlpha = fade; this.drawBalloon(c, P.x, P.y, s, b.bright, b.seed, t); c.restore();
+      }
+    }
+  },
+  drawBalloon(c, x, y, s, bright, seed, t) {
+    const pal = [[[214, 60, 48], [244, 196, 64], [38, 104, 168]], [[56, 132, 96], [236, 232, 214], [196, 70, 112]], [[234, 140, 44], [168, 52, 52], [240, 228, 190]]][bright % 3], sw = Math.sin(t * 0.5 + seed) * 0.04;
+    const flame = (t + seed % 11) % 24 < 2.2, n = 7, R = 0.5 * s;
+    c.save(); c.translate(x, y); c.rotate(sw);
+    c.strokeStyle = rgb(shade([60, 44, 34], [0, 0.6, 0.6]), 0.9); c.lineWidth = Math.max(1, s * 0.012);
+    for (const dx of [-0.07, 0.07]) { c.beginPath(); c.moveTo(dx * s, s * 0.84); c.lineTo(dx * s * 5, s * 0.46); c.stroke(); }
+    c.fillStyle = rgb(shade([112, 78, 52], [0, 0.7, 0.5])); c.fillRect(-0.075 * s, s * 0.84, 0.15 * s, 0.085 * s);
+    if (flame) { const g = c.createRadialGradient(0, s * 0.52, 0, 0, s * 0.52, s * 0.3); g.addColorStop(0, 'rgba(255,200,110,0.9)'); g.addColorStop(1, 'rgba(255,140,50,0)'); c.fillStyle = g; c.fillRect(-s * 0.3, s * 0.2, s * 0.6, s * 0.6); }
+    const env = new Path2D(); env.moveTo(-0.1 * s, 0.5 * s); env.bezierCurveTo(-0.55 * s, 0.34 * s, -0.56 * s, -0.5 * s, 0, -0.52 * s); env.bezierCurveTo(0.56 * s, -0.5 * s, 0.55 * s, 0.34 * s, 0.1 * s, 0.5 * s); env.closePath();
+    c.save(); c.clip(env);
+    for (let i = 0; i < n; i++) { const x0 = (-0.56 + 1.12 * i / n) * s, x1 = (-0.56 + 1.12 * (i + 1) / n) * s; c.fillStyle = rgb(shade(pal[i % 3], [0, 0.4, 0.9])); c.fillRect(x0, -0.6 * s, x1 - x0 + 0.5, 1.2 * s); }
+    const g = c.createLinearGradient(-0.55 * s, 0, 0.55 * s, 0); g.addColorStop(0, 'rgba(255,255,255,0.12)'); g.addColorStop(0.55, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(8,10,24,0.32)'); c.fillStyle = g; c.fillRect(-s, -s, 2 * s, 2 * s);
+    if (flame) { const gf = c.createRadialGradient(0, 0.5 * s, 0, 0, 0.5 * s, 0.5 * s); gf.addColorStop(0, 'rgba(255,190,100,0.5)'); gf.addColorStop(1, 'rgba(255,170,80,0)'); c.fillStyle = gf; c.fillRect(-s, -s, 2 * s, 2 * s); }
+    c.restore(); c.restore();
+  },
+  migrating() { return this.weight('geese') > 0; },
+
+  // ---------------------------------------------------------------- foreground boughs, birds that land on them, snow that falls from them
+  BR_SIDES: [{ fx: 1.03, fy: 0.16, ang: PI * 0.93 }, { fx: 1.03, fy: 0.52, ang: PI * 1.04 }, { fx: 0.98, fy: 1.03, ang: -PI * 0.8 }, { fx: 0.52, fy: 1.04, ang: -PI * 0.46 }, { fx: -0.03, fy: 0.9, ang: -PI * 0.12 }],
+  buildBranches() {
+    const res = 0.8;
+    this.brs = [0, 1, 2, 3].map(i => { const bw = Math.ceil(0.62 * H * res), bh = Math.ceil(0.4 * H * res); return { i, res, bw, bh, ox: Math.round(0.03 * bw), oy: Math.round(bh * 0.4), mask: mk(bw, bh), snow: mk(bw, bh), out: mk(bw, bh), seed: 4100 + i * 53, kind: i === 2 ? 'pine' : 'fir', perch: [0, 0], spine: [] }; });
+    this.scrB = mk(this.brs[0].bw, this.brs[0].bh);
+    for (const b of this.brs) this.paintBranch(b);
+  },
+  paintBranch(b) {                                                  // a bough seen from below: a curved spine, drooping side boughs, needle sprays, snow on the upper edges
+    const R = mulberry32(b.seed), res = b.res, m = b.mask.getContext('2d'), sn = b.snow.getContext('2d'), pine = b.kind === 'pine';
+    for (const c of [m, sn]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, b.bw, b.bh); c.setTransform(res, 0, 0, res, b.ox, b.oy); c.fillStyle = c.strokeStyle = '#fff'; c.lineCap = c.lineJoin = 'round'; }
+    const Lb = 0.54 * H, sag = (0.03 + 0.05 * R()) * H, needle = Math.max(1.1 / res, H * 0.0024), tuft = H * (pine ? 0.024 : 0.019), w0 = H * 0.011, ph = R() * 6;
+    const spine = t => ({ x: t * Lb, y: sag * t * t + Math.sin(t * 5 + ph) * 0.006 * H });
+    const spray = (x, y, r, sw) => {
+      m.beginPath(); const n = 9 + (R() * 5 | 0);
+      for (let i = 0; i < n; i++) { const a = pine ? R() * TAU : PI / 2 + (R() - 0.5) * 2.6 + (R() < 0.18 ? PI : 0), l = r * (0.6 + 0.7 * R()); m.moveTo(x, y); m.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); }
+      m.lineWidth = needle; m.stroke(); m.beginPath(); m.ellipse(x, y, r * 0.55, r * 0.4, 0, 0, TAU); m.fill();
+      if (sw > 0.15) { sn.beginPath(); sn.ellipse(x, y - r * 0.36, r * (0.22 + 0.3 * sw), r * (0.07 + 0.1 * sw), 0, 0, TAU); sn.fill(); }
+    };
+    const T = this.treeSeason();
+    m.beginPath();
+    for (let i = 0; i <= 14; i++) { const t = i / 14, p = spine(t), y = p.y - w0 * (1 - 0.85 * t) * 0.5; i ? m.lineTo(p.x, y) : m.moveTo(p.x, y); }
+    for (let i = 14; i >= 0; i--) { const t = i / 14, p = spine(t); m.lineTo(p.x, p.y + w0 * (1 - 0.85 * t) * 0.5); }
+    m.closePath(); m.fill();
+    b.spine = []; for (let i = 0; i <= 14; i++) { const p = spine(i / 14); b.spine.push([p.x * res, p.y * res]); }
+    const pp = spine(0.64 + 0.06 * R()); b.perch = [pp.x * res, (pp.y - w0 * 0.3) * res];
+    for (let t = 0.08; t < 0.98; t += 0.045 + 0.03 * R()) {
+      const p = spine(t), nb = t < 0.9 ? 2 : 1;
+      for (let s = 0; s < nb; s++) {
+        const side = s ? 1 : -1, len = H * (0.07 + 0.11 * (1 - t)) * (0.65 + 0.7 * R()) * (pine ? 0.85 : 1), a = side * (0.85 + 0.4 * R());
+        const ex = p.x + Math.cos(a) * len, ey = p.y + Math.sin(a) * len + len * (side > 0 ? 0.4 : 0.55), qx = p.x + Math.cos(a) * len * 0.55, qy = p.y + Math.sin(a) * len * 0.5 + len * 0.05;
+        const pt = q => ({ x: (1 - q) * (1 - q) * p.x + 2 * (1 - q) * q * qx + q * q * ex, y: (1 - q) * (1 - q) * p.y + 2 * (1 - q) * q * qy + q * q * ey });
+        const bw = Math.max(1.2 / res, w0 * 0.34 * (1 - t * 0.5)), snowW = side < 0 ? clamp(T.snow * R() * 1.2 - 0.5) : 0;
+        for (let q = 0; q < 3; q++) { const A = pt(q / 3), E = pt((q + 1) / 3); m.lineWidth = bw * (1 - q * 0.3); m.beginPath(); m.moveTo(A.x, A.y); m.lineTo(E.x, E.y); m.stroke(); }
+        const nT = Math.max(2, Math.round(len / (tuft * 1.1)));
+        for (let k = 0; k < nT; k++) { const q = pt(0.3 + 0.7 * (k + R() * 0.6) / nT); spray(q.x, q.y, tuft * (0.65 + 0.7 * R()) * (1 - 0.35 * t), side < 0 ? snowW : snowW * 0.3); }
+      }
+      if (R() < 0.5) spray(p.x, p.y + w0 * 0.2, tuft * 0.8, T.snow * R() * 0.6);
+    }
+    const tip = spine(1); spray(tip.x, tip.y, tuft * 1.1, T.snow * R());
+  },
+  tintBranches() {
+    const T = this.treeSeason(), base = shade([20, 34, 32], [0, 0.7, 0.7]), snowC = shade(SNOW, [0, 0.5, 0.85]), sc = this.scrB.getContext('2d');
+    for (const b of this.brs) {
+      const o = b.out.getContext('2d'), top = mix(base, L.u, 0.14), bot = mix(base, [2, 5, 8], 0.35);
+      o.setTransform(1, 0, 0, 1, 0, 0); o.globalAlpha = 1; o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, b.bw, b.bh); o.drawImage(b.mask, 0, 0);
+      o.globalCompositeOperation = 'source-in'; const g = o.createLinearGradient(0, 0, 0, b.bh); g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(bot)); o.fillStyle = g; o.fillRect(0, 0, b.bw, b.bh);
+      o.globalCompositeOperation = 'source-atop';
+      if (T.snow > 0) { sc.globalCompositeOperation = 'source-over'; sc.clearRect(0, 0, b.bw, b.bh); sc.drawImage(b.snow, 0, 0); sc.globalCompositeOperation = 'source-in'; sc.fillStyle = rgb(snowC, 0.9); sc.fillRect(0, 0, b.bw, b.bh); o.drawImage(this.scrB, 0, 0); }
+      o.globalCompositeOperation = 'source-over';
+    }
+  },
+  BR_P: 210, FORCE_F: { perch: 0.4, shed: 0.4, branch: 0.3 },
+  brPlan(slot) {                                                     // what the foreground holds for a stretch of a few minutes: sometimes nothing, so the sky is left alone
+    if (this._pl && this._pl.slot === slot) return this._pl;
+    const h = i => hash1(slot, 600 + i), force = this.FORCE_F[PV.moment] != null, items = [], n = (force || h(0) < 0.62) ? (h(1) < 0.3 ? 2 : 1) : 0, used = [], NS = this.BR_SIDES.length;
+    for (let j = 0; j < n; j++) { let side = Math.floor(h(2 + j) * NS) % NS; if (used.includes(side)) side = (side + 2) % NS; if (force && j === 0) side = 1; used.push(side); items.push({ spr: Math.floor(h(5 + j) * this.brs.length) % this.brs.length, side, sc: 0.8 + 0.4 * h(8 + j), jit: (h(11 + j) - 0.5) * 0.3, ph: h(14 + j) * TAU, flip: h(17 + j) < 0.5 ? 1 : -1 }); }
+    const tA = PV.moment === 'perch' ? 0.34 : 0.3 + 0.12 * h(20), bird = (PV.moment === 'perch' || h(22) < 0.4) ? { kind: ['raven', 'jay', 'junco'][Math.floor(h(23) * 3) % 3], tA, tL: tA + (PV.moment === 'perch' ? 50 : 24 + 26 * h(21)) / this.BR_P, from: h(24) * TAU } : null;
+    return (this._pl = { slot, items, bird, shed: PV.moment === 'shed' ? 0.4 : h(25) < 0.55 ? 0.3 + 0.4 * h(26) : -1 });
+  },
+  drawBranches(t) {
+    this.perchLive = false;
+    if (this.landA < 0.01) return;
+    const P = this.BR_P, ff = this.FORCE_F[PV.moment], tt = ff != null ? ff * P + (PV.moment === 'shed' ? t % 6 : t) : t, slot = Math.floor(tt / P), f = (tt - slot * P) / P, pl = this.brPlan(slot);
+    const e1 = smooth(0, 0.07, f) * (1 - smooth(0.93, 1, f)), env = e1 * this.landA; if (env < 0.01 || !pl.items.length) return;
+    const c = ctx, sway = (0.012 + clamp(S.wx.wind / 30) * 0.03) * Ambient.gust(t), snowOK = S.look.snowTrees && S.snowpack > 0.1 && S.wx.precip !== 'rain' && S.wx.temp < 42, zp = project([0, 0, 1], {}) || { x: cx, y: SKY_CY };
+    const fl = 2.4 / P, bd = pl.bird, birdOK = bd && !Fauna.quiet() && L.alt > -2 && L.darkness < 0.85;
+    const shedAt = []; if (pl.shed >= 0 && snowOK) shedAt.push(pl.shed); if (bd && birdOK && snowOK) shedAt.push(bd.tL);
+    const impulses = []; if (bd && birdOK) impulses.push([bd.tA, 0.018], [bd.tL, 0.045]); for (const s of shedAt) impulses.push([s, 0.03]);
+    let xf0 = null;
+    pl.items.forEach((it, j) => {
+      const b = this.brs[it.spr], sd = this.BR_SIDES[it.side], sc = it.sc / b.res, ang0 = sd.ang + it.jit;
+      let bounce = 0; for (const [tf, A] of impulses) { const ts = (f - tf) * P; if (ts > 0 && ts < 6) bounce += A * Math.exp(-ts / 1.4) * Math.sin(ts * 9); }
+      const ang = ang0 + bounce + Math.sin(t * 0.45 + it.ph) * sway, slide = (1 - e1) * 0.28 * H, sy = Math.cos(sd.ang) >= 0.2 ? 1 : Math.cos(sd.ang) <= -0.2 ? -1 : it.flip;
+      const ax = sd.fx * W - Math.cos(ang0) * slide, ay = sd.fy * H - Math.sin(ang0) * slide, ca = Math.cos(ang), sa = Math.sin(ang);
+      c.save(); c.globalAlpha = env; c.translate(ax, ay); c.rotate(ang); c.scale(sc, sc * sy); c.drawImage(b.out, -b.ox, -b.oy); c.restore();
+      const xf = (px, py) => [ax + sc * (px * ca - py * sy * sa), ay + sc * (px * sa + py * sy * ca)];     // sprite-local (relative to its origin) -> screen
+      if (j === 0) xf0 = { xf, b, sc };
+    });
+    if (!xf0) return;
+    const { xf, b } = xf0, [pxx, pyy] = xf(b.perch[0], b.perch[1]);
+    for (const s of shedAt) {                                         // a load of snow lets go: chunks and powder stream down toward us from the zenith
+      const ts = (f - s) * P; if (ts < 0 || ts > 3.6) continue;
+      const col = shade(SNOW, [0, 0.4, 0.9]);
+      for (let i = 0; i < 22; i++) {
+        const r1 = hash1(i, 3100 + slot), r2 = hash1(i + 60, 3100 + slot), sp = b.spine[Math.min(14, 5 + (r1 * 10 | 0))], [x0, y0] = xf(sp[0] + (r2 - 0.5) * 30, sp[1] + (r1 - 0.5) * 24);
+        let dx = x0 - zp.x, dy = y0 - zp.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+        const tau = ts * (0.85 + 0.4 * r2), d = 0.5 * 0.2 * H * tau * tau * (0.6 + r1), r = H * (0.004 + 0.007 * r1) * (1 + 1.4 * tau), a = (1 - tau / 3.6) * Math.min(1, tau * 8) * 0.85 * env;
+        if (a < 0.02) continue; c.fillStyle = rgb(col, a); c.beginPath(); c.arc(x0 + dx * d + (r2 - 0.5) * 6 * tau, y0 + dy * d + tau * tau * 0.03 * H, r, 0, TAU); c.fill();
+        if (i % 3 === 0) { c.fillStyle = rgb(col, a * 0.22); c.beginPath(); c.arc(x0 + dx * d * 0.8, y0 + dy * d * 0.8, r * 3.2, 0, TAU); c.fill(); }
+      }
+    }
+    if (birdOK) {
+      const sz = bd.kind === 'raven' ? 0.09 : bd.kind === 'jay' ? 0.068 : 0.054, fs = bd.kind === 'raven' ? 0.066 : bd.kind === 'jay' ? 0.05 : 0.04;
+      const o1 = [pxx + Math.cos(bd.from) * 0.7 * H, pyy + Math.sin(bd.from) * 0.55 * H], o2 = [pxx + Math.cos(bd.from + 1.9) * 0.8 * H, pyy + Math.sin(bd.from + 1.9) * 0.6 * H - 0.1 * H];
+      c.save(); c.globalAlpha = Math.min(1, env * 2);
+      if (f >= bd.tA && f < bd.tL) {                                   // perched: looks about, flicks its tail
+        this.perchLive = true; const ps = (f - bd.tA) * P, face = Math.sin(ps * 0.13 + bd.from) > -0.3 ? (o1[0] > pxx ? 1 : -1) : (o1[0] > pxx ? -1 : 1);
+        this.drawPerched(c, pxx, pyy, sz * H, face, bd.kind, 0.5 + 0.5 * Math.sin(ps * 0.9), Math.max(0, Math.sin(ps * 1.7 + 2) - 0.7) * 3.3);
+      } else if ((f >= bd.tA - fl && f < bd.tA) || (f >= bd.tL && f < bd.tL + fl)) {
+        const arr = f < bd.tA, u = arr ? (f - (bd.tA - fl)) / fl : (f - bd.tL) / fl, ue = arr ? 1 - Math.pow(1 - u, 2) : u * u, A0 = arr ? o1 : [pxx, pyy], A1 = arr ? [pxx, pyy] : o2;
+        const x = lerp(A0[0], A1[0], ue), y = lerp(A0[1], A1[1], ue) - Math.sin(PI * ue) * 0.07 * H, face = A1[0] >= A0[0] ? 1 : -1;
+        drawRaven(c, x, y, fs * H, face, t * 14);
+      }
+      c.restore();
+    }
+  },
+  drawPerched(c, x, y, s, face, kind, head, tail) {                 // a small bird on the bough, feet at (x, y)
+    const body = kind === 'jay' ? animalCol([40, 62, 118]) : kind === 'junco' ? animalCol([88, 90, 100]) : animalCol([26, 26, 34]), dk = kind === 'jay' ? animalCol([20, 24, 34]) : body, belly = kind === 'junco' ? animalCol([226, 226, 230]) : body;
+    c.save(); c.translate(x, y); c.scale(face * s, s); c.fillStyle = rgb(body); c.strokeStyle = rgb(dk); c.lineCap = 'round';
+    c.save(); c.translate(-0.26, -0.2); c.rotate(tail * 0.2); c.beginPath(); c.moveTo(0, -0.05); c.lineTo(-0.5, 0.2); c.lineTo(-0.42, 0.3); c.lineTo(0.02, 0.08); c.closePath(); c.fill(); c.restore();
+    c.beginPath(); c.ellipse(0, -0.3, 0.36, 0.21, -0.3, 0, TAU); c.fill();
+    if (kind === 'junco') { c.fillStyle = rgb(belly); c.beginPath(); c.ellipse(0.06, -0.24, 0.24, 0.1, -0.15, 0, TAU); c.fill(); }
+    c.fillStyle = rgb(kind === 'jay' ? dk : body); c.beginPath(); c.arc(0.3 + head * 0.03, -0.52, 0.14, 0, TAU); c.fill();
+    if (kind === 'jay') { c.beginPath(); c.moveTo(0.22, -0.6); c.lineTo(0.12, -0.84); c.lineTo(0.34, -0.66); c.closePath(); c.fill(); }
+    c.fillStyle = rgb(dk); c.beginPath(); c.moveTo(0.42 + head * 0.03, -0.56); c.lineTo(0.6 + head * 0.03, -0.5); c.lineTo(0.42 + head * 0.03, -0.46); c.closePath(); c.fill();
+    c.lineWidth = 0.025; c.beginPath(); c.moveTo(0.02, -0.12); c.lineTo(0.02, 0); c.moveTo(0.12, -0.12); c.lineTo(0.12, 0); c.stroke();
+    c.restore();
+  },
+
+  // ---------------------------------------------------------------- the skyline: distant mountains, a far and a near treeline, a few tall treetops. Only when the camera leans.
+  buildSkyline() {
+    const N = 1440, R = rngFor('upskyline'), env = az => 0.3 + 0.7 * Math.exp(-Math.pow(wrap180(az - 270), 2) / (2 * 55 * 55)), sk = this.sk = { N, mtn: new Float32Array(N), far: new Float32Array(N), near: new Float32Array(N), heroes: [] };
+    const peaks = [[262, 15, 8], [247, 12.4, 6], [281, 11.6, 7], [48, 9, 10], [110, 8, 11], [168, 10, 9], [330, 7.4, 12], [205, 9, 8]];
+    for (let i = 0; i < N; i++) {
+      const az = i * 360 / N; let m = 4.6 + 4.4 * env(az) * fbm(az * 0.05 + 3, 71, 4);
+      for (const [a, h, w] of peaks) { const d = Math.abs(wrap180(az - a)) / w; if (d < 1) m = Math.max(m, 4.6 + (h - 4.6) * Math.pow(1 - d, 1.15) * (0.82 + 0.18 * noise1(az * 0.9, 5))); }
+      sk.mtn[i] = m + (noise1(az * 1.7, 19) - 0.5) * 0.8 * (m > 5 ? 1 : 0.3);
+    }
+    const trees = (arr, count, hMin, hMax, wMin, wMax, base) => {
+      arr.fill(base);
+      for (let k = 0; k < count; k++) {
+        const az = R() * 360, h = hMin + (hMax - hMin) * Math.pow(R(), 1.3), w = wMin + (wMax - wMin) * R(), i0 = Math.floor((az - w) * N / 360), i1 = Math.ceil((az + w) * N / 360);
+        for (let i = i0; i <= i1; i++) { const d = Math.abs(i * 360 / N - az) / w, e = base + (h - base) * Math.pow(Math.max(0, 1 - d), 0.9) * (1 - 0.12 * ((i % 3) / 2)), ii = ((i % N) + N) % N; if (e > arr[ii]) arr[ii] = e; }
+      }
+    };
+    trees(sk.far, 260, 3.4, 6, 0.9, 1.8, 2.2); trees(sk.near, 170, 4.4, 8.2, 1.3, 2.8, 2.4);
+    const near = this.trees ? this.trees.map((s, i) => i).filter(i => !this.trees[i].far) : [];   // tall treetops reuse the canopy trees painted for this view
+    for (let k = 0; k < 3 && near.length; k++) sk.heroes.push({ ti: near[(k * 2 + 1) % near.length], az: (k * 120 + 25 + R() * 70) % 360, el: 15 + R() * 8, base: 1.5 });
+  },
+  drawSkyline(t) {                                                   // a strip along the bottom: ridge and treeline laid out by true azimuth (so they line up with the sun, moon and stars) on a gentle flat baseline.
+    // (A true projection would wrap the whole horizon into a bowl round the frame; a strip keeps the sky open.)
+    const vis = this.landA * (1 - smooth(76, 86, cam.alt)); if (vis < 0.01 || !this.sk) return;
+    const c = this.cbc, ch = cam.heading, sk = this.sk, N = sk.N, P = {}, yh = horizonY(), kdeg = 2 * RSKY / (1 + Math.cos(cam.alt * RAD)) * RAD, y0e = Math.max(0, Math.min(H, yh - 0.42 * H));
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, y0e, W, H - y0e);        // drawn whole on a buffer, then faded as one piece (so layers never show through each other)
+    const lut = (arr, az) => { const x = (((az % 360) + 360) % 360) * N / 360, i = Math.floor(x), f = x - i; return lerp(arr[i % N], arr[(i + 1) % N], f); };
+    const pts = [];                                                   // x for each azimuth step, true to the projection
+    for (let az = ch - 82; az <= ch + 82; az += 0.4) if (project(vecOf(0, az * RAD), P)) pts.push([az, P.x]);
+    if (pts.length < 8) return;
+    for (const sd of [-1, 1]) {                                      // the true horizon turns away before the screen edge: carry the strip on to it at the same pace
+      const e = sd < 0 ? pts[0] : pts[pts.length - 1], q = sd < 0 ? pts[3] : pts[pts.length - 4], dx = (e[1] - q[1]) / (e[0] - q[0]) * 0.4;
+      for (let i = 1, x = e[1]; sd < 0 ? x > -60 : x < W + 60; i++) { x = e[1] + sd * dx * i; const pt = [e[0] + sd * 0.4 * i, x]; if (sd < 0) pts.unshift(pt); else pts.push(pt); if (i > 400) break; }
+    }
+    const base = x => yh - 0.05 * H * Math.pow((x - cx) / (0.5 * W), 2);       // very slightly higher toward the sides
+    const strip = (arr, add, sc) => {
+      const pth = new Path2D(); let y0 = 1e9;
+      pts.forEach(([az, x], i) => { const y = base(x) - (lut(arr, az) * sc + add) * kdeg; i ? pth.lineTo(x, y) : pth.moveTo(x, y); y0 = Math.min(y0, y); });
+      pth.lineTo(pts[pts.length - 1][1], H + 40); pth.lineTo(pts[0][1], H + 40); pth.closePath(); return { pth, y0 };
+    };
+    c.save();
+    const hz = L.hazeAmt, snowTop = mix(shade(SNOW, [0, 0.4, 0.9]), ALPEN, L.alpStr * 0.75), rock = shade([84, 90, 104], [0, 0.3, 0.6]), mtnA = 0.42 + 0.4 * hz;
+    { const s = strip(sk.mtn, 0, 1.2), g = c.createLinearGradient(0, s.y0, 0, s.y0 + 0.2 * H);                   // distant peaks: snow above, rock and haze below
+      g.addColorStop(0, rgb(aer(snowTop, mtnA * 0.7))); g.addColorStop(0.2, rgb(aer(mix(snowTop, rock, 0.55), mtnA))); g.addColorStop(0.6, rgb(aer(rock, mtnA + 0.1))); g.addColorStop(1, rgb(aer(rock, mtnA + 0.2))); c.fillStyle = g; c.fill(s.pth); }
+    { const s = strip(sk.far, 0, 1); c.fillStyle = rgb(aer(shade([24, 40, 40], [0, 0.7, 0.7]), 0.3 + hz * 0.4)); c.fill(s.pth); }
+    for (const hr of sk.heroes) {                                    // tall firs and pines standing above the near treeline (the canopy trees painted for this view)
+      const s = this.trees[hr.ti]; if (!s || !s.ready || Math.abs(wrap180(hr.az - ch)) > 70 || !project(vecOf(0, hr.az * RAD), P)) continue;
+      const g = hr.el * kdeg / (s.L * s.res), x = P.x, y = base(x) + 0.5 * kdeg;
+      c.save(); c.translate(x, y); c.scale(g, g); c.drawImage(s.out, -s.ax, -s.ay); c.restore();
+    }
+    { const s = strip(sk.near, 0, 1), g = c.createLinearGradient(0, s.y0, 0, H), top = shade([18, 30, 30], [0, 0.7, 0.7]); g.addColorStop(0, rgb(aer(mix(top, L.u, 0.1), 0.12))); g.addColorStop(1, rgb(scl(top, 0.6))); c.fillStyle = g; c.fill(s.pth); }
+    c.restore();
+    ctx.save(); ctx.globalAlpha = vis; ctx.drawImage(this.cb, 0, y0e, W, H - y0e, 0, y0e, W, H - y0e); ctx.restore();
+  },
+  drawLand(t) { this.drawSkyline(t); this.drawBranches(t); },
+});
 
 // =====================================================================
 //  WEST VIEW — Cascade peaks (Phase 3), winter. Heading 270. The sun sets here:
@@ -3484,9 +4014,11 @@ function drawIce() {
 }
 
 const Precip = {
-  parts: [],
+  parts: [], rad: [],
+  upW() { return smooth(34, 56, cam.alt); },                         // how far the camera looks up: then flakes and drops come down from the point overhead, toward us
   update(dt) {
     const wx = S.wx, kind = wx.precip, want = kind === 'none' ? 0 : Math.round(wx.intensity * (kind === 'snow' ? 900 : 650) * W / 1920);
+    if (this.upW() > 0.02 || this.rad.length) this.updateRad(dt, kind, Math.round(want * 1.1));
     while (this.parts.length < want) this.parts.push(this.spawn(true, kind));
     if (this.parts.length > want) this.parts.length = Math.max(want, this.parts.length - Math.ceil(dt * 200));
     const wnd = windX(), N = VIEW, yW = N.G.yW;
@@ -3506,7 +4038,41 @@ const Precip = {
     return { kind, z, x: Math.random() * W * 1.1 - 0.05 * W, y: anywhere ? Math.random() * H : -0.03 * H - Math.random() * 0.05 * H,
       ph: Math.random() * TAU, land: z < 0.35 ? yW + Math.random() * 0.02 * H : lerp(yW, H * 1.03, (z - 0.35) / 0.65) };
   },
+  updateRad(dt, kind, want) {
+    if (kind === 'none') want = 0; const arr = this.rad;
+    while (arr.length < want) arr.push(this.radNew(kind, true));
+    if (arr.length > want) arr.length = Math.max(want, arr.length - Math.ceil(dt * 200));
+    for (const p of arr) { if (p.kind !== kind) { Object.assign(p, this.radNew(kind, false)); continue; } p.age += dt / p.T; if (p.age >= 1) Object.assign(p, this.radNew(kind, false)); }
+  },
+  radNew(kind, anywhere) {                                           // x: how far to the side (m), phi: which way, T: seconds from high above to level with us
+    const snow = kind === 'snow';
+    return { kind, age: anywhere ? Math.random() : 0, x: (snow ? 0.5 : 0.6) + (snow ? 7 : 9) * Math.pow(Math.random(), 1.6), phi: Math.random() * TAU, ph: Math.random() * TAU, T: (snow ? 7 : 0.9) * (0.75 + 0.5 * Math.random()) };
+  },
+  drawRad(k) {                                                       // falling things seen from below: they start as specks at the zenith and sweep outward, growing as they near
+    if (!this.rad.length) return;
+    const snow = this.rad[0].kind === 'snow', wx = S.wx, toward = (wx.windDir + 180) * RAD, wms = wx.wind * 0.447, vx = Math.sin(toward), vy = Math.cos(toward);
+    const Ymax = snow ? 12 : 30, Ymin = 0.35, D = wms * (snow ? 7 : 0.9) * (snow ? 0.3 : 0.5), P = {}, Q = {}, b = [[], [], [], []], col = snow ? shade([245, 248, 255], [0, 0.4, 0.9]) : mix(L.h, [200, 210, 225], 0.4);
+    for (const p of this.rad) {
+      const a = p.age, y = Ymax * (1 - a) + Ymin * a, X = p.x * Math.cos(p.phi) + vx * D * (a - 0.55) + (snow ? Math.sin(a * 14 + p.ph) * 0.12 : 0), Y = p.x * Math.sin(p.phi) + vy * D * (a - 0.55);
+      const r3 = Math.hypot(X, Y, y), near = clamp(1.4 / r3), v = [X / r3, Y / r3, y / r3];
+      if (!project(v, P)) continue; if (P.x < -20 || P.x > W + 20 || P.y < -20 || P.y > H + 20) continue;
+      const bi = near < 0.12 ? 0 : near < 0.3 ? 1 : near < 0.6 ? 2 : 3;
+      if (snow) b[bi].push(P.x, P.y, (1.3 + 9 * Math.pow(near, 1.1)) * HS);
+      else { const a2 = Math.max(0, a - 0.03), y2 = Ymax * (1 - a2) + Ymin * a2, X2 = p.x * Math.cos(p.phi) + vx * D * (a2 - 0.55), Y2 = p.x * Math.sin(p.phi) + vy * D * (a2 - 0.55), r2 = Math.hypot(X2, Y2, y2); if (project([X2 / r2, Y2 / r2, y2 / r2], Q)) b[bi].push(P.x, P.y, Q.x, Q.y); }
+    }
+    const A = [0.42, 0.6, 0.8, 0.95];
+    for (let i = 0; i < 4; i++) {
+      const q = b[i]; if (!q.length) continue; ctx.beginPath();
+      if (snow) { for (let j = 0; j < q.length; j += 3) { ctx.moveTo(q[j] + q[j + 2], q[j + 1]); ctx.arc(q[j], q[j + 1], q[j + 2], 0, TAU); } ctx.fillStyle = rgb(addc(col, [20, 20, 25]), A[i] * k); ctx.fill(); }
+      else { for (let j = 0; j < q.length; j += 4) { ctx.moveTo(q[j], q[j + 1]); ctx.lineTo(q[j + 2], q[j + 3]); } ctx.strokeStyle = rgb(col, (0.14 + 0.1 * i) * k); ctx.lineWidth = (0.9 + 0.5 * i) * HS; ctx.stroke(); }
+    }
+  },
   draw() {
+    const w = this.upW();
+    if (w < 0.98) this.drawVert(1 - w);
+    if (w > 0.02) this.drawRad(w);
+  },
+  drawVert(k) {
     if (!this.parts.length) return;
     const snow = this.parts[0].kind === 'snow', col = snow ? shade([245, 248, 255], [0, 0.4, 0.9]) : mix(L.h, [200, 210, 225], 0.4);
     const buckets = [[0, 0.45], [0.45, 0.75], [0.75, 1.01]];
@@ -3515,11 +4081,11 @@ const Precip = {
       if (snow) {
         const r = (1.1 + 3.4 * zm * zm) * HS;
         for (const p of this.parts) if (p.z >= z0 && p.z < z1) { ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, r, 0, TAU); }
-        ctx.fillStyle = rgb(addc(col, [20, 20, 25]), 0.45 + 0.5 * zm); ctx.fill();
+        ctx.fillStyle = rgb(addc(col, [20, 20, 25]), (0.45 + 0.5 * zm) * k); ctx.fill();
       } else {
         const wnd = windX() * 0.006 / (0.6 + 0.9 * zm), len = (0.012 + 0.03 * zm) * H;
         for (const p of this.parts) if (p.z >= z0 && p.z < z1) { ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - wnd * len, p.y - len); }
-        ctx.strokeStyle = rgb(col, 0.18 + 0.3 * zm); ctx.lineWidth = (1 + 1.4 * zm) * HS; ctx.stroke();
+        ctx.strokeStyle = rgb(col, (0.18 + 0.3 * zm) * k); ctx.lineWidth = (1 + 1.4 * zm) * HS; ctx.stroke();
       }
     }
   },
@@ -3668,15 +4234,15 @@ const SkyClouds = {
       c.a = c.a == null ? (i < n ? 1 : 0) : lerp(c.a, i < n ? 1 : 0, Math.min(1, dt * 0.1));
     });
   },
-  draw() {
-    const f = BASIS.f, sizeK = RSKY / (0.58 * H), tmp = {};
+  draw(k) {
+    const f = BASIS.f, sizeK = RSKY / (0.58 * H), tmp = {}; k = k == null ? 1 : k;
     for (const c of this.list) {
       if (c.a < 0.01) continue;
       const v = vecOf(c.el * RAD, c.az * RAD), d = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
       if (!project(v, tmp)) continue;
       const s = clamp(2 / (1 + d), 1, 1.3) * sizeK, w = c.tint.width * s;
       if (tmp.x < -w || tmp.x > W + w || tmp.y < -c.tint.height * s || tmp.y > H + c.tint.height * s) continue;
-      ctx.globalAlpha = c.a * (0.75 + 0.25 * S.wx.cover);
+      ctx.globalAlpha = k * c.a * (0.75 + 0.25 * S.wx.cover);
       ctx.save(); ctx.translate(tmp.x, tmp.y); ctx.scale(s, s); ctx.drawImage(c.tint, -c.tint.width / 2, -c.tint.height * 0.6); ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -3685,7 +4251,7 @@ const SkyClouds = {
 
 function skyPass(t) {                                               // the whole sky for the current camera (cam, BASIS, RSKY, SKY_CY)
   if (NOSKY) return;
-  const c = ctx, alt = cam.alt, yh = horizonY(), wu = clamp((alt - 30) / 60);     // wu: how far the camera has tilted toward the zenith
+  const c = ctx, alt = cam.alt, yh = horizonY(), wu = clamp((alt - 30) / 26);     // wu: how far the camera has tilted toward the zenith (the up view stays all sky however it leans)
   const rel = wrap180(S.sun.az - cam.heading), arel = wrap180(rel + 180);
   if (wu < 0.999) {                                                 // horizon sky: bands that follow the horizon, glow toward the sun and the opposite arch
     const top = -0.04 * H + cam.dy, g = c.createLinearGradient(0, top, 0, yh);
@@ -3731,19 +4297,19 @@ function skyPass(t) {                                               // the whole
   const rk = SKYRAYS == null ? (VIEW.hasRays ? 1 : 0) : SKYRAYS;
   if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);   // Christmas Eve: the sleigh crosses the sky, whichever way we are facing
-  SkyClouds.draw();
-  if (wu > 0.01) Up.drawDepth(t, wu);                               // up view: sunlit cloud undersides, cirrus, birds
+  if (wu < 0.999) SkyClouds.draw(1 - wu);                           // the up view paints its own layered clouds in their place
+  if (wu > 0.01) Up.drawSkyLife(t, wu);                             // up view: layered clouds, sun breaks, halo, cirrus, aircraft, birds
   if (L.oc > 0.35) {                                                // overcast deck
     const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
     if (wu < 0.999 && yh > 0) {
       const g = c.createLinearGradient(0, 0, 0, yh); g.addColorStop(0, rgb(col, a)); g.addColorStop(0.7, rgb(col, a * 0.6)); g.addColorStop(1, rgb(col, 0));
       c.globalAlpha = 1 - wu; c.fillStyle = g; c.fillRect(0, 0, W, yh);
     }
-    if (wu > 0.001) { c.globalAlpha = wu; c.fillStyle = rgb(col, a); c.fillRect(0, 0, W, H); }
+    if (wu > 0.001) { c.globalAlpha = wu; c.fillStyle = rgb(col, a * (1 - 0.72 * wu)); c.fillRect(0, 0, W, H); }   // up view: the layered formations carry the overcast, so the sky is not one flat wash
     c.globalAlpha = 1;
   }
   Sky.drawBolt();
-  // up view is open sky: no canopy or ground reference (Up.drawGround is kept for later use but not called)
+  if (wu > 0.01) Up.drawLand(t);                                    // up view: skyline and foreground boughs, only once the camera has settled there
 }
 
 function setView(v) { VIEW = v; RSKY = (v.rsky || 0.58) * H; pxPerDeg = RSKY * RAD; }
@@ -3764,7 +4330,7 @@ Object.assign(Director, {
   minDwellMs() { return PV.dwell != null ? PV.dwell * 500 : 3 * 60e3; },
   main() { return this.state === 'move' ? this.next : this.cur; },
   active() { return this.next ? this.chain : [this.cur]; },
-  ready(v) { return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty; },
+  ready(v) { return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty && !(v.paintQ && v.paintQ.length); },
   isSide(v) { return v.id !== 'up' && v.id !== 'down'; },
   ease() { const p = this.p; return p * p * p * (p * (6 * p - 15) + 10); },
   anchor() {                                                        // the clock stays put while the world turns, and glides to the new view's spot
@@ -3789,7 +4355,7 @@ Object.assign(Director, {
     for (const f of Fauna.list) if (!f.done) set.add(f.view);
     for (const e of S.events) if ((e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') && ms >= e.start && ms <= e.start + e.dur) set.add('east');
     if (Actors.list.some(a => a.kind === 'santa' && !a.done)) { set.add('north'); set.add('up'); }   // the sleigh is best watched from the lake or the zenith view: stay there until it has crossed
-    if (Up.birdFlight(ms)) set.add('up');                              // a flight of birds crossing the zenith view
+    if (Up.noteworthy(ms)) set.add('up');                              // something overhead worth watching: a soaring eagle, a flock, a balloon, a satellite, the sun breaking through
     return set;
   },
   leadMs(e, fromId) {                                               // how early to set off: the time the turn takes plus 20-40 s of margin, different for every event so it never feels mechanical
@@ -3824,6 +4390,13 @@ Object.assign(Director, {
     if (S.season === 'winter') add('down', 1.2 * (1 - night * 0.5), 'hibernation');
     if (wx.precip === 'rain' && S.soilWet > 0.05) add('down', 2.5 * wx.intensity, 'rain soaking in');
     if (S.snowpack > 0.1 && wx.temp > 38) add('down', 3 * clamp((wx.temp - 38) / 10), 'snowmelt');
+    {                                                                                                              // the sky overhead: flat overcast is not worth a look; weather, light and rare events are
+      const flat = smooth(0.5, 0.88, L.oc) * (1 - 0.55 * (wx.precip === 'snow' ? clamp(wx.intensity * 1.5) : 0));
+      sc.up -= 3.4 * flat;
+      for (const it of Up.interests(ms)) add('up', it.w, it.why);
+      if (wx.precip === 'snow') add('up', 1.6 * clamp(wx.intensity * 1.5), 'snow falling toward us');
+      if (L.glowStr > 0.45 && wx.cover > 0.2 && wx.cover < 0.85) add('up', 3 * L.glowStr * Math.min(1, (wx.cover - 0.15) * 3), 'lit clouds');
+    }
     for (const e of S.events) {                                                                                    // a scheduled event about to begin: be there first
       const v = this.EV_VIEW[e.kind]; if (!v || !this.views[v] || ms >= e.start || ms < e.start - this.leadMs(e, this.cur ? this.cur.id : 'north')) continue;
       if (['raven', 'hawk', 'deerS', 'owlW', 'deer', 'owl', 'eagle', 'swans'].includes(e.kind) && (wx.intensity > 0.55 || wx.thunder || wx.fog > 0.6 || wx.wind > 25)) continue;     // wildlife stays home in storms
@@ -3838,7 +4411,7 @@ Object.assign(Director, {
   // ---- choose and move
   evaluate(ms) {
     const { sc, sp, why } = this.score(ms); this.scores = sc; this.special = sp; this.why = why;
-    const act = this.activity(ms), cur = this.cur.id, cap = PV.dwell != null ? PV.dwell * 1500 : 5 * 60e3;
+    const act = this.activity(ms), cur = this.cur.id, cap = PV.dwell != null ? PV.dwell * 1500 : (cur === 'up' && Up.rare(ms) ? 9 : 5) * 60e3;    // a rare sight overhead earns a longer look
     const rec = id => { const d = this.lastLeft[id] == null ? null : ms - this.lastLeft[id]; return d == null ? -2 : 5 * Math.exp(-d / (25 * 60e3)) - Math.min(3, d / (20 * 60e3)); };   // just visited: less interesting; not seen for a while: curiosity grows
     const hist = id => 1.2 * this.history.filter(h => h === id).length;                                           // the last few stops weigh on a view a little more
     let best = null, bv = -1e9;
