@@ -1,58 +1,346 @@
-# Phase1
+# Phase 1 — Stabilize and master the winter world
 
-Refinement pass after build phases 1–7. Goal: make the existing world feel alive this winter, using what is already built. Read DESIGN.md for the full spec; this file sets scope and order only.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; art milestones P1-07..P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
-## Ground rules
+## Scope and priorities
 
-- Work in the existing single HTML file. Reuse the existing world state, renderer, weather engine, ground state and director. No new dependencies, no rewrites.
-- Do one session at a time (A, then B, then C). Stop after each session so it can be checked on the TV before the next starts.
-- Winter only. Do not build spring, summer or autumn content in this phase.
-- No travel, trip, or close-up town work.
-- Keep everything that works today: clock readability and contrast floor, 8 pm dim and 8:30 pm near-black, burn-in drift, weather fallback, cached state, all existing preview parameters.
-- Sizes follow DESIGN.md (80" TV viewed from 12 ft): animals and props at least 4–5% of screen height, no hairlines.
-- Performance stays at capped resolution and around 30 fps.
-- Add a preview parameter only when it is needed to test something below.
+Winter only. Performance is the primary engineering gate; offline-first distribution and multi-PC safety are in scope. Fix existing defects and establish reliable shared foundations; no persistent animal families, season expansion, map-based travel or complete Phase 2 scene redesign yet. Existing useful systems must stay. Keep the shared horizon/sky/edge geometry, procedural Canvas architecture, all preview controls, weather fallback and OLED protection. No clock or reserved clock space. No visible human figures. Each session handles one coherent queue item, with shared-code changes allowed when required by the item. Audit first, skip only after evidence and owner acceptance where visual. Do not enlarge East or reintroduce Up trees contrary to revised design.
 
-## Session A: turns that feel like turning your head
+## Baseline / status inherited from previous work
 
-The camera turns between views every few minutes, so this is the change seen most often.
+Previously reported done by owner/earlier sessions, not newly verified: shared sky and horizon across turns, winter ambient life (raven/hawk, South deer, dusk owl, tracks, freight headlight), December lights/Geminids and Santa in North, redesigned Up with layered clouds/boughs/lean skyline, Down cutaway, West woodland, director awareness and attention, shared ground state used by Up and Down. The current transition still visibly shears per owner, so previous "turns feel right" is not a pass. East composition and Up Santa visibility were not confirmed. No claim of 30 FPS or 24-hour stable run on actual TV. New clock removal supersedes earlier clock readability/contrast requirements.
 
-- One continuous sky across all compass views during a turn: no seam, no jump in color, clouds or stars. The sun and moon stay at their true bearings.
-- The horizon line stays at the same height through the whole turn.
-- Neighbouring views share edge geometry (ridgelines, tree lines, the shoreline) so the landscape is continuous, not two pictures sliding past each other.
-- Parallax stays consistent: far mountains move slowest, near trees fastest, using the same speeds in every turn.
-- Up and down tilts follow the same rules: the sky stays continuous when tilting up, and the ground line rises smoothly into the cutaway when tilting down.
-- Keep the existing 20–40 s eased turns and 3–8 min dwell.
+## Code audit handoff — recheck against working branch before edit
 
-Check: `?hour=16&weather=clear` and `?hour=21&moon=full`, then watch several turns in each direction, including up and down.
+Static inspection of supplied HTML confirms: `TUNE.dimStart=20`, `blackStart=23`; `frame()` runs full update/drawing preparation before near-black early return; `ClockFace.draw` used in normal and near-black frames, `clockAnchor` per view, `Director.anchor()` and attention avoidance; `Director.blit()` displaces 108 horizontal strips using screen-height-dependent offsets, causing plausible shear; `FoothillDeer.update` departure sets `face=-this.from` while position advances `+this.from`; `updateGround` backdates missing `snowT` and applies present weather to up to 72 hours of elapsed time; `East.update` creates `walkers`; `S.spawned` and `East.sched` retain dated event IDs without a found pruning operation; world update is per rendered frame; `SEASON_LOOK` only has winter. Existing sky/catalogue/Milky Way, weather/Kp cache, seeded events, cached views/sprites, shared light and ground, native Canvas and preview parameters are foundations. Static evidence, not runtime profiling or proof that every visible symptom has only one cause.
 
-## Session B: winter life in every view
+## Queue (in order; each gate independent)
 
-Quiet stretches should still have small, restrained motion. Spread it across views rather than concentrating it at the lake. Long calm periods remain normal.
+### P1-00 — Baseline and safety net
+- Inspect `git status`, actual entry file, current branch and existing local changes. Preserve owner work. Establish baseline file/version reference; do not create commits without permission.
+- Record existing storage keys and preview parameters. Use isolated browser profile/origin or explicit preview; never mutate the owner's saved world during tests. Record default cap and actual device/environment if accessible.
+- Add only lightweight opt-in diagnostics if needed: frame interval/processing time, p95 over bounded window, missed frames, cache builds, canvas count/dimensions, active particles/actors, current phase/transition, storage errors. No overlay normally. Do not introduce dependencies or extensive tooling.
+- Verify parse and open six baseline previews where available; record existing errors and known visual problems, not fake success. Collect representative timing in comparable conditions if trustworthy; headless software rendering labeled separately. Actual TV checks delegated to owner if unavailable.
+- Gate: baseline captured, relevant tests reproducible, save isolation known, no code changes except approved diagnostics. Do not block indefinitely on inaccessible TV; mark device acceptance pending.
 
-- Ambient motion in every view: wind in trees, snow blowing off ridgelines, chimney smoke in the valley, drifting snowfall when it's snowing.
-- Winter wildlife outside the lake: a raven or hawk crossing the valley, deer in the south foothills at dawn and dusk, an owl at dusk.
-- Animal tracks appear after fresh snow and fade over the following days.
-- The freight train's headlight crosses the valley a few times each night.
-- Activity follows time of day and weather. Less activity in storms and at night.
+### P1-01 — Clock removal, night timing and overlay cleanup
+- Remove normal and near-black clock/date drawing, per-view anchor/reserved-space and clock-specific attention avoidance, clock contrast/texture caching and dead references if safe. Preserve `SimClock`, date/astronomy, event/holiday/night scheduling, debug previews and shared color helpers used elsewhere. Search for all references before removing.
+- Set dimStart 22, blackStart 23; update comments. Smooth fade, stay near-black through midnight until civil dawn; verify before/after midnight and sunrise, not fixed 6am. Keep drift/OLED safeguards. No replacement overlay.
+- Checks: all six `?view=<id>&hour=12` and `&hour=21`; `?view=north&hour=21.5`, `22`, `22.5`, `23`, `23.5`, `0.5`; dawn preview date; director transition and `?debug=1` remains opt-in. Compare pinned vs director. Gate: no clock or reserved dead zone, internal schedule intact, correct night timing.
 
-Check: `?season=winter&hour=7`, `?season=winter&hour=17&weather=snow`, `?season=winter&hour=22`.
+### P1-02 — Transition geometry stabilization
+- Inspect `Director.renderMove`, `blit`, `drawLand`, front buffers, `camBasis`, `skyPass`. Replace screen-row-dependent shear for coherent land objects with intact layer/object movement; protect shared horizon/sky and edge geometry. Use minimal viable 2D solution now, not shared-map rewrite. If uniform layer translation loses some parallax, protect upright geometry first and disclose temporary trade-off; no crossfade-only shortcut that hides defects. Preserve intended smooth 20–40 s turns, ease and direction.
+- Vertical tilts must avoid stretching buildings/terrain; Up sky revealed, Down surface then cutaway. Check correct clipping, no gaps/duplicated edges or black flash. Sky/light/weather and actor states continue across transition; avoid double simulation in multiple draw passes.
+- Test adjacent cardinal turns both directions, 180° turns, cardinal→Up→cardinal, cardinal→Down→cardinal, Up↔Down, wrap 270°/0°, endpoints and midpoint. Use `?view=north&director=1&dwell=10&pan=6&debug=1` for rapid preview; normal-speed TV check mandatory. If deterministic pair forcing absent, add one preview-only control with documented syntax and no save writes. Capture at 0/25/50/75/100% and moving video where possible. Check trees, buildings, animals upright; horizon stable during pan; no jump at settle.
+- Gate: owner sees no diagonal pulling, squash, seam, duplicated landmarks or corrective snap at normal speed. Static code alone does not pass.
 
-## Session C: December events
+### P1-03 — Existing wildlife motion and human exclusion
+- Improve existing animal proportions, silhouettes, ground contact, clipping, idle posture and gait where feasible within budget. Fix confirmed `FoothillDeer` departure sign; audit other deer entry/exit/facing and gait for same class of bug. Move/facing consistent in both directions; maintain idle/grazing. Do not implement persistent registry yet.
+- Remove visible human/pedestrian spawn/draw/update in East and any visible skiers/occupants in all six views. Keep vehicles, buildings, lifts/tracks and human evidence. Preserve existing distant holiday sleigh exception only, no recognizable person. No unrelated town redesign.
+- Checks `?view=south&moment=deers` (allow arrival, idle, departure; audit preview end timing); `?view=north&moment=deer`, opposite directions and ordinary idle; East daytime long enough for prior walker interval; ski hill, vehicles, Santa. Gate: correct motion in both directions and no visible humans, no regressions in traffic/wildlife.
 
-These are time-limited, so they come before anything seasonal. An audit of index.html shows most of the original list already exists: Geminids (SHOWERS entry, peak Dec 14, up-view meteor multiplier, director scoring), December holiday lights on the north cabin and east town buildings, and a Christmas Eve Santa with a director cue. Do not rebuild any of that. Build or fix only the gaps below, in this order.
+### P1-04 — Shared ground and historical weather correctness
+- Audit all surfaces and read/write paths for `Ground`, `S.snowpack`, `S.soilWet`, frost, tracks, ice and season look. One helper for cover; local variation by exposure allowed, fixed snow on high peaks allowed. Order North shore/ice, South patchy slopes/sagebrush, East roofs/roads, West slopes; Down/Up stay consistent.
+- Fix fake tracks: null/missing snowfall timestamp must not default to recent snow; verify actual hourly snowfall and track eligibility. Do not manufacture history from stale or seasonal default. Current weather can accumulate real-time modeled effects with provenance. Preserve `snowT=0`/null distinctions; validate finite timestamps and bounds.
+- Resume: apply available observed hourly history chronologically to missing interval, do not apply current conditions retrospectively to all hours or silently discard long gaps. Existing forecast feed contains limited past hours; use suitable existing-service historical data if available/validated; otherwise explicit bounded modeled fallback, preserve known state, no false tracks. Handle timezone/DST, gaps, overlaps, duplicates, negative elapsed time, network failure, preview pins independently (snow pin must not accidentally prevent independent wet update). Retain save compatibility.
+- Checks all views `?snow=0` and `?snow=1`, independent `?wet=0` and `?wet=1`, snow→clear, rain/thaw, no verified snowfall, corrupt/absent/stale cache, restart after 24h and >72h via isolated fixtures, preview storage unchanged. Gate: consistent ground with no invented tracks, no old state loss, deterministic catch-up given same history.
 
-1. Night timing: the decision is dim at 8 pm and near-black at 11 pm. Set TUNE dimStart to 20 and blackStart to 23, fix the comment to match, and update DESIGN.md (it still says 8:30 pm near-black and that the TV is OLED; the TV is a QLED, so burn-in is a minor concern and the 11 pm near-black is for comfort, not panel protection).
-2. Santa is drawn only in the north view. Let him cross the sky in the up view too, and make the director cut to whichever view he is in while he is flying.
-3. Holiday lights appear only on the north cabin and east town. Add them to the west and south cabins, and remove them automatically after the holiday window.
-4. Director: give the east (valley) view a clear December-evening boost beyond the existing 1.6× town-lights factor, so the town is seen at dusk on most December evenings.
+### P1-05 — Near-black and lifecycle efficiency
+- Move expensive scene updates/cache refreshes/particles/attention/director work behind early near-black decision when fully dark. Preserve clock/time (internal only), weather/ground and needed celestial visibility; use lightweight periodic work and clean dawn resumption. Do not suspend during gradual dim fade where scene remains visible. Faint stars optional under eligible conditions; no bright static element.
+- Handle hidden/suspended browser and resume without giant movement delta, replay burst, duplicate events or blocked cache. Retain date planning and weather cadence. Prune expired dated IDs in `S.spawned`, `East.sched` without respawning currently active events. Audit temporary arrays, caches and timer duplication. Do not build full Phase 2 simulator here.
+- Compare normal and near-black instrumentation with same weather; demonstrate no invisible cache rebuild/render/actor updates once fully dark; civil dawn restores scene cleanly. Test midnight, resize, suspend/resume and 24h session. Gate: reduced work measured or directly verified with counters, bounded event sets, no visual or state regression.
 
-Check: `?hour=20.5&view=north` (dimmed) and `?hour=23.5&view=north` (near-black), `?date=12-24&hour=19&view=up`, `?date=12-10&hour=18&view=west`, `?date=12-10&hour=18&view=south`, `?date=12-10&hour=18&director=1`.
+### P1-05A — Offline distribution and independent instances (execute after P1-05)
+- Implement same-origin, scope-relative service worker for GitHub Pages; cache complete self-contained shell only, version cache, fail install safely, preserve active version and no forced mid-session reload. Register only on supported HTTP(S) secure context; file mode must remain functional without worker. Optional manifest deferred unless needed. Do not cache external weather requests as shell assets.
+- Verify initial online installation, then offline reload and close/reopen, standalone HTML without network, first-ever offline hosted visit (expected unavailable), failed update, later successful update, older cached build, reconnection and weather/Kp expiry. Use real GitHub Pages subpath or equivalent local secure test; no deployment without approval.
+- Same seed/configured world location on PCs, independent local state and rendering settings. For same-origin tabs, implement safe single-writer coordination for existing mutable ground state (native Web Locks if supported; conservative read-only secondary or explicit isolated context otherwise). Do not assume localStorage compare-and-set is atomic. No cross-PC sync.
+- Gate: offline normal launch after cache priming, portable core render, no forced reload or data loss; network failure does not block startup; same-profile concurrent tabs cannot silently overwrite newer data. Record browser limitations. See ARCHITECTURE.md and TESTING.md.
 
-## Later (not this phase)
+### P1-05B — Initial adaptive quality and measured resource ceiling
+- Establish bounded debug metrics in P1-00 and use them here. Preserve 30 FPS default and 1080 internal height. Set provisional main-thread target around 25 ms; measure frame intervals separately. Compare typical idle, heavy weather, transitions and near-black.
+- Prioritize removing hidden work, broad cache invalidation and unnecessary slow-value updates. Add conservative high/balanced/efficient/minimal quality control with sustained sample windows, cooldown and manual preview override; only adapt parameters supported by current renderer, avoid a full Phase 2 architecture refactor. Degrade distant texture and secondary particles before atmosphere and resolution. No geometry, save or event changes from quality.
+- Pause invisible rendering; do not poll a hidden tab at animation frequency. Keep essential save/reconciliation and bounded network retry; handle resize and sleep. Test weak-PC scenario, recovery and no oscillation, compare representative CPU/GPU/memory via browser or OS tools if available.
+- Gate: demonstrate actual reduced work, comparable timings and stable visual quality; record unavailable device evidence as pending. No arbitrary CPU/RAM promise.
 
-1. Director: stay longer while activity is underway, turn toward a view shortly before a scheduled event, avoid repeats.
-2. Snow, frost and ground state consistent across all views.
-3. Spring, built in February.
-4. Summer and autumn, before each arrives.
-5. Travel and the town up close.
+### P1-06 — Director event priority and Up Santa
+- Ambient never pulls; interesting events pull when convenient; exceptional reserve early enough for real turn duration. Preserve strong foundation of stationary observer, small damped gaze and no routine vehicle tracking. Remove any residual clock avoidance. Do not implement full rarity scheduler yet.
+- Up Santa only: audit actual implementation before edits. If tiny/dim, use existing warm glow/path, approximately 2–3x current size as prior direction; recognizable distant sleigh above boughs, no recognizable person. Keep no tree ring, no call to `Up.drawGround`. Existing December eave lights on occupied cabins/town, not abandoned ranch or pristine West new structures. Check relevant existing West/South occupied cabin lights only if such structures remain in Phase 1; Phase 2 removes conflicting human footprint.
+- Checks `?view=up&date=2026-12-24&hour=19&moment=santa`, North counterpart, director forced event with `&director=1&dwell=10&pan=6`; normal December lights vs January, Geminids preview around Dec 14, strong aurora preview (`?view=up&moment=aurora&kp=7&weather=clear&hour=19`). Actual calendar schedule vs forced preview separate. Gate: events reachable, no tree ring, no busy chase or missed reserved event due to timing defect.
+
+### P1-07 — East winter composition (split into A/B sessions)
+A: Audit current layout, dimensional buildings, scale and terraces. Keep recognizable compact working Main Street, river valley, surrounding forested ridges dominant. Do not automatically apply old 1.3–1.5x scale target if current code already enlarged or landscape suffers; owner wants less town. Coherent roads, vehicles, buildings and slopes, modest two-story town, steeple/brick exception, limited Bavarian touches. B: river rocky banks/ice, foreground living trees and natural detail, mill/lumber/rail silhouette, no dead-tree/telephone-pole look or empty snowfield, staggered windows/streetlights. Reuse shared tree/lighting code; no new human figures. Test midday, 16/19h, snowfall/no snow, December, train/bus and turns. Gate: owner approves landscape-first town and still-frame composition at TV distance. Full persistent industry deferred.
+
+### P1-08 — North winter refinement
+Shoreline natural detail, woodpile/dock/porch light, mist/fish rise/roof shed only if small and necessary. Preserve cabin and lake composition, owl perch relocation if snag changes. Cabin target 11% height and right-center where feasible without Phase 2 rebuild; verify at couch distance. Fix obvious reflection mismatch without full new reflection engine; Phase 2 pipeline later. Check clear midday, dusk/window light, snowfall, wind, ice, deer/owl and transition. Gate: calm, readable lake scene, coherent reflections and no visual regressions.
+
+### P1-09 — West lighting / South winter detail (separate sessions)
+West: mature woodland, granite range, no lake, healthy foreground; lighting/alpenglow on faces, rain curtain/cloud inversion/summit effects where feasible. South: patchy snow, exposed sagebrush, distant mule deer herd and tracks, preserve open feel. Establish initial Wyoming-inspired rolling plains, sparse vegetation and wind identity within existing renderer; full connected terrain and ranch evolution remain Phase 2. Check sunrise/midday/sunset, clear/fog/snow, both snow pins, deer directions and transitions. Gate: distinct scenes, no dead-tree dominance, consistent winter/weather.
+
+### P1-09A — Down and Up winter polish
+Down: improve existing den/root/soil shading, animal silhouettes, resting motion, contact shadows and reduce crowding using existing layout; do not build extended habitat geography yet. Up: refine independent subtle twinkle, Milky Way contrast and cloud depth using existing sky; no tree ring. Verify representative day/night, moonless clear, overcast and snow cases; protect performance. Gate: both views approved as still frames and motion, no new stutter.
+
+### P1-10 — Shared vegetation and final winter consistency
+Shared species silhouettes, irregular foliage, organic placement, appropriate snow and atmosphere, no Up framing trees. Fix shared problem once. All six pass visual standards as still frames; seasonal art beyond winter deferred. Confirm no regressions in turn, clock removal, human exclusion, weather and event behavior.
+
+### P1-11 — Phase exit and handoff
+- Offline launch, update recovery, independent instances, adaptive quality, and all six winter compositions must be checked. All items audited/implemented/verified or explicitly waived by owner. Resolve applicable known gaps, update status. Compare equivalent baseline vs final timings; document device, resolution, weather and measurement method; no fake 30 FPS. Owner tests actual TV in normal mode, day/dusk/night, each view, transitions, 22/23 and dawn, no clock or humans, shared ground. Long-run target 24h at stable capped resolution/frame pacing, bounded resources; if not performed, gate remains pending. Do not imply 24h test from short accelerated run.
+- Stop. Phase 2 requires owner authorization after acceptance; do not start automatically. Preserve a rollback reference and data backup before expansion.
+
+## Phase 1 status ledger (update after every session)
+
+| ID | Status | Evidence / owner acceptance |
+|---|---|---|
+| P1-00 | Implemented-unverified (device) | Baseline + opt-in `?perf=1` diagnostics + 2 test scripts done; storage isolation verified; real-device FPS pending owner. See handoff below |
+| P1-01 | Implemented-unverified (owner visual) | Clock/anchors/avoidance removed; dimStart 22; timing verified numerically; see handoff |
+| P1-02 | Implemented-unverified (owner TV check) | see handoff |
+| P1-03 | Implemented-unverified (owner visual) | see handoff |
+| P1-04 | Implemented-unverified (owner visual) | see handoff |
+| P1-05 | Implemented-unverified (24 h real run pending) | see handoff |
+| P1-05A | Implemented-unverified (real GitHub Pages + owner PCs pending) | see handoff |
+| P1-05B | Implemented-unverified (needs real weak-PC run) | see handoff |
+| P1-06 | Implemented-unverified (owner visual/TV) | see handoff |
+| P1-07 | Audited; 1 defect fixed; owner direction needed | see handoff |
+| P1-08 | Audited; cabin target not feasible without shore rebuild | see handoff |
+| P1-09 | West defect fixed; rest audited, owner direction needed | see handoff |
+| P1-09A | Audited; no change (owner acceptance needed) | see handoff |
+| P1-10 | Audited; no change (owner acceptance needed) | see handoff |
+| P1-11 | NOT PASSED: engineering items done; owner/TV/24h gates pending | see handoff |
+
+Status values: pending, in progress, implemented/unverified, failed, accepted, owner-waived. Each session append compact evidence: code path, files touched, actual tests/results, remaining TV checks, data/release state, next item. Never mark accepted from syntax or static reading alone.
+
+### Handoff — P1-00 (2026-12-05)
+```text
+ID/subtask:   P1-00 Baseline and safety net.  Status: implemented-unverified (code/tests done; real-PC/TV evidence pending owner)
+Baseline/version + files/functions changed:
+  Baseline = working-tree index.html, SHA-256 3d75b366…60e3 (byte-identical to CODE_MAP snapshot; git HEAD a99d7d6; owner changes: none in index.html beyond HEAD).
+  index.html (+36/-6, CRLF kept): `PERF` flag (?perf=1 only), `mk()` counts canvases/raw bytes, fetch + storage-write-failure counters,
+  `perfRec/perfStats/perfSnap/perfReset`, `frame()` is now a thin wrapper around `frameBody()` (the old body, unchanged), optional extra debug line when `&debug=1` too.
+  Without ?perf: one extra branch + one extra call per frame; nothing allocated, nothing drawn. New: tools/perf.mjs, tools/storage-iso.mjs (test-only, not shipped).
+  New preview param documented: `perf=1` (console/CDP: `__perf()` snapshot, `__perf.reset()`). No new storage keys, timers or dependencies.
+Storage keys (read paths / write paths): lookout.wx.v1 (read always; write !IS_PREVIEW), lookout.kp.v1 (same), lookout.ground.v1 (read & write only !IS_PREVIEW, write every >30 s).
+  Preview params: view hour date speed season weather temp moon moment tilt head debug res seed kp dwell pan snow wet director (+ perf). Any query => IS_PREVIEW.
+Tests (Edge 158 headless, Windows 11, file://, throwaway profile, 1894x953 window => 1080 cap not reached; software raster):
+  - Six views at ?view=X&hour=13&weather=clear&date=2026-12-05&snow=0.5: all render, no page-level errors (the 2026-12-03 east "before initialization" error did NOT reproduce). Clock/date still drawn (P1-01).
+  - Storage isolation (tools/storage-iso.mjs, seeded sentinels in all 3 keys, 40 s each): `?view=north&hour=13&snow=0.5&wet=0.2` and `?director=1&view=west&hour=13&weather=snow&moment=deer` => keys byte-identical. Production write path itself was not exercised (<30 s ground interval, no fetch success verified).
+Performance (tools/perf.mjs; 900 warm steps then 1800 steps = 60 s virtual at 33.34 ms; real-clock time per frame() call; JS main thread + canvas command issue ONLY):
+  view/workload                          mean  p95   p99   max   steps>25ms  notes
+  north clear snow=.5 (idle)            6.9   2.7   136   2839   60    repeat run 6.1 => ~12% run noise
+  west heavysnow (888 precip parts)     3.8   2.5    35   2839   60
+  east train                            4.0   3.3    35   2778   57    6 canvases built in window
+  up overcast                           6.3   4.3   149    524   60
+  south clear                           0.5   0.8   9.5     15    0
+  down clear                            0.9   1.4  14.7     17    0
+  north director dwell10 pan6 (move)    5.8   6.5   189    536   43    213 canvases built during window (transitions allocate)
+  north hour=23.5 (near-black)          0.13  0.2   3.4    8.6    0    fps cap 10
+  Caveats: loop never yields, so low p50 (~1 ms) is deferred raster and the 60 identical >25 ms steps / 2.8 s max look like forced flushes, not
+  scene cost. Use MEAN (and counter deltas) for before/after; do not read p99/max as game-frame hitches. Not GPU time, not cadence, not TV FPS.
+  Real-time cadence could NOT be measured: in this automation environment rAF falls to ~1 Hz after ~10 s (headless, GPU-enabled headless and headed all tried;
+  `__perf` frame-interval fields are valid only on a real, visible desktop window). Raw RGBA: Director buffers 7 canvases = 57.6 MB at 1894x953 (3 land + 3 wide front + 1 scratch);
+  all canvases created in 60 s idle = 0, so steady state does not churn; startup builds ~105-209 canvases (~120-240 MB cumulative incl. rebuild after the window resize).
+  Live counters in idle windows: spawnedIds 0-2, eastSched 0 (growth of S.spawned/East.sched not testable in 60 s; P1-05 must test over days or with speed=).
+Static audit vs CODE_MAP (still true in code): dimStart 20/blackStart 23; ClockFace.draw in both frame paths; frame() runs updateWorld/Director/actors/Sky/Precip/clouds/Fauna BEFORE the
+  near-black early return; no visibilitychange handler (hidden tab keeps scheduling rAF); resize() rebuilds 7 Director buffers + all views; fetch has no timeout/backoff beyond 5-min interval.
+Visual/device checks outstanding: real-PC frame cadence and CPU/GPU for the 8 workloads above using `?perf=1&debug=1` on the actual display (read the yellow line: interval mean/p95, proc, canvases, MB);
+  24 h run; hidden/resume. Owner to record device/GPU/Edge/Chrome version.
+Decision/trade-off/blocker: stepped main-thread cost chosen as the reproducible before/after metric since headless cadence is unreliable; device FPS delegated to owner. Gate otherwise met.
+Next authorized item: P1-01 (clock removal, 22:00 dim, 23:00 black, civil dawn). Not started.
+```
+
+### Handoff — P1-01 (2026-12-05)
+```text
+ID/subtask:   P1-01 Clock removal, night timing, overlay cleanup.  Status: implemented-unverified (owner visual/TV check pending)
+Baseline/version + files/functions changed: index.html only (+45/-99 vs P1-00 build; CRLF kept). Removed: `ClockFace` object (draw, font cache canvas, luminance sampler with getImageData,
+  contrast/tint code), both `ClockFace.draw` calls and the `ClockFace.key` reset in resize, all six per-view `clockAnchor`, `Director.anchor()`, `Attn.inClock()` and its two uses
+  (target pick, follow dead-zone), stale clock comments. Kept: SimClock, astronomy, event/holiday scheduling, relLum/contrast/mix helpers (grep: still shared), debug overlay (opt-in).
+  `TUNE.dimStart` 20 -> 22 (comment updated). nightState logic unchanged (already holds black past midnight until civil dawn, alt -6 -> -4).
+  Behaviour note: Attn may now pick subjects in the former clock zone (intended). near-black frame is now stars only; the clock's drift is gone, so burn-in protection at night
+  relies on the existing view camera drift and dim stars (point sources, ~10 fps) — owner to confirm on OLED/TV that this is acceptable.
+Tests (Edge 158 headless, 2026-12-05 local PC timezone, via tools/eval.mjs evaluating nightState with real astronomy):
+  21:30 dim1.00 black0 | 22:00 dim1.00 | 22:30 dim0.80 | 23:00 dim0.60 black0 | 23:06 black0.35 | 23:15+ black1.00 | 00:30, 03:00, 06:00 black1.00 | 07:00 (alt -5.7) black0.95 |
+  07:15 black0 dim0.80 | 07:30 dim0.99 | 08:00 dim1. Sun alt -6 at ~06:50 => civil dawn, not a fixed hour. (Preview `hour=` sets real clock hours; sunrise ~07:30 here in December.)
+  Screenshots (no app errors in any): six views hour=12; north/east/up hour=21; north 22.5, 23.5, 0.5 — no clock/date anywhere; 23.5 shows faint stars only; east 21 correct night scene.
+  Director run (?director=1&dwell=10&pan=6) at hour 13 and 21 through transitions: no exceptions. Debug overlay still opt-in (&debug=1 only).
+Performance: perf.mjs mean ms/frame (JS only, same method as P1-00): director run hour13 3.76 (noisy; only 1200 steps vs 1800, not like-for-like with P1-00 rows). Clock removal drops a per-frame
+  drawImage + a once-per-second 24x8 getImageData readback; no like-for-like before/after rerun of the 8-workload table yet (not claimed).
+Storage/migration/release safety: no storage touched. Previews still isolated.
+Visual/device checks outstanding: owner TV check of 22:00 dim / 23:00 fade / midnight / dawn at normal speed; confirm no dead-zone feeling where the clock was; other dated previews (Dec 14 meteors) unaffected by this change (not rerun).
+Decision/trade-off/blocker: none blocking. New test helper tools/eval.mjs (evaluate an expression in a loaded preview).
+Next authorized item: P1-02 (transition geometry) — not started.
+```
+
+### Handoff — P1-02 (2026-12-05)
+```text
+ID/subtask:   P1-02 Transition geometry.  Status: implemented-unverified (owner must watch normal-speed turns; static stills only here)
+Changed (index.html): Director.blit() now draws a whole layer as ONE drawImage (was 108 horizontal strips, each with its own offset). Pan: land moves as one piece (oLand = nHop*S1*e;
+  was per-row exponent 1.22..0.85 => diagonal shear), near trees keep their own faster whole-piece offset. Tilt: land and near trees translate uniformly (was row-dependent 1.0..1.2 stretch);
+  near-tree layer fades out earlier (alF) so its buffer top edge never shows as a flat cut. East foreground hillside prop (drawNearProps) had a vertical left wall at lx=-1.25 that was
+  visible mid-turn as a hard light box; its left end now tapers to the ground (lx -1.5..-1.2); resting on-screen shape unchanged. New preview-only controls: `?director=1&goto=<view>` forces one turn
+  (re-arms after a resize), `&hold=<0..1>` freezes the turn at that fraction (documented in code comment; no storage writes).
+Trade-off (disclosed): row-wise parallax inside a view's land is gone during pans (far ridge and near bank move together); near trees still move faster as whole pieces. Protects upright geometry first, per plan.
+Tests (Edge headless, stepped virtual clock, tools/shot.mjs): north>east pan 25/50/75% (buildings/trees upright, soft feathered join, no diagonal shear), north>up 50% (north slides down intact), north>down 50%
+  (cutaway rising, intact), west>north 50% (wrap 270/0 style cross, upright). No exceptions. NOT yet checked: other cardinal pairs/180 degree both directions, 0/100% endpoints, resize mid-turn, normal-speed video.
+Performance: blit 108->1 draw per layer; director run mean 7.99 ms vs 5.75 ms in P1-00 but NOT like-for-like (director picked different views/phases; old build cannot force the same pair) => inconclusive, no regression/gain claimed.
+Storage: untouched. Outstanding: owner normal-speed TV check; remaining pair matrix. Next: P1-03.
+```
+
+### Handoff — P1-03 (2026-12-05)
+```text
+ID/subtask:   P1-03 Existing wildlife motion and human exclusion.  Status: implemented-unverified (owner visual; animal proportion/gait art polish NOT done)
+Changed (index.html): FoothillDeer departure `d.face = -this.from` -> `this.from` (deer walked backwards out of frame). Audited DeerGroup (North): enters left facing right, leaves left facing left â€” correct, no change.
+  Removed East pedestrians entirely (walker spawn/update/draw, `walkers`, `nextWalker`, `drawWalkers` and its call) and the winter skier in drawSkiLife (lodge smoke/glow/lights, vehicles, lift/tracks, ski-jump kept).
+  grep for skater/angler/hiker/rider/passenger/figure found no other visible people. Santa sleigh not touched (checked in P1-06).
+Tests (Edge headless): scripted FoothillDeer for both seeded entry sides (from=-1 and +1): entry facing==motion true, departure facing==motion true, group reaches done. East hour=10 train preview: 3000 steps, no errors,
+  mean 1.62 ms; South moment=deers hour=16.5: 1800 steps, no errors, fauna=1, mean 0.56 ms. East still at hour 10 (2600 steps = well past prior walker/skier intervals): no human figure visible.
+Not done / outstanding: proportions, silhouettes, ground contact, idle posture, gait polish (art pass, needs owner eyes); North deer only enters from the left by design (no opposite-direction variant exists to test).
+Storage: untouched. Next: P1-04.
+```
+
+### Handoff — P1-04 (2026-12-05)
+```text
+ID/subtask:   P1-04 Shared ground and historical weather correctness.  Status: implemented-unverified (logic tested with fixtures; owner visual pass over all views pending)
+Audit: all surface views share `groundCover()` (smooth(0.04,0.5,S.snowpack), wet, frost); Down/Up read S.snowpack/S.soilWet directly from the same `Ground`. One state, no per-view snow constants found.
+Changed (index.html, GROUND block): load validation (typeof+finite+range; null no longer passes isFinite as 0; bad/corrupt => defaults and never overwritten until valid), snowT null = UNKNOWN (was fabricated as 4 h ago => fake tracks),
+  snowT from real hourly feed rows only (`wxHistory()`: completed past hours, utc_offset-aware, forecast hours excluded; skipped under ?weather= preview), `groundStep()` extracted, `groundCatchUp()` replays observed hours chronologically
+  for a restart/sleep gap (>15 min) and models unobserved stretches as no-snow/no-rain/no-melt decay only (hourly steps, 6 h steps beyond 72 h, capped at 30 days; deterministic), live stepping now applies current weather only to elapsed
+  time <=15 min (was up to 72 h), clock-backward drops future stamps, snow/wet preview pins independent (snow pin no longer freezes wet). On startup a gap waits <=20 s for fresh feed data (state held), then replays with whatever history exists.
+  Storage format unchanged (snow, wet, t, snowT); legacy records load. `freshSnow` weather field no longer drives Ground.
+Tests (tools/ground-test.mjs + tools/ground-fixtures.js, throwaway profile, Edge headless): null snowT => tracks 0; snowT=0 preserved; 24 h history replay (6 h of snow) 0.20 -> 0.546, snowT = end of last snow hour;
+  24 h no history: 0.5 -> 0.486, wet 0.5 -> 0.24, snowT stays null; gaps 4 d / 30 d / 365 d finite + deterministic (<0.2 ms); duplicate rows and partial windows OK; forecast-only rows ignored; clock back OK;
+  snow pin=1 with rain: wet still moves; wet pin independent. Load cases (valid, null snow, string wet, out-of-range, corrupt JSON, future snowT, missing t, snowT 0): all as intended.
+  End-to-end restart (cached feed, network offline, ground saved 24 h ago): held 0.20 at 8 s, replayed to 0.545 with snowT 8 h ago and tracks 1 after 20 s. South snow=0 wet=1 and East snow=0 wet=0 render, no errors.
+Limits: feed provides ~24 past hours; older gaps are decay-only (no claimed snowfall). Snow-per-cm scale (0.8 cm/h = intensity 1) and the 15 min gap threshold are my tuning, not measured. Preview isolation unchanged (reads allowed, writes guarded).
+Not done: every-view snow=0/1 visual sweep, 'snow->clear' and rain/thaw sequences by eye, DST boundary replay test (offset comes from the feed; not exercised). Next: P1-05.
+```
+
+### Handoff — P1-05 (2026-12-05)
+```text
+ID/subtask:   P1-05 Near-black and lifecycle efficiency.  Status: implemented-unverified (logic/counters verified; real 24 h session and real suspend pending owner)
+Changed (index.html): frameBody(): when S.night.black > 0.995 the frame now returns right after updateWorld (weather, ground, astro, event planning continue) â€” no Director.update (except the one-time settle on the Up view),
+  no per-view computeLight/lightRefresh/update, no actors, Attn, Sky, Precip, SkyClouds, Fauna, drawScene/overlay, no cache refresh. It still sets the camera (burn-in drift) and draws faint stars at the 10 fps cap.
+  Gradual dim/fade (black <= 0.995) is untouched: full scene still runs. Actors/Fauna lists are cleared once on entering black; event spawning is skipped while black (ids not spent, so dawn-time events still start).
+  Day rollover prunes S.spawned and East.sched to the ids of the current S.events (today + yesterday tail): spent ids can never respawn. New visibilitychange handler: on return `lastFrame=0` (no dt burst; dt was already clamped to 0.1 s)
+  and refreshWeather/refreshAurora (their own freshness guards apply). rAF is browser-paused while hidden; the only timers are the existing 5-min feed checks (no new timers).
+Tests (Edge headless, stepped virtual clock; tools/work-count.js, lifecycle.js, bounded.js via tools/eval.mjs):
+  Work counters over 300 stepped frames, heavysnow, same page: day (hour 13): updateWorld 300, Director.update 300, computeLight 600, lightRefresh 300, Attn 300, Sky 300, Precip 300, SkyClouds 300, Fauna 300, drawScene 300, drawOverlay 300, 20.5 ms/frame JS(+flush).
+  Fully dark (hour 23.5): updateWorld 100, updateGround 100, everything else 0 (100 frames = 10 fps cap), 0.02 ms/frame, 0 canvases built, 0 actors/fauna; director-on variant settled on Up (idle) with the same counts.
+  perf.mjs like-for-like (60 s virtual): north idle mean 5.76 ms (P1-00: 6.89 / 6.11 repeat) => no regression; near-black mean 0.03 ms (P1-00: 0.13).
+  Dawn restore (hour 6.8, speed 60, pinned and director): black 1.00 -> 0.81 -> 0.45 -> 0.13 -> 0.00 as sun -5.4 -> -4.0 deg, dim recovers, director leaves Up and starts a turn; no errors.
+  Resize in dawn: rebuilds buffers (58-119 canvases), no errors. 2 h jump in one step (suspend): first frame 19-61 ms (one frame, includes cache refresh), no burst, no errors.
+  Boundedness, 24,000 frames at speed 1200 = 11.1 simulated days East pinned: S.spawned max 10, East.sched max 7, actors max 3, fauna max 2, vehicles max 18, precip 0, no errors (before: ids only ever grew, ~20+/day).
+Not verified: real hidden-tab/minimize/sleep on the actual PCs, midnight on a live clock, real 24 h run. Stars in black are static dim points at 10 fps; owner to confirm OLED burn-in acceptable (see P1-01 note). Next: P1-05A.
+```
+
+### Handoff — P1-05A (2026-12-05)
+```text
+ID/subtask:   P1-05A Offline distribution and independent instances.  Status: implemented-unverified (tested on a local http subpath in Edge headless; not on real GitHub Pages; no deployment done)
+New file: sw.js (the ONLY added deployment file; relative paths, scope = its folder). Install: fetches ./index.html fresh (cache:'reload'), fails the whole install if not ok, stores it under './' and './index.html' in cache
+  `lookout-shell-<VERSION>`. Fetch: only same-origin GET navigations to the page itself, cache-first from THIS release's own cache (query previews reuse the shell read-only via ignoreSearch), else network, nothing stored on miss.
+  Weather/Kp and all other requests are untouched (never cached). No skipWaiting/clients.claim: a new release waits and takes over only when every Lookout tab has closed; old caches deleted only on activation.
+  RELEASE RULE: bump `VERSION` in sw.js whenever index.html changes, or browsers will not see an update. index.html: registers `sw.js` only on http(s) and only for non-preview loads (file:// and any ?query never register).
+Instances / storage: (index.html) `Writer` + Web Lock 'lookout-ground-writer' held for the page life (queued: the next tab takes over when the owner closes); non-owner tabs render but never write ground state; before every write
+  the writer re-reads the stored record and ADOPTS any record newer than what it last wrote/loaded instead of overwriting (Writer.lastT). Without Web Locks: tab writes but with the same re-read/adopt guard (best effort, NOT atomic).
+  Weather/Kp caches use storeIfNewer (strictly newer fetchedAt only). Previews take no lock and write nothing. Same seeds/HOME for all PCs (unchanged); no cross-PC messaging; local state per PC. No new storage keys.
+Tests (tools/offline-test.mjs, tools/tabs-test.mjs; throwaway Edge profile; local server at /lookout/ subpath):
+  PASS: online first visit => worker active, 1 cache with 2 entries; offline reload renders; offline ?view=east&hour=12&weather=clear preview renders; offline close/reopen /index.html renders;
+  update to v2 installs and WAITS while the running page stays REL1 (no forced reload); after all tabs close the next launch runs REL2 and the old cache is deleted; failed update (index.html 500 during install) leaves
+  the old release active, no waiting worker, cache intact, offline still renders; standalone file:// renders with no worker.
+  Two tabs: first tab owns writer, second not; writer saves; secondary cannot overwrite; owner closes => secondary becomes writer, next save ADOPTS the newer stored record (0.11, not its own 0.77) then writes normally;
+  stale feed cannot replace newer cached feed; preview tab writes nothing and takes no lock. All 8 PASS.
+Not tested / limits: first-ever offline hosted visit cannot work (expected, documented); real GitHub Pages path and HTTPS; browser cache eviction; Firefox/Safari; Web Locks absent path (code only, untested); a screensaver that never closes stays on its
+  loaded release until restarted (deliberate: no forced reload; owner can decide on an idle-time upgrade later); weather/Kp expiry offline rely on existing staleness fallbacks (not re-tested here); same-seed landmark equality across PCs is by construction (shared seeds), not diffed.
+Next: P1-05B.
+```
+
+### Handoff — P1-05B (2026-12-05)
+```text
+ID/subtask:   P1-05B Initial adaptive quality and measured resource ceiling.  Status: implemented-unverified (controller logic + tier effects tested; real-hardware behaviour NOT observed)
+Changed (index.html): `Quality` (tiers 0 high, 1 balanced, 2 efficient, 3 minimal), `setTier`, `qualityDecide`, `qualityRec`; frame() now times every rendered frame (2 performance.now calls) for the controller (and PERF).
+  Per tier (visual cost only): precipitation particle multiplier 1 / 0.75 / 0.5 / 0.3 (also the overhead 'rad' set); ridge-snow streaming off at tier 2+; internal height cap 720 at tier 3 only (1080 default, 30 FPS unchanged).
+  No geometry, seeds, saved state or event changes. Controller: 300 rendered frames (~10 s) per window, excluding near-black and >500 ms gaps (resume); heavy = mean main-thread >25 ms OR >15% frames >50 ms apart;
+  3 consecutive heavy windows => one tier down; 12 consecutive light windows (mean <12 ms, <3% late) => one tier up; 120 s cooldown after any change; if a step down follows a step up within 20 min the up requirement doubles (max 144 windows).
+  Tier saved device-locally in new key `lookout.quality.v1` {tier,t} (non-preview only; validated on load); previews never read/write it. New preview params: `quality=0..3` (pins a tier, disables auto), `perf` shows tier/tierChanges. `res=` still wins for resolution.
+Tests: controller driven with synthetic windows (tools/quality-fixture.js): 2 heavy windows no change; 3 => tier 1; 90 s more heavy inside cooldown no change; after cooldown => tier 2; isolated blips no change; light streak steps up one tier;
+  heavy right after a step up doubles the up requirement (12 -> 24); sustained heavy floors at tier 3 (5 changes total, no oscillation). Tier effects (west heavysnow, 300 stepped frames, quality=0..3): precip 353/265/177/106 at a 754 px window,
+  ridge on/off as designed, and ground/spawned/event counts IDENTICAL across tiers (0.5502 / 0 / 11). perf.mjs at a 1920x1080 window, west heavysnow: tier 0 mean 3.18 ms, 888 particles, 1894x953, Director buffers 57.6 MB raw;
+  tier 3 mean 1.08 ms, 201 particles, 1431x720, 32.9 MB (JS time only; GPU not measured).
+Not verified: actual weak PC, CPU/GPU/memory counters (no OS tools used), the real-rAF frame-interval half of the controller (cannot run here), visual acceptability of tiers 2-3 on a TV, stability over hours.
+Provisional: all thresholds above are my initial values, not tuned on hardware; owner should watch `?perf=1&debug=1` on the real PCs and report tier changes. Next: P1-06.
+```
+
+### Handoff — P1-06 (2026-12-05)
+```text
+ID/subtask:   P1-06 Director event priority and Up Santa.  Status: implemented-unverified (owner must watch a real Dec 24 or the forced preview at normal speed)
+Audit: clock avoidance already gone (P1-01). Existing priority model kept: ambient never pulls (only scored interests do); scheduled events pre-turn using leadMs (turn time + 20-40 s margin); stationary observer/damped gaze untouched.
+  Gap found: Santa (Dec 24, planDay, 40 s window, ~32 s crossing) was NOT in Director.EV_VIEW, so the director only reacted after the sleigh existed (a 16-30 s turn would arrive after it left).
+Changed (index.html): `santa: 'north'` added to EV_VIEW and weight 9 (train 7, others 6) so the director sets off ~58 s early; Santa.draw: removed the red-hat/white-pompom rider (a recognizable person) and replaced it with a gift sack,
+  scaled the whole sleigh/glow/team by 1 + 0.6*wu (~1.6x when looking up; existing warm glow and path kept). No tree ring, no Up.drawGround call, nothing else touched. December eave lights stay on the occupied cabin and town only (code: lines on North cabin/East town; no ranch/West structure lights exist).
+Tests (Edge headless, stepped clock): Up Dec 24 19h moment=santa screenshot before/after: sleigh + 4-deer team + glow + red nose visible, no rider, larger. Director.score around the event: north 3.4 until 58 s before, 12.4 'about to begin: santa' at -30 s.
+  End-to-end director run (director=1&dwell=10&pan=6, start East 6:23 pm, Santa at 6:26:10 pm): left East 6:25:21 'about to begin: santa', in North and idle before Santa spawned, stayed through the crossing; no errors (pan was 6 s in the preview, real turn 20-40 s is covered by the 58 s lead).
+  Calendar vs forced: forced `moment=santa` and the real Dec-24 schedule both reach the same Santa class; Dec 10 19h winterLights=true (East 'December lights' 3.2), Jan 20 winterLights=false; Dec 14 21h meteor rate 1.91/min with radiant, Jan 20 0.00; `?view=up&moment=aurora&kp=7&weather=clear&hour=19` S.aurora 0.82 (kp 7, source preview).
+Not verified: visual of strong aurora and Geminids by eye, North counterpart screenshot, the real 6:26 pm actual-calendar run at normal speed, whether 1.6x is the right size (owner call). Next: P1-07 (East winter composition; art, needs owner acceptance).
+```
+
+### Handoff — P1-07 (2026-12-05)
+```text
+ID/subtask:   P1-07 East winter composition (A and B).  Status: audited, NOT accepted. No composition redesign attempted (gate is owner approval of a still frame at TV distance; I cannot supply it).
+Audit (East still, hour 10, clear, Dec 5): landscape dominates (ridges, mountains, forest), compact two-story brick/timber Main Street with one steeple/clock-tower, mill + stack + log ponds, ski jump + lift on the left ridge, river/highway/rail band,
+  cattle yard, log truck in the foreground, heavy snow-laden foreground trees framing both edges. No humans after P1-03. Scale already modest (town is ~20% of width); I did NOT apply the old 1.3-1.5x scale target (owner wants less town).
+Defect fixed: foreground hillside prop (drawNearProps) had a vertical left wall at lx=-1.25 that showed as a hard pale box mid-turn (also P1-02); its left end now tapers to the ground, resting shape unchanged.
+Still open against P1-07B (art, needs owner eyes): river banks are plain snow with no rock/ice detail; lower foreground is a wide empty snow band with a fence and truck; telephone poles read as bare sticks; window/streetlight stagger could be richer.
+Recommended next step if you want these: one small session each on (1) river rocks/ice edge, (2) foreground snow band detail (drifts, reeds, a few young conifers), (3) pole/light cleanup. Tell me which to do and I will show before/after stills.
+```
+
+### Handoff — P1-08 (2026-12-05)
+```text
+ID/subtask:   P1-08 North winter refinement.  Status: audited, NOT implemented (decision needed).
+Audit: calm frozen-edge lake, reflections present and correspond to the peaks/shore, reeds, birch, spit trees, deer/owl/swans exist, chimney smoke + December eave lights on the cabin, cabin centred about 58-66% of width.
+Finding: the cabin sits on the FAR shore (G.cabinLx 0.36 on the 'shore' layer) and measures ~4-5% of screen height, not the 11% target; far-shore trees are 2.4-6.2% tall. Scaling the cabin alone to 11% would make it ~3x the height of its neighbouring trees and break perspective;
+  reaching the target means moving the cabin to a nearer shore layer, rescaling trees/reflection, and relocating the dock and owl-perch relationship â€” i.e. the Phase 2 shore rebuild this milestone says not to do. I did not fake it.
+Not touched: reflections, dock/woodpile/porch light additions, mist/fish-rise (optional). Options for you: (a) accept the current distant cabin for Phase 1; (b) authorise a bounded 'near cabin' rebuild as its own milestone with before/after stills.
+```
+
+### Handoff — P1-09 (2026-12-05)
+```text
+ID/subtask:   P1-09 West lighting / South winter detail.  Status: partial. Not accepted.
+Done (index.html, West paint_mid): the 'snow chute' loop fused into a wide pale rectangle with a sawtooth bottom edge in the West midground (visible in the baseline still around x 540-920, y 590-700). Each chute is now a single tapered streak followed by a gap.
+  Checked by before/after stills: block gone, chutes read as separate streaks. No performance change expected (fewer triangles).
+Audit West: no lake (correct), mature conifer clearing, granite spires with snow gullies, backlit sun glow on the left; foreground trees healthy. Spires are stylised sharp teeth; alpenglow/rain-curtain/cloud-inversion extras NOT added.
+Audit South: golden dry grass (snow=0 pin), sagebrush clumps, trail, pines framing both sides, distant forest patches + two small cabins (no lights, as required), moon/sun. Mule deer herd and wind identity already exist from Session B (FoothillDeer fixed in P1-03).
+  Not done: patchy-snow slopes tuning, distant herd tracks, extra Wyoming-plains character. Both need your art direction; none are engineering blockers.
+```
+
+### Handoff — P1-09A (2026-12-05)
+```text
+ID/subtask:   P1-09A Down and Up winter polish.  Status: audited, no code change.
+Down: at rest the view opens on the surface strip (snowpack, grass, sky) and the cutaway slice opens during the camera move; animals are hibernating sleepers with dim low-contrast silhouettes (existing drawSleeper). Not re-shaded or re-laid out.
+Up: stars already twinkle independently (per-star phase, magnitude < 2.5 only), Milky Way, layered clouds, moon and the Santa sleigh render; no tree ring (a low lean skyline only). No tuning made.
+Performance protected: no new per-frame work in either view. Owner must judge still frames/motion before this can be accepted.
+```
+
+### Handoff — P1-10 (2026-12-05)
+```text
+ID/subtask:   P1-10 Shared vegetation and final winter consistency.  Status: audited, NOT accepted; no shared-species rewrite attempted.
+Checks done: all six views render with no errors; no clock/date; no visible humans (East walkers/skier removed, Santa rider removed); no Up framing trees/tree ring; transitions keep upright geometry; one shared ground helper; December lights only on occupied structures.
+Visual verdict is yours: conifer silhouettes look consistent between North/West/South/East (shared sprite code) but foliage is regular and 'stamped'; irregular foliage / organic placement would be a deliberate art pass (shared tree painter), not a bug fix.
+```
+
+### Handoff — P1-11 (2026-12-05)
+```text
+ID/subtask:   P1-11 Phase exit and handoff.  Status: gate NOT passed. Phase 2 is NOT started and not authorised.
+What is done and verified here (headless Edge, Windows 11, stepped virtual clock; details in each handoff above): P1-00 baseline + opt-in diagnostics, P1-01 clock removal and 22:00/23:00/civil-dawn timing, P1-02 shear-free whole-layer transitions (+ preview goto/hold),
+  P1-03 deer departure fix + East walkers/skier removed, P1-04 ground/history correctness, P1-05 near-black early path + bounded event ids + resume, P1-05A offline shell + single-writer storage, P1-05B quality tiers, P1-06 Santa lead time/no rider/larger in Up.
+  Also: East foreground wall fix and West chute block fix (art defects found while auditing).
+Final comparable timings (tools/perf.mjs, mean ms per rendered frame, JS main thread + canvas command issue, 60 s virtual, same 8 workloads as P1-00; NOT GPU, NOT real FPS):
+  north idle 6.89 -> 5.62 | west heavysnow 3.76 -> 1.61 | east train 3.95 -> 1.71 | up overcast 6.32 -> 7.39 (repeats 6.9, 7.14) | south 0.49 -> 0.50 | down 0.92 -> 1.23 (repeats 1.21, 1.12) | north director/transition 5.75 -> 6.99 (not like-for-like) | north near-black 0.13 -> 0.03.
+  Up (+10-17%) and Down (+20-30% on ~1 ms) rose slightly in repeats; cause not identified (no new per-frame work was added to those views; plausible run variation measured at ~12% on north) â€” unexplained, not claimed as noise. Near-black fully-dark work: counters show only world update runs (10 fps).
+  Resource notes: Director buffers 57.6 MB raw at 1894x953 (32.9 MB at tier 3). Transitions rebuild layers: ~213 canvases created per transition window and ~55 per 1000 frames under a rapid (dwell 10 s) director over 10 virtual minutes â€” creation churn, live count/memory trend NOT measured.
+  No exceptions in: six views x several hours, Dec 24, director soak (~40 transitions), 11 simulated days East, dawn/resize/resume.
+NOT done / pending (these keep the gate closed):
+  1. Real PC/TV evidence: frame cadence, CPU/GPU/memory on the actual machines (rAF cannot be measured in this automated environment); run `?perf=1&debug=1` on the 8 workloads and record device/browser. 2. Real 24 h run at capped resolution; hidden/minimize/sleep/resume on real hardware.
+  3. Owner visual acceptance at normal speed: transitions (P1-02), 22:00 dim / 23:00 fade / midnight / dawn and OLED acceptability of static dim stars (P1-01), Santa size/visibility (P1-06), tier 2-3 look (P1-05B).
+  4. Art milestones P1-07 (East B items), P1-08 (cabin 11% needs a shore rebuild), P1-09 (West alpenglow/extras, South patchy snow/herd), P1-09A, P1-10: audited only, need your direction. 5. Hosted offline test on the real GitHub Pages path (+ HTTPS); first-ever offline visit is expected to fail.
+  6. Real-time re-check of all fixes on one device; DST replay of ground history; Web Locks-absent path; a long-running instance only upgrades after restart by design.
+Rollback / release state: NOTHING committed, pushed or deployed. Pre-work index.html is git HEAD a99d7d6 (SHA-256 3d75b366...60e3 = the P1-00 baseline); working-tree changes: index.html (modified), new sw.js and tools/ (test-only, not for release), documentation files as supplied.
+  Release rule: bump VERSION in sw.js whenever index.html changes; ship index.html + sw.js only. Back up local `lookout.*` storage keys before any deploy to a real profile. Saved-data formats unchanged; new device-local key lookout.quality.v1.
+Next authorised item: none until you decide. Suggested order: (1) you run the perf/visual checks above on the real screen, (2) decide the art items, (3) then P1-11 can be re-evaluated; Phase 2 only after your explicit acceptance.
+```

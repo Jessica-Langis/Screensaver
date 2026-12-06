@@ -1,170 +1,160 @@
-Lookout Screensaver — Design Doc
-Dec 3, 2026 · @Jessica Langis
-Concept
-The screensaver is a living 360° world seen from a fire lookout in the Central Washington Cascades. A curious camera turns its head toward whatever is most interesting right now. It blends the Fire Lookout idea (the sky as a live instrument) with the Cutaway Hillside (seeing life underground), and later grows into travel.
-It runs on real time, real sun and moon positions, real weather and the season. It uses no personal or family data. Its "logic" is the world's own rhythms and the camera's habits, which you learn over weeks of glancing up.
-Design lineage: the layered scene engine, season-plus-weather rules and stable rare events come from the Wayfinder living scene spec. Everything about activities, pets and personal data is deliberately left out.
-Viewing context
-An 80" 16:9 TV is about 70" wide and 39" tall, viewed from 12 ft and mounted high on the wall. Everything is sized for a glance from the couch, not for close inspection.
-Element
-Target size
-Why
-Clock digits
-8–10% of screen height (about 3–4")
-Readable at a glance from 12 ft
-Any other text
-at least 3% of screen height
-Smaller text turns to mush at distance
-Animals and props
-at least 4–5% of screen height
-A realistically scaled deer would be a speck
-Line work
-bold, simple shapes; no hairlines
-Fine detail is lost at distance
-• Composition: horizon low, interest in the middle third. Viewers look up at a high-mounted screen, so the bottom edge is closest to eye level.
-• Platform: a Windows PC, the scene as one HTML page, run as the screensaver through a tool such as Lively Wallpaper. Confirmed: Windows PC.
-• Input: none. Any key or mouse movement ends a screensaver, so there is no tapping or interaction.
-• Aspect: always wide, so there is no mobile or portrait layout.
-World layout
-The world is one connected place built around the fire lookout, with six views the camera can reach from it.
-Compass directions match reality, so the sun rises in the east view and storms roll in from the west. The town and the trail are also the future travel destinations.
-Camera and director
-The camera is an observer with curiosity: a "director" scores every view each few minutes and turns toward the most interesting one. Over weeks it develops recognizable habits, which is the logic you discover.
-The camera is a floating viewpoint: no railing or window frame in the foreground. This may be revisited later.
-Moves
-• Turn (pan): a slow sideways turn between compass views, 20–40 s with easing. Layers move at different speeds (far mountains slow, near trees fast), which sells the feeling of turning your head.
-• Look down (tilt): the ground at the tower's base slices open into the cutaway.
-• Look up (tilt): a full-sky view for stars, meteors and aurora.
-• Look up, refined: the camera does not stare at the zenith. Every few minutes it drifts to a new composition (mostly overhead, often a lean toward a skyline of distant peaks and treetops, now and then a deeper lean) and eases a little toward anything interesting, then lets go. Occasional evergreen boughs frame the sky, birds land on them, and snow falls from them. Clouds are layered formations (a sheet running to the horizon, rounded cells, ragged scud) that follow the real weather and never clear an overcast sky; the sun breaks through only where the weather has broken cloud. Snow and rain stream down from the zenith toward the viewer. Rare sights are drawn from the existing event plan and stateless time slots: soaring eagles and hawks, ravens, flocks (geese in the migration months), airliners with contrails, satellites at twilight, a lunar halo, hot air balloons on calm clear mornings. The director sees flat overcast as not worth a look, is drawn to those sights, and stays longer for the rare ones. Eligibility (season, light, weather) lives in one registry, Up.REG, which also holds prepared-but-undrawn events (cranes, swallows, bats). Preview: ?view=up&tilt=68&head=20 and &moment=eagle|raven|hawk|geese|flock|aircraft|satellite|balloon|halo|sunbreak|perch|shed|branch.
-• Dwell: 3–8 minutes per view. Anything faster is uncomfortable on an 80" screen.
-What pulls the camera's attention
-Trigger
-Camera turns to
-Notes
-Sunrise (±30 min)
-East
-Highest priority in the morning
-Sunset and golden hour
-West
-Highest priority in the evening
-Storm or front approaching
-West
-Uses real wind direction and conditions
-Clear dark sky with meteor shower or high aurora forecast
-Up
-Only when cloud cover allows
-Friday evening in fall
-East (town)
-Stadium lights glow
-Deep winter, cold snap
-Down (cutaway)
-Animals hibernating under snow
-Wildlife event scheduled at a view
-That view
-e.g. deer at the lake at dusk
-Nothing special
-Drift through quiet views
-Weighted so it doesn't repeat the same view back to back
-Scoring is weighted, not fixed: each trigger adds interest to a view, recently visited views lose some, and a small stable random factor keeps it from being predictable. Exact weights are tuning values, set during the prototype.
-Sky, time and astronomy
-The sky is computed from the real sun elevation at the home location (zip 98815), not fixed hours, and every layer (mountain highlights, shadows, water, windows) reads from that one lighting state.
-• Light phases: before dawn, dawn, morning, midday, afternoon, golden hour, sunset, dusk, night. Transitions blend continuously.
-• Sun: moves in a real arc and rises or sets at the true compass bearing, so it appears in the right view.
-• Moon: real phase (all eight), real rise and set and position.
-• Stars: fade in with darkness and are hidden by cloud. Constellations match the date and latitude.
-• Meteors: occasional shooting stars on clear nights, more during real annual showers such as the Perseids (August) and Geminids (December).
-• Aurora: shown only when a public geomagnetic forecast is high. Whether a free, reliable feed exists for this is unconfirmed (see Open questions).
-• Night lights: lookout and town windows glow after dark.
-Seasons, weather and holidays
-The season sets the baseline world and real weather modifies it. Central Washington is the reference: dry golden foothills, evergreen forest, orchards, mountains and water, not a lush rainforest.
-Season
-Months
-Baseline look
-Winter
-Nov–Feb
-Snowy peaks, bare deciduous trees, frost, short days, chimney smoke
-Spring
-Mar–May
-Melting snow, orchard blossoms, wildflowers, high creek
-Summer
-Jun–Aug
-Golden dry foothills, long evenings, possible wildfire haze
-Autumn
-Sep–Oct
-Gold larches on the peaks, harvest, falling leaves, earlier sunsets
-Weather comes from a free weather service using zip 98815, refreshed about every 30 minutes and cached. It maps to clear, partly cloudy, overcast, rain, snow, wind, fog, thunderstorm, freezing and hot. Current conditions drive the scene; forecasts only influence where the camera looks (an incoming storm). If data is stale or missing, the scene falls back to a calm seasonal default rather than guessing.
-Holidays add details on top of the season and remove them automatically: lights on the lookout and town in December, pumpkins in October, flags around July 4, Santa's sleigh across the sky on Christmas Eve night.
-Wildlife and rare discoveries
-Wildlife follows time, season and weather, and only a few animals appear at once. Rare events are discoveries, never announced.
-• Wildlife: deer at the lake at dawn and dusk, geese in spring and fall, songbirds by day, an owl at dusk, an eagle over the lake, a hawk riding summer thermals, fish rises on calm water.
-• Ambient motion: drifting clouds, swaying trees, rippling water, chimney smoke, falling leaves or snow.
-• Rare events: a rainbow after rain clears with the sun behind the camera, a hot air balloon over the foothills, a meteor fireball, animal tracks after fresh snow, a freight train's headlight crossing the valley at night.
-• Stable randomness: rare events are scheduled from a seed based on the date, so restarting the PC doesn't reroll them.
-The cutaway hillside
-The cutaway is the "look down" view: the camera tilts toward the ground below the tower and the hillside opens as a cross-section. It shows the life above and below the surface at once.
-• Above ground: meadow, trail, snowpack depth in winter, wildflowers in spring.
-• Below ground: burrows (marmot, ground squirrel, chipmunk), tree roots, rock layers, a spring-fed creek.
-• Seasonal logic: animals hibernate under the snow in winter, wake and emerge in spring, and stock burrows in autumn. Roots and the creek respond to snowmelt.
-• Weather logic: rain soaks visibly into the soil, and snowpack builds and melts with real temperatures.
-• Transition: the ground line rises up the screen as the camera tilts, then a clean slice reveals the cross-section. It reverses when tilting back up.
-The town
-The valley town is a quiet ski and logging town modeled on Leavenworth's setting in the 1980s, with none of the tourist attractions. It's a working town, not a destination.
-• Setting: river valley at the mouth of a canyon, steep forested ridges on both sides, orchards on the flats toward the lower valley.
-• Logging: a sawmill with a log pond and lumber stacks, log trucks on the highway, a rail line through town carrying freight trains.
-• Skiing: a small local ski hill with a rope tow and a ski jump, lit for night skiing in winter.
-• Town fabric: plain wood and brick storefronts (no Bavarian facades), a diner, gas station, grange hall, church steeple, school and football field, 1980s pickups and station wagons.
-• Routines: mill steam and lights at shift change, school bus on weekday mornings, Friday night football in fall, ski hill lights on winter evenings, freight train a few times a day.
-The town is fictional and inspired by the place, so details don't need to be historically exact.
-Travel (later phase)
-Travel is the long-term goal, but it ships after the director ties the views together. The lookout is built so that travel is an extension, not a rebuild.
-• Built for travel from day one: the world is a real top-down map (lookout, lake, town, trail at real positions), and the camera has a location, a facing direction and a tilt. In the first version the location simply never changes.
-• Not a painted panorama: a single scrolling strip would be faster to build, but it can't be walked into, so it's ruled out.
-• How travel looks: side-on, not first-person 3D. The camera faces along the trail and the layered world scrolls past, near trees fast and far mountains slow, until the destination comes into view.
-• First trip: lookout down to the lake and back, as a proof of concept.
-• Town: needs two levels of detail, a distant version seen from the lookout and a close-up version on arrival, so it comes last.
-Clock
-Recommendation: a digital clock that is lit by the scene's own light. It is drawn in the sky just above the ridgeline and takes its color from the current sky, so it reads as part of the atmosphere until you look for it.
-Why digital, not analog: an in-world analog clock (say, on the lookout's wall) fits the theme but disappears whenever the camera turns away, tilts down, or travels. The clock has to be findable in every view, so it can't be tied to one object. Digital also reads faster from 12 ft than clock hands.
-How it blends in
-• Color from the light: the same lighting state that colors the sky tints the digits. Pale cream and softly glowing at night, deep slate at bright midday, warm amber at golden hour.
-• Soft edges: a faint atmospheric glow around the digits, like light through haze, instead of a hard outline or box.
-• Placement: lower part of the sky band, left or right of center, clear of the sun and moon's usual paths. In the cutaway view it sits in the strip of sky above the surface.
-• During camera moves: it stays in place while the world turns behind it and re-tints smoothly to the new view's sky.
-How it stays easy to read
-• Digit height 8–10% of screen height (about 3–4" on the TV).
-• Medium-weight, slightly rounded sans with fixed-width digits so the time doesn't shift sideways as numbers change. Thin weights vanish at distance.
-• A contrast floor: the engine checks the sky behind the digits and raises glow or adjusts the tint whenever contrast drops below about 4.5:1 (a cloud, a bright sunrise).
-• Format 7:42: 12-hour, no seconds, steady colon. Seconds and blinking add motion that pulls the eye when you're not looking for it.
-• A small date line under the time ("Thu, Dec 3") at about 2–2.5% of screen height, just under 1" tall. It is deliberately quieter than the time; much smaller won't be readable from the couch.
-Burn-in: the clock is the only element that doesn't pan, so it drifts slowly within its zone (a few pixels every few minutes) and changes position when the camera moves to a new view.
-Burn-in and night behavior
-Constant slow camera movement is the main burn-in protection: no part of the world holds the same pixels for more than a few minutes.
-• Nothing fixed: no static overlays or frames. The clock drifts (see Clock).
-• Late night: from 10:30 pm the whole scene dims to a lower brightness. At 11 pm it settles on a dim star view and fades to near-black with only faint stars and the clock. It brightens again at real civil dawn, so the end time follows the season instead of a fixed hour.
-• Panel type: the TV is believed to be OLED, so burn-in protection is a firm requirement. The clock gets extra care: capped brightness (never pure white) and a wider drift range, since it's the only element that doesn't pan.
-• Power: the near-black night mode also cuts power use if the TV stays on.
-Technical approach
-A single HTML page draws everything on a canvas in code, with no image files. Working out what the world looks like is kept separate from drawing it.
-1.  Inputs: clock, home location, weather feed (cached), optional sky feeds (aurora, meteor shower calendar).
-2.  World state: computes sun and moon position, light phase, season, weather effects, holidays, wildlife and rare events. This updates every minute or so, not every frame.
-3.  Director: scores the views and decides where the camera goes next.
-4.  Renderer: draws the layers back to front from the world state and camera: sky, sun and moon, stars, far mountains, foothills, forest, water, structures, vegetation, weather, wildlife, foreground, clock.
-Performance: a 4K canvas is a lot of pixels. The scene renders at a capped resolution (around 1080p to 1440p) and scales up, which looks identical from 12 ft. Frame rate is modest (around 30 fps), and the sky and far layers are cached and only redrawn when the light changes.
-Preview parameters for testing any condition without waiting for it, e.g. ?hour=21&season=winter&weather=snow&moon=full&view=down&moment=aurora. Previews never write to the weather cache.
-Build phases
-The build goes one view at a time, each finished for the current season and running on the TV before the next starts. The lake comes first; the lookout's director, which ties the views together, comes after the views exist.
-1.  North: the lake, winter first. Builds the shared engine with it: sky and lighting state, sun and moon, weather feed, seasons, clock and night fade. Water reflections, ripples, snowfall on the water and shoreline wildlife. Because nothing pans yet, the whole view drifts very slowly for burn-in protection. A finished screensaver on its own.
-2.  Up: the full sky. Stars, moon phases, meteors and aurora, reusing the sky engine.
-3.  West: Cascade peaks. Sunsets, alpenglow and incoming weather.
-4.  East: the valley. Sunrises, orchards and the distant town with its routines (mill steam, school bus, Friday stadium lights, freight train).
-5.  South: the foothills. Golden hills and the trail down.
-6.  The lookout director. Turns, tilts and dwell between the five views, making the world 360°.
-7.  The cutaway. The look-down view with hibernation, snowpack and creek logic.
-8.  First trip. Lookout to the lake and back, side-on, proving travel works on the same world map.
-9.  The town up close. The close-up version for arrival.
-Seasons are added to every finished view before each season arrives, rather than all four up front. Scope guard: no second view until the lake looks right on the actual TV from the couch.
-Open questions
-[ ] Confirm the TV is OLED (model number settles it) . Decided: TV is QLED.
-[ ] Near-black start time: decided, 11 pm (moved from 8:30 pm so the night sky, meteors and aurora stay visible while it's dark).
-[ ] Which free data feeds are reliable for aurora and air quality? Not yet checked.
-[ ] Which screensaver tool on Windows: Lively Wallpaper or another option? To be tested on the PC.
+# Lookout — master design specification
+
+**Revision:** December 5, 2026 · approved design direction, not implementation status.
+
+This is the enduring product and artistic specification. `Phase1.md` controls stabilization, `Phase2.md` controls expansion and dependencies, and `CLAUDE.md` governs development. Read the applicable sections, not the entire package every session. The active phase and its acceptance gate control scope. New decisions here supersede conflicting legacy clock, landscape, visible-human, and rarity requirements. Existing working code remains the starting point; a spec is not evidence that a feature is implemented.
+
+## 1. Vision and non-negotiables
+
+Lookout is a persistent miniature living world: painterly wilderness, natural-history wildlife illustration, expressive natural lighting and a touch of sophisticated storybook warmth. The viewer is an invisible, curious observer in one fictional region inspired by the Central Washington Cascades and the open country around Manville and Glendo, Wyoming. Human presence is implied; wildlife is witnessed. Time leaves visible traces. The world remembers.
+
+Every view must work as a beautiful still illustration. Movement enriches it without demanding attention. The world exists independently of the viewer; internally the director can favor opportunities, but the experience must feel uncontrived. No tasks, objectives, collectibles, notifications, visible menus, names, labels, statistics, narration, sound requirement, or viewer monitoring. No visible human figures, silhouettes, pedestrians, skiers, vehicle occupants or violence. The already-established stylized Christmas Eve sleigh event is a narrow seasonal exception: keep the existing distant silhouette/holiday magic without adding a recognizable human figure. Do not introduce new supernatural events.
+
+Normal display has **no clock, date, weather readout, labels or other interface overlays**. Internal timekeeping is required. Debug/maintenance features are opt-in previews only. No input during normal screensaver operation.
+
+Single self-contained rendering HTML file; small first-party distribution files (service worker, optional manifest) are explicitly permitted; Canvas 2D, procedural artwork, native browser capabilities; no external art, new dependencies, external graphics tools, server requirement, or 3D conversion. Existing weather/aurora services are allowed. No wholesale rewrite. Preserve useful systems and existing preview contracts. Do not include personal or family data.
+
+## 2. Viewing context and display safety
+
+80-inch 16:9 TV, approximately 70 inches wide and 39 inches tall, viewed from roughly 12 feet and mounted high. Windows PC; actual screensaver host/browser to be confirmed. TV described as QLED; also runs on OLED. OLED protection is mandatory, not optional: no fixed overlay, gentle pixel movement/drift, no static high-luminance elements, restrained highlights and lightning, dim from **22:00**, near-black from **23:00**, brighten at local civil dawn. Near-black: only faint, restrained celestial motion when appropriate; no clock, full invisible scene rendering or cache rebuilds. Keep lightweight time/weather/state progression and resume cleanly. Do not promise burn-in prevention; validate settings on target hardware. Default internal height cap 1080 and target 30 FPS; existing near-black cap 10 FPS is a starting maximum, not a requirement to do unnecessary work. No mobile or portrait layout required.
+
+Key featured subjects generally at least 4–5% of screen height; fine lines must remain readable from the couch. Distant animals may be smaller where appropriate. Never enlarge all animals at the expense of perspective. High detail follows apparent size and focal importance. Avoid forced activity to fill open space.
+
+## 3. Shared geography
+
+The fictional region has an expansive wilderness scale with a familiar home territory, not a compact zoo or a vast open-world game. The six primary compositions are home; transitional terrain and surrounding territory allow genuine movement, and wilderness beyond the horizon is implied. Keep home location (zip 98815, approximately 47.52/-120.47) as astronomical/weather anchor, not a claim that Wyoming-inspired terrain is literally nearby.
+
+| View | Heading | Identity | Signature |
+|---|---|---|---|
+| North | 0° | Comfort, secluded lake | Reflections and unseen habitation |
+| East | 90° | Nostalgia, logging valley | Quiet purposeful civilization |
+| South | 180° | Freedom, Wyoming-inspired plains | Wind and long-distance movement |
+| West | 270° | Discovery, Cascade woodland | Filtered light and free wildlife |
+| Up | Tilt | Awe, living atmosphere | Light through atmosphere and deep sky |
+| Down | Tilt | Intimacy, hidden habitats | Shelter and generations |
+
+Shared top-down world map in Phase 2: stable coordinate system, landmark IDs, elevation/terrain/depth, watershed, routes, viewing locations and habitat links. North lake and East river can belong to one connected watershed; beaver territory uses an actual water connection. West and South do not acquire lakes. Mountains/ridges seen across views agree geographically. Transition zones: wooded lakeshore to West; forest to scattered pines to South plains; plains to river valley/town; town to secluded woodland/lake. Preserve stable landmark identity through time, resize, preview and upgrades. Map geometry is a lightweight data model, not necessarily visible to the viewer.
+
+Cardinal views keep `HOR = 0.635` as shared horizon in the stabilization build. Phase 2 may improve perspective within shared world constraints only where warranted; do not introduce independent drifting horizons or a panorama warped as a shortcut. Sky is continuous, shared, with sun and moon at correct bearings. No railing, frame, avatar or physical camera.
+
+## 4. Art direction — our look
+
+Creative blend (not mathematical rendering formula): wildlife 80% natural history / 20% sophisticated storybook; landscapes 40/60; buildings 60/40; atmosphere 30/70. Natural forms, rich depth, deliberate asymmetry, material character and selective painterly detail, not photorealism, flat icons, cartoon or fantasy. Base material palette: evergreen #243D35, ponderosa #63705A, cedar #80634E, granite #7D8795, alpine blue #526D89, winter ivory #E4E7DF, harvest gold #C4A064, hearth amber #D9A05B, midnight indigo #19263E. Lighting and season modify these, not rigid recoloring. Cool natural environments contrast with localized amber signs of life.
+
+Foreground: rich organic edges and texture; near midground recognizable materials/anatomy; far midground simplified shapes; background layered silhouettes with atmospheric perspective. Avoid uniform scatter, repeated shapes, perfect symmetry, hairline detail, dead-tree dominance and excessive particles. Cluster vegetation according to terrain, sunlight and moisture. Ponderosa, Douglas fir, subalpine fir and larch have recognizable different silhouettes, varied mature healthy forms, asymmetric branches and layered needles. Deciduous growth follows season. Snow settles on upward-facing and sheltered surfaces; wind scours exposed areas. Granite ranges have coherent geology, spires, saddles, faces, gullies; not evenly spaced triangles. Buildings have consistent scale, grounded foundations, dimensional roofs/walls and readable silhouettes.
+
+Procedural detail: stable seeded irregular Bezier contours, layered body volumes, clipped gradients, material-specific highlights, directional texture, contact shadows and selective brush-like strokes. Cache expensive stable work. Texture does not flicker or randomize between frames. Animate articulated parts independently of cached texture. Render only detail visible at the current apparent size; do not sacrifice featured anatomy or silhouette. All six scenes should read as the same world.
+
+## 5. Shared light, atmosphere and motion
+
+Expressive painterly lighting grounded in natural realism. One astronomical light state, with local terrain/material response. Warm illuminated surfaces and cool environmental shadows where physically appropriate, not a blanket orange overlay. Dawn lavender/blue, morning fresh warm edges, midday clarity, golden hour amber/copper, blue hour indigo and localized warm habitation, moonlit night restrained. Overcast daylight must not be excessively gray/dark. Sun and moon positions determine directional shadows; contact shadows ground wildlife. Soft overcast dimensional shading, broad cloud shadows, localized reflected light, distance haze affected by weather. Material responses: granite face/crevice highlights; bark and timber grain; fur directional rim light; water glints/reflections; ivory snow and blue/lavender shade; wet soil darkening; grass backlight; evergreen outer needle light; ice translucent where appropriate; clouds lit by altitude and direction. North reflects, East emits, West filters, South sweeps, Down shelters, Up reveals atmospheric light.
+
+Seasonal color families: spring emerging greens and earth, summer established green/gold, autumn copper and harvest, winter cool ivory/blue with warm lights. South stays dry and open, West stays richly forested. Transition gradually through actual conditions, not overnight calendar recolors.
+
+Motion default is naturally alive with substantial stillness; calm conditions favor tranquility, significant weather/events can temporarily become more dynamic. Gusts travel across terrain; trees resist according to weight, grasses respond quickly, water retains disturbance, leaves flutter irregularly, independent breathing and gait. No synchronized swaying, mechanical repeating actions or motion everywhere. Visually convey cold, warmth, wind, moisture and shelter without sound. North fluid, East intermittent/purposeful, West localized organic, South sweeping, Down intimate, Up layered/cinematic.
+
+## 6. The six compositions
+
+### North — home at the lake
+
+Stand near the water at a low, slightly diagonal grounded perspective. Cabin right-center (approximately 62–72% screen width, **11% screen height**), generous open water, curving shoreline leading to cabin, diagonal dock toward observer, one strong asymmetric foreground anchor plus low roots, reeds, driftwood, rocks and seasonal ground cover. Avoid blocking water with trees. Preserve shared horizon and owl perch relationship if snag moves.
+
+Cabin older, cared-for cedar/timber, stone chimney, covered porch, woodpile, lantern, natural foundation and restrained green door direction. No person visible, no face or silhouette: an unseen resident exists only through evidence. Window timing, smoke, firewood, footprints, cleared paths, boat position, feeder, seasonal items, repairs; occasionally extra footprints or a snowman; comforting mystery, no scripted quest or ominous implication. Cabin and dock stay recognizable. Fish rise, snow shedding, morning mist, deer at water, ducks/eagle, owl perch.
+
+Reflection quality is a priority: actual eligible object geometry/placement, mirrored sky and shoreline, cabin/window glow, dock, wildlife, clouds, sun/moon, clipping to water, ripple distortion dependent on wind/rain/ice, correct relative depth. Calm water rewards near-coherent reflection; rough water breaks it up. Never invent detached duplicate objects or bright glow unsupported by source light. Reuse current reflection methods before replacing them; test during turns.
+
+### East — landscape containing a logging town
+
+A quiet 1980s fictional Leavenworth-inspired working town between steep layered forested ridges; winding river and mountains dwarf buildings. Landscape is the subject, town evidence within it. Artistic emphasis roughly 75% nature / 20% structures / 5% active human traces (not coverage quotas). Town architecture about 70% working timber/rail, 30% Bavarian touches on a few downtown buildings, not a themed tourist village. No contemporary modernization even as years pass.
+
+Readable compact Main Street, low-rise dimensional storefronts (brick, timber, awnings, vintage signs), steeple and modest taller brick exception; depot, water tower/grain elevator, sawmill/log pond, timber and sawdust piles, rail siding; houses on rising terrain/terrace lanes; orchard/farm outskirts; river rocky banks, ice edges, wooded island/bridges; wooded ski hill, rustic lodge, ski jump/rope tow infrastructure if already established, but no visible skiers or people. Asymmetric healthy foreground pines, no dead-tree/telephone-pole forest or empty snowfield. Consistent roads/vehicle/building scale, signs subordinate.
+
+Purposeful activity: staggered windows, smoke, mill work hours, occasional vintage pickup/station wagon/log truck, freight train a few times daily, weekday school bus, weather-dependent plow. No pedestrians or visible occupants; no flashy emergency events or traffic loops for entertainment. Long quiet periods; lights by building type (diner early, mill work, store dusk, homes varied, depot amber, ski lodge winter). Evidence persists: plowed roads, snowbanks, parked vehicles, lumber stock changes, ski tracks, snowmen, small repairs. Wildlife at outskirts/river. Routine vehicles do not demand camera tracking. Old Phase 1 scale increases are subordinate to landscape-first final direction and must be tested, not blindly repeated.
+
+### West — untamed Cascade woodland and granite
+
+Standing within forest on a gentle natural rise, looking through an irregular clearing to layered forest and a continuous jagged range inspired by Blewett Pass and the Enchantments. No lake. Mature healthy trees, textured trunks/roots, granite boulders, fallen logs, patchy snow, moss/needles, asymmetric foreground, naturally interrupted sightlines. Reduce maintained trail prominence in Phase 2; favor animal paths. Wildlife behaves as if no human needs to be feared; viewer invisible. Frequent free roaming, long grazing/resting/foraging encounters, no stage-like clearing or synchronized activity. Deer, elk, small mammals, ravens, woodpeckers, bear in active season, occasional elusive predator if suitable. Favor a few detailed animals over crowding.
+
+Human evidence extremely infrequent and small in quantity but conspicuous in pristine surroundings: boot/snowshoe prints, occasional cut branch, possibly old campsite trace with no person, tent or fire. Weather erases traces; no permanent signs, benches or fences. Lighting signature: warm shafts and dappled patches, granite alpenglow progressing across faces, cloud inversion, rain curtains, summit snow and storm obscuration. Healthy canopy retained through evolution; autumn gold larches against dark evergreens.
+
+### South — rugged open Wyoming-inspired country
+
+Mostly Manville/Glendo-inspired rolling plains with badlands cuts, gullies, dry draws, low escarpments, exposed strata and irregular ridges; not a canyon, alpine meadow, dense forest or lake. Observer on a slightly elevated open rise, grounded. Balanced sky/land (roughly 40–45% sky / 55–60% land as a composition guide; shared cardinal horizon takes precedence until projection changes are approved). Broad sightlines, sparse mature ponderosa/low scrub, bunchgrass, sagebrush, wind-scoured soil, patchy snow in lee areas. One clearly abandoned or partially broken ranch/outbuilding with fence traces, old gate/track if suitable. Nature reclaims it gradually, never the focal point; retain a recognizable remnant. No active ranch, people, tractors, decorative structures or dense trees. Frequent distant loose herds, occasional memorable closer deer/buck/coyotes; hawks, quail, rabbits/hares where appropriate. Long traversals over ridges and through gullies, not popping in/out. Wind through grasses, cloud shadows, blowing snow/dust, heat shimmer. Landscape first, wildlife second, historical evidence third.
+
+### Up — atmospheric spectacle with meditative foundation
+
+Invisible observer lying beneath open sky. Mostly overhead, frequent gentle lean, occasional deeper lean toward real skyline or approaching activity. No ring of framing trees; only existing occasional edge boughs and lean-only distant ridges/treetops. Leave old `Up.drawGround`/tree ring unused unless owner explicitly changes direction. Do not add airborne distractions before an ordinary cloudy sky is beautiful. Favor cinematic beauty when natural conditions warrant; peaceful stillness otherwise. Cloud formations develop, merge/separate visually, drift at independent altitudes, show directional depth and illuminated undersides/edges. Rain/snow from overhead, no lens drops; lightning restrained. Bird underside anatomy, flexible wings, feather/tail adjustments, purposeful flight, rare close eagle. Contrails, distant aircraft, occasional balloon, satellites and atmospheric halos are candidate Phase 2 events only when appropriate; no visible people or excessive air traffic. Actual astronomic events stay time/condition-driven. December sleigh remains seasonal exception.
+
+Night sky: enhanced astrophotographic natural beauty with a touch of naked-eye restraint, not fantasy. Deep indigo/contrast rather than overall brightness. Rich varied star field, stable celestial positions, independent subtle scintillation (not blinking/glitter/synchronized), brighter stars more apparent; planets mostly steady if supported by reliable positioning. Diffuse textured Milky Way with uneven density and dark dust lanes, visible when its actual position, darkness, moon and cloud permit; not a pasted stripe. Four naturally emerging experiences: moonless immense field; moonlit silver cloud depth and accurately proportioned detailed moon; stormy layered obscuration and gradual clearing; aurora translucent evolving fine curtains, muted greens/teals/occasional violet, stars visible through faint portions. Real date, latitude, moon phase and true sky positions; bright star catalogue plus seeded artistic filler, never misrepresent filler as measured stars. Cloud occlusion, dusk star emergence, moonlight reducing visibility, meteors on appropriate nights, real NOAA Kp-informed aurora opportunity not certainty. A quiet clear night alone merits lingering. Dimming and near-black override display beauty at late hours.
+
+### Down — hidden world with space to breathe
+
+One connected extended cutaway, not an ant farm, grid of rooms or tightly packed zoo. Distinct habitat zones with meaningful separation and stable coordinates: isolated bear territory, root-network chipmunk/vole area, deep hillside marmot/ground squirrel burrows, waterside beaver lodge. Explore by gentle horizontal pan and occasional vertical adjustment; enter different locations on different visits; dwell, sometimes stop between habitats, no mandatory full tour. Generally one featured animal/family plus occasional secondary wildlife in a composition. Animals/habitats beyond visible area exist without crowding. Empty dens meaningful. Surface partially visible especially in warm seasons: watch food gathering, burrow entry/exit, young near entrances and occasional wandering above-ground wildlife in a continuous view. No flying through solid earth; look down at surface then reveal cutaway artistically.
+
+Irregular soil/bedrock, tapered overlapping branching roots, stones, fractures/seepage, compressed bedding, seed stores, wet/dry/frozen soil, organic tunnels shaped by terrain. Soft dim cutaway convention, not brightly lit chambers. Beaver lodge needs submerged entrance, dry resting platform, sticks and connected waterway; may show small water/surface area without another full lake. Large sleeping bear with rounded shoulder mass, folded paws, tapered muzzle, directional fur and slow independent breathing; chipmunk tapered head, curved striped back, articulated paws, tail texture; distinct species anatomy. Illustrative featured scale guides (not co-visible proportions): bear 25–32% screen height, chipmunk 12–16%, marmot 15–20%, ground squirrel 10–15%, beaver 18–24%, vole 6–9%; tune for TV and correct relative scale when together.
+
+Seasonal behavior: spring emerging/nesting/young; summer shade/retreat, empty dens and active foragers returning with food; autumn storage/preparation; winter shelter. Black bear usually not denning in summer; possible winter newborn cubs and later recognizable family above ground. Chipmunk interrupted torpor/feeding appropriate to species, marmot deep hibernation, ground squirrel behavior species-specific, vole active beneath snow, beaver active year-round including beneath ice. No graphic births or mortality. Bedding, food caches, entrances, water level and lodges evolve. Natural dispersal, bounded occupancy and abandoned burrow reclamation prevent accumulation. Camera favors appropriate active habitats but occasionally visits empty ones.
+
+## 7. Wildlife ecology and lifecycle
+
+Small persistent population of recognizable residents plus transients and seasonal visitors. Residents belong to world coordinates/territories, not a view. Example starting roster for evaluation, not hard caps: mule deer 6–8; black bears 1–2 adults plus offspring when appropriate; elk 4–6; coyotes 2–3; ravens 2; eagles 1–2; owl 1; beaver family; chipmunks 2–3; marmot family. Existing species remain unless a specific conflict; new species added only when anatomy, behavior and habitat are ready. No implication of realistic regional population density. Keep visible activity budget small, with herds an exception at appropriate distance.
+
+Identity: stable ID, species, markings/coat, body proportions, age/life stage, sex where relevant, antler shape and seasonal development, temperament, territory, family relationships, favorite feeding/resting/shelter locations, current activity and time. No visible names or journal. Individuals recognizable by behavior and appearance; not human personalities. Mature buck with asymmetrical antlers, young buck, doe/fawns, bear family, familiar raven/eagle/owl/coyote as examples. Seasons and age change anatomy, coats, antlers, proportions and independence, not just scale. Keep child/parent identity consistent across views and restarts.
+
+Movement: face direction of travel, planted feet, terrain following, independent gait phases, natural turning and occlusion behind rocks/trees. Flight uses appropriate anatomy and purposeful route. Motivations: forage, drink, rest, explore, shelter, parent, socialize, prepare/migrate. React subtly to weather and nearby wildlife; a raven landing may raise a deer's head. No rigid loops or synchronized animals. Territories can overlap; coherent routes and elapsed-time location, no visible teleportation or duplicate resident in two habitats. Bear West/Down, deer South/West/North, coyote South/outskirts, beaver connected North/Down, birds traverse Up and surface views; refine ranges without overfilling.
+
+**Gentle natural realism:** finite lifespans, offspring, maturity, dispersal and eventual quiet disappearance. Occasional predator stalking, alert prey and retreat permitted. No on-screen attacks, contact, fights, visible kills, carcasses, suffering or extended distressing chase. Offscreen outcomes may be implied only through natural absence, never explicit notifications. No graphic births. Keep ecosystem balanced; not a full genetics/calories/disease/population-mathematics simulator.
+
+## 8. Time, weather, seasons and environmental evolution
+
+Actual local weather is authoritative; artistic interpretation and plausible microclimates give it character. Open-Meteo current/history and NOAA Kp feed retained; forecasts guide attention, not fabricate present conditions. Cached fresh data first, explicit stale/missing fallback to calm plausible seasonal state, not fabricated observed history. Shared weather baseline, exposure/elevation/shelter determine scene response. Weather lifecycle: anticipation (when supported), arrival, variable duration, departure, recovery. Wind/snow/rain/fog/heat affect wildlife and terrain; South cloud shadows and drifts, North ripples/ice, East traffic/roads, West canopy/shelter, Down moisture, Up cloud depth. No blanket weather overlay contradicting terrain.
+
+Season baseline: winter Nov–Feb, spring Mar–May, summer Jun–Aug, autumn Sep–Oct. Seasonal additions are explicit Phase 2 tasks; spring preparation in February, summer/autumn before arrival. Use temperature/weather-driven gradual transitions with reversals; no hard color switch. Spring blossoms/wildflowers/high creek, summer dry plains/long evenings/possible haze (air quality feed not confirmed), autumn harvest/gold larches/leaves, winter patchy lowland snow and high snowy peaks. December eave lights on established occupied cabins and town, gone Jan 1; Christmas Eve distant sleigh; October pumpkins, early July flags where appropriate. No decorating abandoned ranch or adding human footprint to pristine West to satisfy generic holiday rule.
+
+One shared ground model: snowfall, melting, rain/soil moisture, frost, ice, tracks, locally derived exposure. Verified snowfall timestamp, no fabricated recent snowfall; new snow hides old tracks, tracks fade, only actual animal paths where supported. On resume process actual available hourly history chronologically; when history missing, preserve known state and use explicitly modeled bounded fallback (never apply current weather to an entire unknown gap as fact). Weather recovery persists after precipitation stops.
+
+Evolution timescales: minutes/hours tracks, puddles, motion; days stores, disturbances; weeks worn trails and nesting; months animal growth and seasonal vegetation; years trees, repairs, deterioration and succession. Permanent landmarks and terrain stay recognizable. Temporary evidence expires; persistent transformations leave meaningful consequences. North and East gently evolve/maintain; West, South, Down more dynamic but localized; Up natural cycles. Fallen tree may become habitat, then moss/seedlings, but no widespread canopy destruction or debris accumulation. Regeneration and beauty are enduring constraints: protect composition-defining trees/landmarks, no barren or haggard forest, no excessive dead trees, no disappearing historical ranch identity, no overpopulated underground. A world in year ten should be as beautiful as year one. Prefer creation/recovery at least as much as deterioration. No management game or extreme disaster spectacle.
+
+## 9. Persistence — the world remembers
+
+Use browser-native storage, no server required. Each PC/browser profile/origin has its own independently evolving world, initialized with the same versioned seed and initial population. No network synchronization, peer messaging across PCs, or backend. Stable world seed and versioned generation rules; persistent landmark/animal/habitat identities and meaningful changes, weather/ground, cabin traces, town routines, event state. The same world resumes after close/restart and compatible app updates. Do not reset on restart, resize, scene entry, date rollover or deployment. No rendering while closed; reconcile elapsed real time using timestamps and actual available history, summarized state transitions rather than replaying frames. Handle long absences, leap/daylight-saving boundaries, clock rollback, expired events and missing history; avoid duplicates or giant catch-up bursts. Never pretend to know a precise unobserved weather history. Day/season transitions deterministic. Distinguish real elapsed simulation time from render time and preview time.
+
+Versioned validated saves, periodic and significant-change checkpoints, best-effort lifecycle save, last-known-good recovery, migration of existing `lookout.ground.v1` and compatibility with existing weather/Kp keys. Storage errors must not silently overwrite last good state. Support maintenance-only export/import with schema validation and explicit confirmation before overwrite; test corrupted/newer/older snapshots. Preview with any parameter cannot mutate production saves or caches. Browser profile/origin/host changes, data clearing or device loss can destroy local data: backup/export is necessary; no automatic cross-device sync promised. Compact expired records; preserve consequential history, not every frame or encounter. World state is not a render cache. Camera can restart in a familiar composition appropriate to now; world identity remains.
+
+## 10. Director, attention and discovery
+
+Default predominantly stationary, curious observer; not a documentary tracker. Dwell generally 3–8 minutes (adapt based on natural opportunity), long stillness accepted. Small damped gaze adjustments and dead zones, no zoom/bounce or shaking, no constant following. Animals can leave frame; imperfect timing natural. Keep fixed recognizable compositions with occasional nearby alternative angles. Down can pan/adjust surface framing more freely; Up more responsive to atmosphere. Protect coherent composition and burn-in drift. Do not reserve clock space.
+
+Interest scoring considers actual sunrise East, sunset West, incoming fronts, night sky conditions Up, winter shelter Down, town lights and meaningful wildlife. Ambient never interrupts. Interesting opportunities when convenient; exceptional time-sensitive events can reserve view/start turn early (allow up to 40 seconds or actual planned turn). Do not force abrupt interruption; don't hold real celestial events. Internal opportunity-aware B with a small touch of viewer accommodation C, outwardly independent A: favor plausible unseen or underrepresented encounters while running, occasionally prolong natural activity, never visibly spawn or stage an animal. Discovery memory optional only if cheap: bounded category/last-presented summaries, not viewer attention tracking or exhaustive log.
+
+Rarity guide across active viewing time (category averages, not promises, not per-species intervals): everyday several/hour; occasional 30–90 min; uncommon 2–4 hr; rare 6–12 hr; extraordinary 20–40 hr. Natural seasonal, biological, weather and astronomy eligibility override target; never force quota. Novelty from combinations of conditions/behaviors, not years of withholding. Rare examples: close eagle, cougar quietly crossing/stalking, large herd, unusual animal family milestone, double rainbow, halo, fireball, storm opening, vintage train, snowman. No violence or artificial spectacle. Quiet scenes remain meaningful.
+
+## 11. Camera transitions and exploration
+
+Phase 1 fixes current distortion without a new engine. Phase 2 continuous map-connected 2D transitions. Horizontal turn changes direction, not location: level horizon, upright coherent objects, no shearing by screen rows, stretching, scale jumps, duplicated landmarks, visible seams, black loading screens or scene resets. Depth-aware intact layers/objects; translation parallax applies to travel, while stationary yaw uses coherent directional projection (artistic approximation is permitted without shearing), shared edges and sky/light/weather continuity. Vertical tilt reveals sky by lowering horizon; Down first looks at terrain then reveals cutaway, not flying through earth. Stable proportions. Ease in/out without elastic bounce. Transition activity continues; occasional intermediate pause if beautiful. Distinguish turn/pan/tilt from travel (location changes). Travel side-on layered 2D, wandering pace with cinematic composition, no head bob, footsteps, first-person 3D or mandatory paths. First trip lookout to lake and back; then close-up town and additional destinations as approved (creek, grove, waterfall, railway bridge, meadow, granite overlook are candidates). The home compositions remain primary: proposed 75% home / 10% travel / 15% additional destinations, flexible and only after travel exists.
+
+Initial timing guides: small gaze 3–6 s; 90° 20–30 s; 180° 30–45 s; up tilt 12–20 s; Down reveal 15–25 s; underground pan 30–60 s; travel 1–3 min. Existing phase-1 20–40 s turn behavior stays until tested. All timings adjustable for comfort on large TV. No visible loading or abrupt cuts; existing shared sky projection remains authoritative.
+
+## 12. Architecture and operating efficiency
+
+Preserve single-file Canvas and useful existing code; one shared implementation per concept. Separate inputs, persistent world/simulation, director, renderer. Use native JS data/Canvas; no dependency additions. Render only visible/nearby work. Offscreen nearby actors have simplified routes/state; distant actors scheduled state and elapsed-time reconciliation, not hoof-by-hoof animation. Stable geometry, materials, light as independently invalidated where useful. Cache procedural terrain, sprites, fur, sky textures; bounded caches; use projected/smaller buffers where appropriate; reuse rather than allocate per frame. Share renderer anatomy, tree, ground and light standards across views. No premature abstractions or giant rewrite.
+
+Performance is the highest engineering priority; data integrity and safety remain hard constraints. Adaptive quality starts in Phase 1 and is extended in Phase 2: protect consistent 30 FPS target, correct anatomy, transitions, reflections, sky depth and save integrity. Reduce unnecessary computations and broad redraws first; then distant texture, secondary particles, expensive atmospheric sampling; internal resolution last. Do not alter permanent world geometry or event/lifecycle outcomes with render quality. Quality hysteresis to prevent oscillation, gradual LOD. Preserve explicit preview resolution. Measure target device; software headless is not representative. Instrument only in debug, report average and p95 frame time/interval, cache time, transition cost, canvas sizes/counts, actors/particles, startup, near-black, long-run resource growth. 33.3 ms is the 30 FPS frame interval budget, not a promise about JS/GPU timing. Track missed frames and sustained stutter. Validate with actual TV owner; no fake FPS claims. See Phase2 for implementation and gates.
+
+## 13. Existing preview contract and code map
+
+Keep all currently supported parameters; add only meaningful test controls. Any query parameter implies isolated preview. `view=north|up|west|east|south|down`, omitted view runs director, `director=1` starts pinned view then runs; `hour`, `date`, `speed`, `season`, `weather`, `temp`, `moon`, `moment`, `kp`, `snow`, `wet`, `seed`, `res`, `debug`, `dwell`, `pan`, `tilt`, `head`. Existing force moments include deer, deers, owl, owlw, eagle, swans, raven, hawk, fireball, meteors, aurora, train, bus, steam, santa, rainbow, tracks, geese, flock, aircraft, satellite, balloon, halo, sunbreak, perch, shed, branch where supported; audit behavior rather than assume every documented preview is implemented. Existing weather includes clear/partly/overcast/fog/rain/snow/heavysnow/wind/thunderstorm/freezing/hot where supported. Keep query names and case compatibility. Do not use preview to modify actual world.
+
+Code anchor names in supplied `index(8).html` (search by symbol, not line number): `HOME`, `TUNE`, `PV`, `IS_PREVIEW`, `SimClock`, `S`, `Wx`, `Aur`, `updateAstro`, `planDay`, `nightState`, `computeLight`, `Ground`, `updateGround`, `North`, `East`, `West`, `South`, `Up`, `Down`, `Sky`, `SkyClouds`, `Water`, `Precip`, `Smoke`, `Ambient`, `Actors`, `Fauna`, `drawDeer`, `drawSleeper`, `Director`, `Attn`, `lightRefresh`, `frame`, `updateWorld`, `forceMoment`, `drawDebug`. `ClockFace`/clock anchors are slated for removal, not preservation. Storage `lookout.wx.v1`, `lookout.kp.v1`, `lookout.ground.v1`; winter-only `SEASON_LOOK` currently falls back to winter. Implementation status is in phase docs, not this design.
+
+## 14. Deferred decisions and exclusions
+
+Actual PC/screensaver host, TV frame timing and storage behavior require owner confirmation. Air quality integration not checked; no wildfire simulation or destructive disasters authorized. Optional species, extra insects (ants/earthworms), bats/snakes, town cemetery/playground/ballfield, football depiction without people, detailed discovery memory, additional destinations, complex atmosphere and ecology are not automatically approved implementation scope; prioritize the phase queue. Retain established seasonal hints if consistent with no humans. Do not add exterior satellite service or new art dependencies. If a requirement materially conflicts with measured performance or existing geography, report alternatives; do not quietly discard it.
+
+## 15. Distribution and performance-first product contract
+
+GitHub Pages is primary; downloadable `index.html` is the portable fallback. One codebase and renderer; no separate maintained builds. A native service worker caches the application shell after a successful online visit; optional manifest only if useful. Standalone file mode must work without service worker, network, install or local server. File-origin storage is browser-dependent: detect failure and provide maintenance export/import in Phase 2. Never promise durable storage across browser resets. No forced update mid-session; retain last working cached application when update fails. No connectivity warnings on normal display. Weather and Kp are enhancements, not startup dependencies. Expired Kp means no forecast-driven aurora; weather falls back plausibly with provenance. See ARCHITECTURE.md for implementation contracts.
+
+Performance ranks first among engineering trade-offs, followed by stability, motion, artistic quality, ecological detail and optional discoveries. Save integrity, safety, and core exclusions are mandatory regardless of tier. Target stable 30 FPS, default 1080 internal height, ideally under 25 ms main-thread frame processing on representative PCs (provisional, not a measured baseline). Near-black up to 10 FPS or less if appropriate. Adapt independently per device; reduce secondary work before featured subject quality, resolution last. Pause rendering while hidden; reconcile on wake; no background service-worker simulation. No sustained memory growth after warm-up. Performance gates apply to every milestone; see TESTING.md.
+
+Phase 1 delivers a polished winter release, offline distribution, initial adaptive quality and local-state write safety. Phase 2 delivers the full four-season persistent world, expanded adaptive quality and portable state. The same seed and version produce the same starting geography; local histories and camera experiences may diverge. A cached PC may temporarily run an older app release; no synchronization obligation. Quality tiers must never alter logical history.
