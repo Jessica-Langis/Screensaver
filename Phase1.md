@@ -615,3 +615,9 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### p1-09a-37
 - Audit findings corrected (guarded updates/layers with fault counting, sprite continuity, raven argument order, walking poses and tunnel pace, return to shelter, bear tunnel, beaver lodge, head-on deer turn, regression checks). See `Phase2.md`. Real-device acceptance still outstanding.
+
+### p1-09a-38
+- Head-on turning views for swans, beaver, bear, marmot and squirrel; pose-sheet defect fixes (marmot legs, swan feeding head, raven wing, bear tunnel size). Details in `Phase2.md`. Headless only; real-device acceptance outstanding.
+
+### p1-09a-39
+- Redrawn bear rearing pose, tunnel lift for the bear, layered nests with parent preening, owl preening, raven pair and roll, beaver paddling foot, swan arc turns. Evidence and outstanding items in `Phase2.md`. Headless only.

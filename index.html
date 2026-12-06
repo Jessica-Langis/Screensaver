@@ -4506,11 +4506,21 @@ const Down = {
   swimmer(st, s, t, fade, g) {                                        // a swimming beaver: the head leads and the body follows, paddling that quickens with speed, a tail that sweeps and swings out in a turn, and a V wake that lengthens as it speeds up
     const sc = s * 0.8, sp = this.beaverSprite('swim', sc), tl = this.tailSprite(sc), X0 = st.x * H, Y0 = st.y * H + 0.012 * H, spd = st.spd == null ? 0.6 : st.spd, sw = Math.sin(t * (3 + 3 * spd)), pad = Math.sin(t * (5 + 5 * spd));
     const wig = Math.sin(t * 3.4 * (0.6 + spd)) * (0.16 + 0.3 * spd) + (st.turn || 0) * 0.7, dW = faceW(st.dir), surge = 1 + 0.025 * pad * spd;
+    if (Math.abs(st.dir) < 0.3) {                                                                       // turning through head-on: the round head and ears above the water, the broad back behind it
+      const a = Math.max(0, Math.min(1, fade * 1.4)), k = sc * g, col = animalCol([112, 76, 50]), dk2 = scl(col, 0.6);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(X0, Y0); ctx.strokeStyle = 'rgba(214,238,250,0.3)'; ctx.lineWidth = Math.max(1, 0.002 * H); ctx.beginPath(); ctx.ellipse(0, 0.08 * k, 0.8 * k, 0.12 * k, 0, 0, TAU); ctx.stroke();
+      ctx.fillStyle = rgb(col); ctx.beginPath(); ctx.ellipse(0, -0.25 * k, 0.55 * k, 0.32 * k, 0, PI, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0, -0.42 * k, 0.3 * k, 0, TAU); ctx.fill();
+      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * 0.25 * k, -0.68 * k, 0.07 * k, 0, TAU); ctx.fill(); ctx.fillStyle = rgb(dk2); ctx.beginPath(); ctx.arc(sx * 0.1 * k, -0.45 * k, 0.025 * k, 0, TAU); ctx.fill(); ctx.fillStyle = rgb(col); }
+      ctx.fillStyle = rgb(animalCol([150, 108, 80])); ctx.beginPath(); ctx.ellipse(0, -0.32 * k, 0.14 * k, 0.1 * k, 0, 0, TAU); ctx.fill(); ctx.fillStyle = rgb(dk2); ctx.beginPath(); ctx.ellipse(0, -0.36 * k, 0.04 * k, 0.03 * k, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#e8dcc0'; ctx.fillRect(-0.03 * k, -0.3 * k, 0.025 * k, 0.05 * k); ctx.fillRect(0.005 * k, -0.3 * k, 0.025 * k, 0.05 * k);
+      ctx.restore(); return;
+    }
     ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, fade * 1.4)); ctx.translate(X0, Y0); ctx.rotate(st.ang * 0.6 + sw * 0.025 * spd - wig * 0.06); ctx.scale(dW * g * surge, g * (1 - 0.02 * pad * spd));
     ctx.strokeStyle = 'rgba(214,238,250,' + (0.18 + 0.22 * Math.min(1, spd)).toFixed(2) + ')'; ctx.lineWidth = Math.max(1, 0.002 * H / g); ctx.lineCap = 'round'; const wl = (0.9 + 1.4 * spd) * sc, sp2 = (0.25 + 0.3 * spd) * sc;
     ctx.beginPath(); ctx.moveTo(-0.7 * sc, 0.06 * sc); ctx.lineTo(-0.7 * sc - wl, 0.06 * sc - sp2 * 0.35); ctx.moveTo(-0.7 * sc, 0.1 * sc); ctx.lineTo(-0.7 * sc - wl, 0.1 * sc + sp2 * 0.35); ctx.stroke();        // the wake trails behind the body
     ctx.save(); ctx.translate(-1.08 * sc, -0.34 * sc); ctx.rotate(wig); ctx.drawImage(tl, -1.5 * sc, -0.35 * sc); ctx.restore();
-    ctx.drawImage(sp, -1.9 * sc, -0.9 * sc); ctx.restore();
+    ctx.drawImage(sp, -1.9 * sc, -0.9 * sc);
+    ctx.save(); ctx.translate(-0.62 * sc, 0.1 * sc); ctx.rotate(0.55 * pad * Math.min(1, 0.4 + spd)); ctx.fillStyle = 'rgba(58,40,28,0.9)'; ctx.beginPath(); ctx.ellipse(-0.1 * sc, 0.03 * sc, 0.2 * sc, 0.055 * sc, 0.2, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(214,238,250,0.3)'; ctx.lineWidth = Math.max(1, 0.0015 * H / g); ctx.beginPath(); ctx.arc(-0.28 * sc, 0.05 * sc, (0.07 + 0.05 * Math.abs(pad)) * sc, 0, TAU); ctx.stroke(); ctx.restore();       // the webbed hind foot sweeping back and recovering, with its ripple
+    ctx.restore();
     ctx.fillStyle = 'rgba(200,232,250,0.5)'; for (let j = 0; j < 4; j++) { const f = ((t * 0.5 + j * 0.27) % 1); ctx.globalAlpha = 0.5 * (1 - f) * fade; ctx.beginPath(); ctx.arc(X0 - st.dir * (0.03 + j * 0.02) * H * g, Y0 - 0.02 * H - f * 0.07 * H, (0.0035 + j * 0.0008) * H * g, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
   },
   traveller(b, tr, t) {                                               // an animal walking along the passage between its chamber and the surface mouth at an even pace (position by length along the passage), turning where the passage turns, in a walking pose (the bear and the burrowers on four legs, the chipmunk running)
@@ -4520,9 +4530,9 @@ const Down = {
     const e = (dm - cl[i]) / Math.max(1e-6, cl[i + 1] - cl[i]), x = lerp(P[i][0], P[i + 1][0], e) * H, y = lerp(P[i][1], P[i + 1][1], e) * H;
     const j0 = Math.max(0, i - 1), j1 = Math.min(n, i + 2), tx = P[j1][0] - P[j0][0], ty = P[j1][1] - P[j0][1], sgn = tr.out ? -1 : 1, hx = tx * sgn, hy = ty * sgn;       // the path runs mouth to chamber: heading is against it leaving, along it coming home
     const dirF = Math.max(-1, Math.min(1, hx / 0.02)), ang = Math.atan2(hy, Math.abs(hx) + 1e-6) * dirF * 0.8, walked = tr.out ? tot - dm : dm, sp = b.kind;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.filter = Wild._lf || 'none';
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.filter = sp === 'bear' ? 'brightness(1.45) contrast(1.05)' : 'none';       // underground the surface light does not apply: only the dark bear is lifted so it reads in its passage (the den and the sleepers are not touched)
     if (sp === 'chipmunk') { const sc = H * 0.135 * 0.5, gait = Math.sin(walked / 0.03 * TAU * 1.5); ctx.translate(0, -Math.abs(gait) * 0.003 * H); ctx.scale(faceW(dirF), 1); ctx.drawImage(this.sleeperSprite('chiprun', sc), -2.2 * sc, -1.5 * sc); }
-    else if (sp === 'bear') { const s0 = Math.round(0.07 * H), fr = Wild.bearFrame('walk', Math.floor(((walked / 0.1) % 1 + 1) % 1 * 6) % 6, s0, Wild.coat('bear')), q = 0.2 * H / s0; if (fr) { ctx.scale(faceW(dirF) * q, q); ctx.drawImage(fr, -1.0 * s0, -1.7 * s0); } }
+    else if (sp === 'bear') { const s0 = Math.round(0.07 * H), fr = Wild.bearFrame('walk', Math.floor(((walked / 0.1) % 1 + 1) % 1 * 6) % 6, s0, Wild.coat('bear')), q = 0.13 * H / s0; if (fr) { ctx.rotate(-ang * 0.4); ctx.scale(faceW(dirF) * q, q); ctx.drawImage(fr, -1.0 * s0, -1.7 * s0); } }
     else { const s0 = Math.round(0.05 * H), fr = Wild.walkFrame(sp, Math.floor(((walked / 0.03) % 1 + 1) % 1 * 6) % 6, s0), q = (sp === 'marmot' ? 0.095 : 0.07) * H / s0; if (fr) { ctx.scale(faceW(dirF) * q, q); ctx.drawImage(fr, -0.95 * s0, -1.0 * s0); } }
     ctx.restore();
   },
@@ -4685,6 +4695,33 @@ function turnF(f, want, rate, dt) {                                  // shared t
   const df = want - f; if (!df) return f; const k = rate * dt * (1 + 1.2 * Math.max(0, 1 - Math.abs(f) / 0.5));
   return Math.abs(df) <= k ? want : f + Math.sign(df) * k;
 }
+function drawBearRear(c, x, y, s, face, kk0) {                        // a black bear standing up on its hind legs to look about: weight over bent hind legs and flat feet, torso leaning a little back, forelegs held loosely at the chest, head up
+  const coat = [46, 38, 34], dark = scl(coat, 0.6), lite = [150, 118, 84], belly = mix(coat, [92, 78, 66], 0.5);
+  c.save(); c.translate(x, y); c.scale(faceW(face) * s, s); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = rgb(scl(dark, 0.8)); c.lineWidth = 0.2; c.beginPath(); c.moveTo(-0.12, -0.62); c.lineTo(-0.2, -0.3); c.lineTo(-0.06, -0.06); c.stroke(); c.beginPath(); c.moveTo(0.1, -0.62); c.lineTo(0.08, -0.3); c.lineTo(0.22, -0.06); c.stroke();      // hind legs: thigh, shin, then the flat foot
+  c.fillStyle = rgb(scl(dark, 0.7)); for (const fx of [-0.02, 0.3]) { c.beginPath(); c.ellipse(fx, -0.03, 0.2, 0.05, 0, 0, TAU); c.fill(); }                                           // soles on the ground, toes forward
+  c.save(); c.translate(0, -0.78); c.rotate(-0.14);                                                                                            // the torso, leaning slightly back so the weight stays over the feet
+  c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, 0, 0.3, 0.5, 0, 0, TAU); c.fill(); c.fillStyle = rgb(belly); c.beginPath(); c.ellipse(0.08, 0.08, 0.17, 0.34, 0, 0, TAU); c.fill();
+  c.save(); c.beginPath(); c.ellipse(0, 0, 0.3, 0.5, 0, 0, TAU); c.clip(); c.lineWidth = 0.014; for (let i = 0; i < 40; i++) { const px = -0.3 + hash1(i, 5) * 0.6, py = -0.5 + hash1(i, 7) * 1.0; c.strokeStyle = rgb(mix(coat, i % 3 ? [150, 130, 110] : [10, 8, 8], 0.4), 0.55); c.beginPath(); c.moveTo(px, py); c.lineTo(px - 0.04, py + 0.12); c.stroke(); } c.restore();
+  c.strokeStyle = rgb(coat); c.lineWidth = 0.17; c.beginPath(); c.moveTo(0.16, -0.32); c.quadraticCurveTo(0.34, -0.12, 0.3, 0.1); c.stroke(); c.strokeStyle = rgb(dark); c.lineWidth = 0.16; c.beginPath(); c.moveTo(-0.14, -0.32); c.quadraticCurveTo(0.12, -0.08, 0.2, 0.12); c.stroke();      // the forelegs, bent at the elbow, paws at the belly
+  c.fillStyle = rgb(scl(dark, 0.7)); for (const q of [[0.3, 0.13], [0.2, 0.14]]) { c.beginPath(); c.ellipse(q[0], q[1], 0.07, 0.05, 0, 0, TAU); c.fill(); }
+  c.fillStyle = rgb(coat); c.beginPath(); c.arc(0.1, -0.62, 0.2, 0, TAU); c.fill(); for (const ex of [-0.07, 0.17]) { c.beginPath(); c.arc(ex, -0.8, 0.07, 0, TAU); c.fill(); }
+  c.fillStyle = rgb(lite); c.beginPath(); c.ellipse(0.26, -0.56, 0.12, 0.085, 0.2, 0, TAU); c.fill(); c.fillStyle = rgb([16, 12, 12]); c.beginPath(); c.ellipse(0.36, -0.58, 0.03, 0.022, 0, 0, TAU); c.fill(); c.beginPath(); c.arc(0.18, -0.66, 0.018, 0, TAU); c.fill();
+  c.restore(); c.restore();
+}
+function drawGroundFront(c, kind, x, y, s) {                         // a bear, marmot or ground squirrel seen head-on in the middle of a turn (neutral colours; the light filter is applied by the caller)
+  const B = kind === 'bear', M = kind === 'marmot', base = { bear: [46, 38, 34], marmot: [128, 102, 78], squirrel: [140, 122, 100] }[kind], coat = animalCol(base), dark = scl(coat, 0.6), lite = animalCol(B ? [150, 118, 84] : [214, 192, 160]);
+  const bw = B ? 0.3 : M ? 0.3 : 0.2, bh = B ? 0.34 : M ? 0.3 : 0.24, lg = B ? 0.3 : 0.18;
+  c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = 'round';
+  c.strokeStyle = rgb(dark); c.lineWidth = B ? 0.13 : 0.1; for (const sx of [-0.55, 0.55]) { c.beginPath(); c.moveTo(sx * bw, -lg); c.lineTo(sx * bw * 1.05, 0); c.stroke(); }
+  if (B) { c.fillStyle = rgb(scl(dark, 0.7)); for (const sx of [-0.55, 0.55]) { c.beginPath(); c.ellipse(sx * bw * 1.05, -0.015, 0.09, 0.035, 0, 0, TAU); c.fill(); } }
+  c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, -lg - bh * 0.5, bw, bh, 0, 0, TAU); c.fill();
+  const hr = B ? 0.2 : M ? 0.17 : 0.13, hy = -lg - bh * 0.9 - hr * 0.3;
+  c.beginPath(); c.arc(0, hy, hr, 0, TAU); c.fill(); for (const sx of [-1, 1]) { c.beginPath(); c.arc(sx * hr * 0.75, hy - hr * 0.8, hr * 0.38, 0, TAU); c.fill(); }
+  c.fillStyle = rgb(lite); c.beginPath(); c.ellipse(0, hy + hr * 0.35, hr * 0.5, hr * 0.38, 0, 0, TAU); c.fill(); c.fillStyle = rgb([16, 12, 12]); c.beginPath(); c.ellipse(0, hy + hr * 0.22, hr * 0.15, hr * 0.1, 0, 0, TAU); c.fill();
+  for (const sx of [-1, 1]) { c.beginPath(); c.arc(sx * hr * 0.42, hy - hr * 0.1, hr * 0.09, 0, TAU); c.fill(); }
+  c.restore();
+}
 function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 0, kk0, rear = 0) {                // a small ground animal on the surface: black bear, marmot, ground squirrel, chipmunk; sitting up or on four feet, a young one rounder
   const base = { bear: [46, 38, 34], marmot: [128, 102, 78], squirrel: [140, 122, 100], chipmunk: [152, 112, 74] }[kind], B = kind === 'bear', M = kind === 'marmot', C = kind === 'chipmunk', Q = kind === 'squirrel';
   const ac = kk0 != null ? (a => a) : animalCol, coat = ac(scl(base, 1 + tone)), dark = scl(coat, 0.6), lite = ac(B ? [150, 118, 84] : [214, 192, 160]), kk = kk0 != null ? kk0 : clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc);
@@ -4704,7 +4741,7 @@ function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 
     hl(0.04, -0.62, 0.17, 0.12); c.restore(); return;
   }
   const lg = B ? 0.16 : M ? 0.11 : 0.12, h = B ? 0.34 : M ? 0.3 : 0.2, sw = moving ? 1 : 0, bob = moving ? Math.abs(Math.sin(ph)) * 0.03 : 0;
-  c.strokeStyle = rgb(dark); c.lineWidth = B ? 0.13 : 0.08;
+  c.strokeStyle = rgb(dark); c.lineWidth = B ? 0.13 : M ? 0.11 : 0.08;
   for (const [bx, o] of [[-0.3, 0], [0.34, PI], [-0.18, PI], [0.46, 0]]) { const sx = Math.sin(ph + o) * 0.14 * sw, lf = Math.max(0, Math.cos(ph + o)) * 0.06 * sw; c.beginPath(); c.moveTo(bx, -h); if (B) c.lineTo(bx + sx * 0.5 + (bx > 0 ? 0.04 : -0.05), -h * 0.45 - lf * 0.6); c.lineTo(bx + sx, -lf); c.stroke(); if (B) { c.fillStyle = rgb(scl(dark, 0.7)); c.beginPath(); c.ellipse(bx + sx + 0.03, -lf - 0.01, 0.09, 0.035, 0, 0, TAU); c.fill(); } }       // a bear's legs have an elbow or a hock and flat paws; the lifted foot is the one in the air
   c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, -h - 0.12 - bob, 0.5, B ? 0.3 : M ? 0.27 : 0.18, 0, 0, TAU); c.fill();
   if (M) { c.fillStyle = rgb(scl(coat, 1.18), 0.5); c.beginPath(); c.ellipse(0.04, -h - 0.22 - bob, 0.3, 0.12, 0, 0, TAU); c.fill(); }                          // the silvery grizzle over the shoulders
@@ -4776,7 +4813,7 @@ function owlFlight(c, x0, y0, x1, y1, u, arc, s, t, mk, inbound) {              
   const roll = Math.atan2(dy, Math.abs(dx) + 1e-6) * Math.sign(dx || 1) * 0.5 * (1 - 0.8 * (inbound ? edge : 0));
   c.save(); c.translate(x, y); c.rotate(roll); drawOwl(c, 0, 0, s, 0, false, t * 9, mk, 1 + 0.7 * edge); c.restore();
 }
-function drawOwl(c, x, y, s, turn, blink, flap, mk, amp = 1) {
+function drawOwl(c, x, y, s, turn, blink, flap, mk, amp = 1, gr = 0) {                          // gr: preening, the head bowed to the breast
   const tn = mk ? mk.tn * 1.5 : 0, jv = mk && mk.juv, body = animalCol(scl(jv ? [138, 118, 96] : [112, 92, 72], 1 + tn)), belly = animalCol(jv ? [206, 192, 168] : [170, 150, 120]), face = animalCol(jv ? [200, 176, 140] : mk && mk.v < 0.5 ? [186, 150, 108] : [168, 120, 80]), dark = scl(body, 0.5);
   c.save(); c.translate(x, y); c.scale(s, s);
   if (flap != null) {                                   // in flight: wings out
@@ -4788,6 +4825,7 @@ function drawOwl(c, x, y, s, turn, blink, flap, mk, amp = 1) {
   c.strokeStyle = rgb(dark, 0.6); c.lineWidth = 0.035; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(-0.1, -0.44 + i * 0.08); c.lineTo(0.1, -0.44 + i * 0.08); c.stroke(); }
   c.fillStyle = rgb(dark); c.fillRect(-0.09, -0.03, 0.06, 0.05); c.fillRect(0.03, -0.03, 0.06, 0.05);
   const hx = turn * 0.07;
+  c.save(); c.translate(0, -0.55); c.rotate(0.5 * gr); c.translate(0, 0.55 + 0.08 * gr);       // the head bows from the neck, staying on the shoulders
   c.fillStyle = rgb(body); c.beginPath(); c.arc(0, -0.78, 0.23, 0, TAU); c.fill();
   c.beginPath(); c.moveTo(-0.17 + hx * 0.5, -0.88); c.lineTo(-0.2 + hx * 0.5, -1.1); c.lineTo(-0.06 + hx * 0.5, -0.94); c.fill();
   c.beginPath(); c.moveTo(0.17 + hx * 0.5, -0.88); c.lineTo(0.2 + hx * 0.5, -1.1); c.lineTo(0.06 + hx * 0.5, -0.94); c.fill();
@@ -4798,6 +4836,7 @@ function drawOwl(c, x, y, s, turn, blink, flap, mk, amp = 1) {
     else { c.fillStyle = rgb(eye[0]); c.beginPath(); c.arc(ex, -0.8, 0.045, 0, TAU); c.fill(); c.fillStyle = '#111'; c.beginPath(); c.arc(ex, -0.8, 0.022, 0, TAU); c.fill(); }
   }
   c.fillStyle = rgb(dark); c.beginPath(); c.moveTo(hx - 0.025, -0.74); c.lineTo(hx + 0.025, -0.74); c.lineTo(hx, -0.68); c.fill();
+  c.restore();
   c.restore();
 }
 class Owl {
@@ -4815,7 +4854,7 @@ class Owl {
   }
   draw(t) {
     const [px, py] = this.perch(), s = 0.058 * H * (this.k || 1);
-    if (this.st === 'perch') { if (this.kid) drawOwl(ctx, px - 0.04 * H, py + 0.004 * H, s * 0.7, -this.turn, this.blink > 0, null, { tn: 0, juv: 1, v: 0.5 }); return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null, this.mk); }
+    if (this.st === 'perch') { if (this.kid) drawOwl(ctx, px - 0.04 * H, py + 0.004 * H, s * 0.7, -this.turn, this.blink > 0, null, { tn: 0, juv: 1, v: 0.5 }); return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null, this.mk, 1, clamp((Math.sin(t * 0.07 + (this.pick || 0) * 6) - 0.82) * 7)); }
     const u = smooth(0, 1, this.u);
     const [x0, y0, x1, y1] = this.st === 'in' ? [W + 0.1 * H, 0.42 * H, px, py] : [px, py, -0.12 * H, 0.38 * H];
     owlFlight(ctx, x0, y0, x1, y1, u, 0.06 * H, s * 0.9, t, this.mk, this.st === 'in');
@@ -4857,18 +4896,31 @@ class Eagle {
   }
 }
 
-function drawSwan(c, x, y, s, face, feed, cyg = 0, preen = 0, sway = 0) {                    // cyg: a cygnet (grey-brown, short neck, pink-grey bill); preen: head laid back along the shoulder
+function drawSwanFront(c, x, y, s, cyg) {                           // a swan seen head-on in the middle of a turn: breast, folded wings, the neck rising to a head with the bill toward us
+  const wh = cyg ? animalCol([172, 160, 148]) : animalCol([238, 236, 230]), sh = cyg ? animalCol([140, 130, 120]) : animalCol([200, 200, 196]), nk = cyg ? 0.62 : 1;
+  c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = 'round';
+  c.fillStyle = rgb(wh); c.beginPath(); c.ellipse(0, -0.14, 0.2, 0.15, 0, 0, TAU); c.fill(); c.fillStyle = rgb(sh); c.beginPath(); c.ellipse(-0.1, -0.2, 0.06, 0.1, 0.3, 0, TAU); c.ellipse(0.1, -0.2, 0.06, 0.1, -0.3, 0, TAU); c.fill();
+  c.strokeStyle = rgb(wh); c.lineWidth = cyg ? 0.085 : 0.07; c.beginPath(); c.moveTo(0, -0.22); c.quadraticCurveTo(0.03, -0.45 * nk, 0, -0.16 - 0.5 * nk); c.stroke();
+  c.fillStyle = rgb(wh); c.beginPath(); c.ellipse(0, -0.16 - 0.52 * nk, 0.05, 0.06, 0, 0, TAU); c.fill(); c.fillStyle = rgb(cyg ? animalCol([150, 120, 120]) : animalCol([30, 30, 34])); c.beginPath(); c.ellipse(0, -0.16 - 0.5 * nk + 0.05, 0.022, 0.04, 0, 0, TAU); c.fill();
+  c.restore();
+}
+function drawSwan(c, x, y, s, face, feed, cyg = 0, preen = 0, sway = 0, hface = null) {                    // cyg: a cygnet (grey-brown, short neck, pink-grey bill); preen: head laid back along the shoulder
   const wh = cyg ? animalCol([172, 160, 148]) : animalCol([238, 236, 230]), sh = cyg ? animalCol([140, 130, 120]) : animalCol([200, 200, 196]);
-  c.save(); c.translate(x, y); c.scale(faceW(face) * s, s); c.lineCap = 'round';
+  const bsF = faceW(face), hr = hface == null ? 1 : faceW(hface) / bsF;                                   // the head and neck turn ahead of the body
+  c.save(); c.translate(x, y); c.scale(bsF * s, s); c.lineCap = 'round';
   c.fillStyle = rgb(wh); c.beginPath(); c.moveTo(-0.5, -0.06); c.quadraticCurveTo(-0.55, -0.3, -0.25, -0.24); c.quadraticCurveTo(0.2, -0.32, 0.38, -0.12); c.quadraticCurveTo(0.42, 0, 0.3, 0); c.lineTo(-0.45, 0); c.closePath(); c.fill();
   c.fillStyle = rgb(sh); c.beginPath(); c.ellipse(-0.05, -0.17, 0.3, 0.07, -0.08, 0, TAU); c.fill();
   c.strokeStyle = rgb(sh); c.lineWidth = 0.02; c.beginPath(); c.moveTo(-0.38, -0.12); c.quadraticCurveTo(-0.1, -0.26, 0.28, -0.2); c.stroke();                      // the folded wing's edge
   const nk = cyg ? 0.62 : 1, hx = (feed ? 0.62 : preen ? 0.02 : 0.42) + sway * 0.03, hy = feed ? 0.02 : preen ? -0.34 : -0.16 - 0.5 * nk;
+  c.save(); c.translate(0.3, -0.16); c.scale(hr, 1); c.translate(-0.3, 0.16);
   c.strokeStyle = rgb(wh); c.lineWidth = cyg ? 0.09 : 0.075; c.beginPath(); c.moveTo(0.3, -0.16); c.quadraticCurveTo(preen ? 0.36 : feed ? 0.6 : 0.52, preen ? -0.5 : feed ? -0.3 : -0.32 * nk, hx, hy); c.stroke();
   if (!feed) {
     c.fillStyle = rgb(wh); c.beginPath(); c.ellipse(hx + 0.03, hy, 0.08, 0.045, 0.1, 0, TAU); c.fill();
     c.fillStyle = rgb(cyg ? animalCol([150, 120, 120]) : animalCol([30, 30, 34])); c.beginPath(); c.moveTo(hx + 0.07, hy - 0.03); c.lineTo(hx + 0.2, hy + 0.01); c.lineTo(hx + 0.07, hy + 0.035); c.fill();
+  } else {                                                                                  // feeding: the head dips under, the bill pointing down into the water
+    c.fillStyle = rgb(wh); c.beginPath(); c.ellipse(hx + 0.01, hy + 0.02, 0.04, 0.06, 0.2, 0, TAU); c.fill(); c.fillStyle = rgb(cyg ? animalCol([150, 120, 120]) : animalCol([30, 30, 34])); c.beginPath(); c.moveTo(hx - 0.01, hy + 0.06); c.lineTo(hx + 0.04, hy + 0.06); c.lineTo(hx + 0.02, hy + 0.15); c.fill();
   }
+  c.restore();
   c.restore();
 }
 class Swans {
@@ -4882,7 +4934,7 @@ class Swans {
       if (leaving) s.tgt = 1.2;
       if (s.cyg && !leaving) s.tgt = this.b[0].lx - 0.09 - 0.02 * Math.sin(s.bob * 0.3); else if (!leaving && s !== this.b[0] && !s.cyg) s.tgt = this.b[0].lx - 0.1 + 0.03 * Math.sin(s.bob * 0.2);       // the pair keeps together                                       // the cygnet keeps beside its parent
       const d = s.tgt - s.lx, want = Math.sign(d) || s.face; if (s.fv == null) { s.fv = s.face; s.v = 0; }
-      if (Math.abs(d) > 0.003) { s.face = want; s.fv = turnF(s.fv, want, 1.1, dt); const al = clamp((s.fv * want - 0.3) / 0.6); s.v += (0.007 * al - s.v) * Math.min(1, dt * 0.9); s.lx += want * Math.min(Math.abs(d), s.v * dt); }      // a swan turns its head and neck first, then glides round in a slow arc and sets off
+      if (Math.abs(d) > 0.003) { s.face = want; s.fh = turnF(s.fh == null ? s.fv : s.fh, want, 2.6, dt); s.fv = turnF(s.fv, want, 1.1, dt); const al = clamp((s.fv * want - 0.3) / 0.6); s.v += (0.007 * al - s.v) * Math.min(1, dt * 0.9); s.lx += want * Math.min(Math.abs(d), s.v * dt); }      // a swan turns its head and neck first, then glides round in a slow arc and sets off
       else s.v *= Math.max(0, 1 - dt * 0.8);
       s.timer -= dt; if (s.timer < 0) { s.timer = 6 + this.R() * 16; if (!leaving) s.tgt = clamp(s.tgt + (this.R() - 0.5) * 0.3, -0.15, 0.6); s.feed = this.R() < 0.3 ? 4 : 0; s.preen = !s.feed && this.R() < 0.25 ? 6 : 0; }
       s.feed = Math.max(0, s.feed - dt); s.preen = Math.max(0, (s.preen || 0) - dt); s.bob += dt;
@@ -4894,11 +4946,13 @@ class Swans {
   draw() {
     const N = VIEW, par = N.par.shore;
     for (const s of this.b) {
-      const x = N.sx(s.lx, par), y = s.y * H + cam.dy * par + Math.sin(s.bob * 1.3) * 0.0008 * H, sz = 0.06 * H * (this.k || 1) * (s.cyg ? 0.62 : 1);
+      let x = N.sx(s.lx, par), y = s.y * H + cam.dy * par + Math.sin(s.bob * 1.3) * 0.0008 * H, sz = 0.06 * H * (this.k || 1) * (s.cyg ? 0.62 : 1);
       const moving = Math.abs(s.tgt - s.lx) > 0.003;
       if (moving) { ctx.strokeStyle = rgb(mix(L.water, L.h, 0.6), 0.5); ctx.lineWidth = 0.0025 * H; ctx.beginPath(); ctx.moveTo(x - s.face * 0.03 * H, y + 0.002 * H); ctx.lineTo(x - s.face * 0.11 * H, y - 0.004 * H); ctx.moveTo(x - s.face * 0.03 * H, y + 0.003 * H); ctx.lineTo(x - s.face * 0.11 * H, y + 0.01 * H); ctx.stroke(); }
-      ctx.save(); ctx.globalAlpha = 0.3; ctx.translate(0, 2 * y); ctx.scale(1, -1); drawSwan(ctx, x, y, sz, s.fv == null ? s.face : s.fv, s.feed > 0, s.cyg, s.preen > 0 && !moving, Math.sin(s.bob * 1.7)); ctx.restore();
-      drawSwan(ctx, x, y, sz, s.fv == null ? s.face : s.fv, s.feed > 0, s.cyg, s.preen > 0 && !moving, Math.sin(s.bob * 1.7));
+      const fvv = s.fv == null ? s.face : s.fv, tam = 1 - Math.abs(fvv); y += tam * (s.face > 0 ? 1 : -1) * 0.007 * H;                    // a swan turns on a gentle arc across the water, drifting outward as it comes round
+      const front = Math.abs(fvv) < 0.3, pose = (yy) => front ? drawSwanFront(ctx, x, yy, sz, s.cyg) : drawSwan(ctx, x, yy, sz, fvv, s.feed > 0, s.cyg, s.preen > 0 && !moving, Math.sin(s.bob * 1.7), s.fh);
+      ctx.save(); ctx.globalAlpha = 0.3; ctx.translate(0, 2 * y); ctx.scale(1, -1); pose(y); ctx.restore();
+      pose(y);
     }
   }
 }
@@ -4950,18 +5004,20 @@ function drawRaven(c, x, y, s, face, fl, mk, amp = 1, pitch = 0) {              
   c.beginPath(); c.arc(0.44, -0.05, 0.11, 0, TAU); c.fill(); c.beginPath(); c.moveTo(0.52, -0.1); c.lineTo(0.76, -0.04); c.lineTo(0.52, 0.0); c.closePath(); c.fill();   // head and beak
   for (const k of [0, 1]) {                                          // wings: far one lags slightly
     const w2 = Math.sin(fl - k * 0.35) * 0.75 * amp, tip = -w2 * 0.95, wr = -Math.sin(fl - k * 0.35 - 0.7) * 0.75 * amp * 0.5;       // the arm leads and the hand lags behind it (a wrist), so the stroke bends along the wing
-    c.globalAlpha = k ? 0.7 : 1; c.beginPath(); c.moveTo(0.18, -0.06); c.quadraticCurveTo(-0.02, wr - 0.2, -0.18, wr * 0.9 - 0.1); c.quadraticCurveTo(-0.34, tip - 0.1, -0.5, tip * 1.15);
-    c.lineTo(-0.3, tip * 0.5 + 0.06); c.quadraticCurveTo(-0.05, 0.02, -0.15, 0.04); c.closePath(); c.fill();
+    c.globalAlpha = k ? 0.7 : 1; c.beginPath(); c.moveTo(0.18, -0.06); c.quadraticCurveTo(-0.02, wr - 0.2, -0.18, wr * 0.9 - 0.1); c.quadraticCurveTo(-0.32, tip - 0.08, -0.46, tip * 1.08);
+    c.lineTo(-0.66, tip * 0.92); c.lineTo(-0.36, tip * 0.45 + 0.1); c.quadraticCurveTo(-0.05, 0.02, -0.15, 0.04); c.closePath(); c.fill();       // the arm and hand with the long primaries trailing behind the leading edge
   }
   c.restore();
 }
 class RavenFly {
   constructor(seed, durMs) { const R = mulberry32(seed); this.kind = 'raven'; this.view = 'east'; this.done = false; this.u = 0; this.fl = 0; this.dir = R() < 0.5 ? 1 : -1;
-    this.y0 = 0.33 + R() * 0.15; this.dur = Math.min(durMs / 1000, 55); this.ph = R() * TAU; this.bank = 0; }
+    this.y0 = 0.33 + R() * 0.15; this.dur = Math.min(durMs / 1000, 55); this.ph = R() * TAU; this.bank = 0; this.pair = R() < 0.45; this.rollT = 0.2 + 0.5 * R(); }
   update(dt) { this.u += dt / this.dur; if (this.u >= 1) this.done = true; if (Math.sin(this.u * 31) > -0.35) this.fl += dt * 11; }   // flap bursts and short glides
   draw() { const u = this.dir > 0 ? this.u : 1 - this.u, rx = lerp(-0.08, 1, u) * W + lerp(0, 0.08, u) * H, ry = this.y0 * H + Math.sin(this.u * TAU * 1.4 + this.ph) * 0.02 * H + cam.dy;
     const sl = Math.atan2(Math.cos(this.u * TAU * 1.4 + this.ph) * TAU * 1.4 * 0.02 * H / (this.dur * 30), 1.08 * W / (this.dur * 30)) * 3; this.bank += (sl - this.bank) * 0.08;               // pitches and banks with the climb and dive of its path
-    ctx.save(); ctx.translate(rx, ry); ctx.rotate(this.bank * this.dir); drawRaven(ctx, 0, 0, 0.058 * H * (this.k || 1), this.dir, this.fl, this.mk); ctx.restore();
+    const rp = clamp((this.u - this.rollT) / 0.07), roll = rp > 0 && rp < 1 ? Math.cos(rp * TAU) : 1;                                            // a roll in play: the body turns over once (seen side-on it flattens and comes back)
+    ctx.save(); ctx.translate(rx, ry); ctx.rotate(this.bank * this.dir); ctx.scale(1, roll); drawRaven(ctx, 0, 0, 0.058 * H * (this.k || 1), this.dir, this.fl, this.mk); ctx.restore();
+    if (this.pair) { const mu = this.u - 0.012, mx = lerp(-0.08, 1, this.dir > 0 ? mu : 1 - mu) * W + lerp(0, 0.08, this.dir > 0 ? mu : 1 - mu) * H; drawRaven(ctx, mx, ry + 0.028 * H + Math.sin(this.u * 9 + 1) * 0.006 * H, 0.054 * H * (this.k || 1), this.dir, this.fl * 0.96 + 1.1, this.mk); }       // its mate, a little behind and below, wingbeats not quite in step
     if (this.kid) { const lag = 0.035 * this.dir; drawRaven(ctx, lerp(-0.08, 1, u - lag) * W + lerp(0, 0.08, u - lag) * H, this.y0 * H + Math.sin((this.u - Math.abs(lag)) * TAU * 1.4 + this.ph) * 0.02 * H + cam.dy + 0.012 * H, 0.046 * H, this.dir, this.fl * 0.9 + 1.3, { tn: 0, juv: 1 }); } }
 }
 class HawkSoar extends Eagle {                                       // a hawk riding the air over the valley (the eagle's flight, smaller)
@@ -4974,7 +5030,7 @@ class DuskOwl extends Owl {                                          // an owl o
   tree() { const G = West.G, ok = G.lowTrees.filter(t => Math.abs(t.lx) < 0.65); return ok[Math.floor(this.pick * ok.length) % ok.length] || G.lowTrees[0]; }
   perch() { const V = West, tr = this.tree(), sp = V.sprites['s' + tr.v.s], par = V.par.low, h = sp ? sp.ay : 0.1 * H; return [V.sx(tr.lx, par), tr.base * H + cam.dy * par - h * 0.94]; }
   draw(t) { const [px, py] = this.perch(), s = 0.05 * H * (this.k || 1);
-    if (this.st === 'perch') { if (this.kid) drawOwl(ctx, px - 0.035 * H, py + 0.004 * H, s * 0.7, -this.turn, this.blink > 0, null, { tn: 0, juv: 1, v: 0.5 }); return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null, this.mk); }
+    if (this.st === 'perch') { if (this.kid) drawOwl(ctx, px - 0.035 * H, py + 0.004 * H, s * 0.7, -this.turn, this.blink > 0, null, { tn: 0, juv: 1, v: 0.5 }); return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null, this.mk, 1, clamp((Math.sin(t * 0.07 + (this.pick || 0) * 6) - 0.82) * 7)); }
     const u = smooth(0, 1, this.u), [x0, y0, x1, y1] = this.st === 'in' ? [W + 0.1 * H, 0.4 * H, px, py] : [px, py, -0.12 * H, 0.36 * H];
     owlFlight(ctx, x0, y0, x1, y1, u, 0.05 * H, s * 0.9, t, this.mk, this.st === 'in'); }
 }
@@ -5309,12 +5365,15 @@ const Wild = {
   },
   bearFrame(pose, fi, s0, cs) {
     const D = Down, key = 'gb' + pose + fi + '_' + s0 + '_' + cs, pk = pose + fi, pb = this._pb || (this._pb = {}); if (!D.spr[key] && this._built++ > 0) return pb[pk] || null;       // not built yet (one build per frame): keep showing the last valid frame of this pose
-    return pb[pk] = D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(2.0 * s0), c => drawGround(c, 'bear', 1.0 * s0, 1.7 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 + fi * 0.45 : 0, 0.35, pose === 'stand' ? 1 : 0));
+    return pb[pk] = D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(2.0 * s0), c => pose === 'stand' ? drawBearRear(c, 1.0 * s0, 1.75 * s0, s0, 1, 0.35) : drawGround(c, 'bear', 1.0 * s0, 1.7 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 + fi * 0.45 : 0, 0.35, 0));
   },
   drawCritter(sp, hb, x, y, sz, tr, o, t, kid, fc, mv) {
-    fc = faceW(fc); const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = (o.gp || 0) * TAU, burrow = sp !== 'bear', sink = burrow ? (1 - smooth(0.07, 0.12, tr.u)) + smooth(0.88, 0.93, tr.u) : 0;
+    const rawFc = fc; fc = faceW(fc); const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = (o.gp || 0) * TAU, burrow = sp !== 'bear', sink = burrow ? (1 - smooth(0.07, 0.12, tr.u)) + smooth(0.88, 0.93, tr.u) : 0;
     c.save(); c.globalAlpha = burrow ? 1 : tr.al; c.translate(x, y);
     if (sink > 0.01) { c.beginPath(); c.rect(-1e4, -1e4, 2e4, 1e4 + 1); c.clip(); c.translate(0, sink * this.SURF[sp][3] * sz * 1.5); }                       // it rises out of its burrow (and sinks back into it): clipped at the ground line, no fade
+    if (Math.abs(rawFc) < 0.3 && sp !== 'chipmunk' && !(burrow && sink > 0.6)) {                                  // the middle of a turn: head-on (a bear, marmot or ground squirrel); the chipmunk's turn is too quick and small to need it
+      const u = sp === 'bear' ? sz * this.SURF.bear[3] : this.SURF[sp][3] * sz * 0.95; c.filter = this._lf || 'none'; drawGroundFront(c, sp, 0, 0, u); c.filter = 'none'; c.restore(); return;
+    }
     if (sp === 'bear') {                                                                               // walking, nosing along the ground, or standing to look about
       const s0 = Math.round(0.07 * H), u = sz * this.SURF.bear[3], pose = mv ? 'walk' : Math.sin(t * 0.13 + sd + (kid ? 2 : 0)) > 0.55 ? 'stand' : 'graze', fr = this.bearFrame(pose, pose === 'walk' ? Math.floor((o.gp % 1 + 1) % 1 * 6) % 6 : pose === 'graze' ? (Math.sin(t * 1.3 + sd) > 0 ? 1 : 0) : 0, s0, this.coat('bear'));            // frames follow the distance walked; the nosing pose alternates between two head heights
       if (fr) { const q = u / s0; c.filter = this._lf || 'none'; c.scale(fc * q, q); c.drawImage(fr, -1.0 * s0, -1.7 * s0); c.filter = 'none'; }
@@ -5357,27 +5416,42 @@ const Wild = {
     const D = Down, key = 'slp' + kind + Math.round(sc) + '_' + ct[0]; if (D.spr[key]) return D.spr[key];
     const base = D.sleeperSprite(kind, sc); return D.sprite(key, base.width, base.height, c => { c.drawImage(base, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = ct[1]; c.fillRect(0, 0, base.width, base.height); });
   },
+  nestBack(c, x, y, w, seed) {                                         // the back half of a nest: sticks of three tones laid round the far rim, the cup, and its lining of grass and bark strips
+    const twig = animalCol([98, 76, 54]), tw2 = animalCol([72, 54, 40]), tw3 = animalCol([128, 104, 74]);
+    c.save(); c.lineCap = 'round';
+    c.fillStyle = rgb(scl(twig, 0.5)); c.beginPath(); c.ellipse(x, y, w * 0.62, w * 0.2, 0, 0, TAU); c.fill();                                       // the cup, deep in shadow
+    for (let i = 0; i < 22; i++) { const a = PI + hash1(i + seed, 3) * PI, rr = 0.52 + 0.14 * hash1(i + seed, 5), ex = x + Math.cos(a) * w * rr, ey = y + Math.sin(a) * w * 0.2 * rr * 1.2; c.strokeStyle = rgb(i % 3 === 0 ? tw3 : i % 3 === 1 ? tw2 : twig); c.lineWidth = Math.max(1, w * (0.025 + 0.02 * hash1(i + seed, 7))); c.beginPath(); c.moveTo(ex, ey + w * 0.04); c.lineTo(ex + Math.cos(a) * w * 0.12 + (hash1(i + seed, 9) - 0.5) * w * 0.2, ey - w * (0.05 + 0.12 * hash1(i + seed, 11))); c.stroke(); }
+    c.fillStyle = rgb(mix([150, 128, 92], [186, 170, 128], 0.4), 0.8); c.beginPath(); c.ellipse(x, y + w * 0.02, w * 0.44, w * 0.12, 0, 0, TAU); c.fill();                          // grass and bark lining
+    c.restore();
+  },
+  nestFront(c, x, y, w, seed) {                                        // the front rim over whatever sits in the nest, so it sits in it and not on it; a few ends sticking out, a little down caught in the sticks
+    const twig = animalCol([98, 76, 54]), tw2 = animalCol([72, 54, 40]), tw3 = animalCol([128, 104, 74]);
+    c.save(); c.lineCap = 'round';
+    for (let i = 0; i < 20; i++) { const a = hash1(i + seed, 13) * PI, rr = 0.5 + 0.18 * hash1(i + seed, 15), ex = x + Math.cos(a) * w * rr * (hash1(i + seed, 17) < 0.5 ? 1 : -1), ey = y + Math.sin(a) * w * 0.17 * rr; c.strokeStyle = rgb(i % 3 === 0 ? tw3 : i % 3 === 1 ? tw2 : twig); c.lineWidth = Math.max(1, w * (0.03 + 0.025 * hash1(i + seed, 19))); const l = w * (0.18 + 0.2 * hash1(i + seed, 21)), dir = (ex > x ? 1 : -1) * (0.6 + hash1(i + seed, 23) * 0.8); c.beginPath(); c.moveTo(ex - dir * l * 0.5, ey + w * 0.01); c.lineTo(ex + dir * l * 0.5, ey - w * 0.015 + (hash1(i + seed, 25) - 0.5) * w * 0.06); c.stroke(); }
+    c.fillStyle = 'rgba(238,232,220,0.8)'; for (let i = 0; i < 4; i++) { c.beginPath(); c.ellipse(x + (hash1(i + seed, 27) - 0.5) * w * 1.0, y + w * 0.06, w * 0.03, w * 0.012, hash1(i, 29) * 3, 0, TAU); c.fill(); }
+    c.restore();
+  },
   nest(t) {                                                            // the eagles' nest high in the snag: built in late winter, an eaglet through spring, a parent brooding it, standing guard, or bending to feed it
     const m = S.t.getMonth() + (S.t.getDate() - 1) / 31, eg = this.animals.filter(d => d.kind === 'eagle' && this.stage(d, S.ms) === 'adult' && this.status(d.id, S.ms) === 'active'), kid = this.animals.find(d => d.kind === 'eagle' && d.mom && this.ageD(d, S.ms) < 75 + 40);
     if (!eg.length || !(kid || (m > 1.8 && m < 4.6))) return;
     const N = North, g = N.G.snag, x = N.sx(g.lx, N.par.near) - 0.012 * H, y = g.top * H + cam.dy * N.par.near + 0.012 * H, w = 0.05 * H, c = ctx;
     c.save(); c.lineCap = 'round'; const twig = animalCol([96, 74, 52]), dk = scl(twig, 0.6);
-    c.fillStyle = rgb(dk); c.beginPath(); c.ellipse(x, y, w * 0.6, w * 0.17, 0, 0, TAU); c.fill();
-    c.strokeStyle = rgb(twig); c.lineWidth = 0.0022 * H; c.beginPath(); for (let i = 0; i < 14; i++) { const a = hash1(i, 3) * 2 - 1, b = hash1(i, 5); c.moveTo(x + a * w * 0.62, y + 0.002 * H - b * w * 0.1); c.lineTo(x + a * w * 0.62 + (b - 0.5) * w * 0.55, y - 0.008 * H - b * w * 0.1); } c.stroke();
+    this.nestBack(c, x, y, w, 7);
     const age = kid ? this.ageD(kid, S.ms) : 99, par = eg[0], here = kid ? (age < 28 || hash1(Math.floor(S.ms / 9e5), par.sd) < 0.55) : hash1(Math.floor(S.ms / 9e5), par.sd) < 0.4;       // a parent is at the nest all the time with a small chick, then on and off
     const feed = kid && age > 5 && Math.sin(t * 0.11 + kid.sd) > 0.82 ? Math.sin(t * 7) * 0.5 + 0.5 : 0;
     if (kid) { const g2 = clamp(age / 75), hx = x + 0.012 * H, hy = y - 0.006 * H - g2 * 0.012 * H, q = (0.008 + 0.014 * g2) * H, bob = Math.sin(t * 0.9 + kid.sd) * 0.0012 * H, col = mix([226, 220, 206], [86, 66, 50], smooth(0.35, 0.9, g2));      // white down gives way to dark juvenile feathers
       c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.ellipse(hx, hy + q * 0.2, q * 1.05, q * 0.8, 0, 0, TAU); c.fill();
       c.fillStyle = rgb(animalCol(mix([200, 192, 176], [70, 54, 42], smooth(0.35, 0.9, g2)))); c.beginPath(); c.arc(hx + q * 0.4, hy - q * 0.7 + bob + feed * q * 0.4, q * 0.55, 0, TAU); c.fill();
       c.fillStyle = rgb(animalCol([210, 170, 60])); c.beginPath(); c.moveTo(hx + q * 0.8, hy - q * 0.8 + bob + feed * q * 0.4); c.lineTo(hx + q * 1.35, hy - q * 0.62 + bob + feed * q * 0.4); c.lineTo(hx + q * 0.8, hy - q * 0.5 + bob + feed * q * 0.4); c.fill(); }
-    if (here) {                                                                                       // the parent, side-on: on the nest brooding, or standing at the rim and dipping its head to feed
+    if (here) { c.save();                                                                                      // the parent, side-on: on the nest brooding, or standing at the rim and dipping its head to feed
       const mk = this.mark(par.id), brood = kid && age < 28, ps = 0.04 * H * clamp(par.size, 0.9, 1.1), px = x - 0.014 * H, py = y - (brood ? 0.002 : 0.006) * H, wh = mk.v < 0.45 ? animalCol([150, 112, 66]) : animalCol([236, 232, 222]), bd = animalCol(scl([60, 46, 34], 1 + mk.tn * 1.5));
       c.translate(px, py); c.scale(ps, ps);
       c.fillStyle = rgb(bd); c.beginPath(); c.ellipse(-0.05, brood ? -0.34 : -0.52, 0.3, brood ? 0.3 : 0.42, 0.2, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-0.3, -0.2); c.lineTo(-0.7, 0.04); c.lineTo(-0.5, 0.08); c.lineTo(-0.15, -0.1); c.fill();
-      const hxp = 0.12 + feed * 0.28, hyp = (brood ? -0.7 : -1.0) + feed * 0.5; c.strokeStyle = rgb(bd); c.lineWidth = 0.16; c.beginPath(); c.moveTo(0.05, brood ? -0.5 : -0.8); c.lineTo(hxp, hyp + 0.08); c.stroke();
+      const preen = !feed && Math.sin(t * 0.05 + par.sd * 3) > 0.88, hxp = preen ? -0.22 + 0.04 * Math.sin(t * 5) : 0.12 + feed * 0.28, hyp = preen ? (brood ? -0.5 : -0.72) : (brood ? -0.7 : -1.0) + feed * 0.5;       // now and then it turns to preen along its back c.strokeStyle = rgb(bd); c.lineWidth = 0.16; c.beginPath(); c.moveTo(0.05, brood ? -0.5 : -0.8); c.lineTo(hxp, hyp + 0.08); c.stroke();
       c.fillStyle = rgb(wh); c.beginPath(); c.arc(hxp, hyp, 0.15, 0, TAU); c.fill(); c.fillStyle = rgb(animalCol([226, 184, 60])); c.beginPath(); c.moveTo(hxp + 0.1, hyp - 0.06); c.quadraticCurveTo(hxp + 0.3, hyp - 0.04, hxp + 0.24, hyp + 0.1); c.lineTo(hxp + 0.1, hyp + 0.03); c.fill();
       c.fillStyle = '#16120e'; c.beginPath(); c.arc(hxp + 0.04, hyp - 0.03, 0.025, 0, TAU); c.fill();
-    }
+    c.restore(); }
+    this.nestFront(c, x, y, w, 7);
     c.restore();
   },
   nests(t) {                                                           // the raven's, the hawk's and the owl's nests, each in a tree of the point: a parent brooding, then on and off the nest and feeding its young, chicks growing until they fledge
@@ -5389,20 +5463,20 @@ const Wild = {
       if (!ad || !(kids.length || (m > R.birth[0] - 1.1 && m < R.birth[0] + 0.2))) continue;
       const x = N.sx(tr.lx, par) + 0.006 * H, y = tr.base * H + cam.dy * par - tr.h * H * 0.82, w = 0.03 * H, twig = animalCol([92, 70, 50]), age = kids.length ? this.ageD(kids[0], S.ms) : 0;
       const brood = !kids.length || age < 12, here = brood || hash1(Math.floor(S.ms / 6e5), ad.sd + ti) < 0.6, feed = !brood && Math.sin(t * 0.13 + ad.sd) > 0.7 ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
-      c.save(); c.lineCap = 'round'; c.fillStyle = rgb(scl(twig, 0.6)); c.beginPath(); c.ellipse(x, y, w * 0.6, w * 0.16, 0, 0, TAU); c.fill(); c.strokeStyle = rgb(twig); c.lineWidth = 0.002 * H; c.beginPath();
-      for (let i = 0; i < 9; i++) { const a = hash1(i + ti, 3) * 2 - 1, b = hash1(i + ti, 5); c.moveTo(x + a * w * 0.6, y + 0.002 * H); c.lineTo(x + a * w * 0.6 + (b - 0.5) * w * 0.5, y - 0.006 * H - b * 0.004 * H); } c.stroke();
+      c.save(); this.nestBack(c, x, y, w * 1.1, ti * 11);
       kids.forEach((k, i) => { const g = clamp(this.ageD(k, S.ms) / R.fl), q = (0.005 + 0.007 * g) * H, hx = x + (i - (kids.length - 1) / 2) * q * 1.6, hy = y - q * 0.8 - 0.002 * H + Math.sin(t * 0.8 + k.sd) * 0.0008 * H;
         c.fillStyle = rgb(animalCol(sp === 'raven' ? mix([70, 60, 64], [32, 32, 40], g) : sp === 'hawk' ? mix([240, 236, 226], [120, 96, 72], g * 0.7) : mix([206, 196, 182], [130, 108, 86], g * 0.6))); c.beginPath(); c.arc(hx, hy, q, 0, TAU); c.fill();
         c.fillStyle = rgb(animalCol(sp === 'raven' ? [230, 120, 120] : [226, 190, 80])); c.beginPath(); c.moveTo(hx + q * 0.7, hy - q * 0.2 + feed * q * 0.3); c.lineTo(hx + q * 1.5, hy + feed * q * 0.5); c.lineTo(hx + q * 0.7, hy + q * 0.3); c.fill();
         if (sp === 'owl') { c.fillStyle = '#e9c24a'; for (const ex of [-0.35, 0.35]) { c.beginPath(); c.arc(hx + ex * q, hy - q * 0.15, q * 0.2, 0, TAU); c.fill(); } } });
-      if (here) {                                                                                      // the parent: sitting low on the eggs or small chicks, or standing at the rim and dipping its head to feed them
+      if (here) { c.save();                                                                                     // the parent: sitting low on the eggs or small chicks, or standing at the rim and dipping its head to feed them
         const ps = (sp === 'raven' ? 0.026 : sp === 'hawk' ? 0.03 : 0.024) * H * clamp(ad.size, 0.9, 1.1), px = x - w * 0.55, py = y - 0.003 * H, col = sp === 'raven' ? [30, 30, 38] : sp === 'hawk' ? [120, 92, 66] : [112, 92, 72];
         c.translate(px, py); c.scale(ps, ps); c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.ellipse(0, brood ? -0.3 : -0.5, 0.3, brood ? 0.28 : 0.4, 0.15, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-0.25, -0.2); c.lineTo(-0.62, 0.02); c.lineTo(-0.4, 0.06); c.fill();
         if (sp === 'hawk') { c.fillStyle = rgb(animalCol([226, 210, 184])); c.beginPath(); c.ellipse(0.1, brood ? -0.28 : -0.45, 0.16, brood ? 0.18 : 0.28, 0, 0, TAU); c.fill(); }
-        const hx = 0.18 + feed * 0.22, hy = (brood ? -0.62 : -0.95) + feed * 0.5; c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.arc(hx, hy, 0.17, 0, TAU); c.fill();
+        const preen = !feed && Math.sin(t * 0.06 + ad.sd * 3 + ti) > 0.86, hx = preen ? -0.2 + 0.04 * Math.sin(t * 5) : 0.18 + feed * 0.22, hy = preen ? (brood ? -0.45 : -0.7) : (brood ? -0.62 : -0.95) + feed * 0.5; c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.arc(hx, hy, 0.17, 0, TAU); c.fill();
         if (sp === 'owl') { c.beginPath(); c.moveTo(hx - 0.14, hy - 0.1); c.lineTo(hx - 0.1, hy - 0.3); c.lineTo(hx - 0.02, hy - 0.14); c.moveTo(hx + 0.14, hy - 0.1); c.lineTo(hx + 0.1, hy - 0.3); c.lineTo(hx + 0.02, hy - 0.14); c.fill(); c.fillStyle = rgb(animalCol([168, 128, 90])); c.beginPath(); c.arc(hx, hy + 0.02, 0.13, 0, TAU); c.fill(); c.fillStyle = '#e9c24a'; for (const ex of [-0.06, 0.06]) { c.beginPath(); c.arc(hx + ex, hy, 0.03, 0, TAU); c.fill(); } }
         else { c.fillStyle = rgb(animalCol(sp === 'raven' ? [24, 24, 28] : [210, 176, 70])); c.beginPath(); c.moveTo(hx + 0.12, hy - 0.05); c.lineTo(hx + (sp === 'raven' ? 0.42 : 0.3), hy + 0.03); c.lineTo(hx + 0.12, hy + 0.08); c.fill(); }
-      }
+      c.restore(); }
+      this.nestFront(c, x, y, w * 1.1, ti * 11);
       c.restore();
     }
   },
