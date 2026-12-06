@@ -497,15 +497,16 @@ function planDay(day0) {
   if (rise && set) {
     if (R() < 0.6) ev.push({ kind: 'deer', start: rise - (5 + R() * 35) * m, dur: (14 + R() * 20) * m, seed: R() * 1e9 | 0 });
     if (R() < 0.75) ev.push({ kind: 'deer', start: set - (25 - R() * 45) * m, dur: (14 + R() * 22) * m, seed: R() * 1e9 | 0 });
-    if (R() < 0.6) ev.push({ kind: 'owl', start: set + (12 + R() * 30) * m, dur: (18 + R() * 30) * m, seed: R() * 1e9 | 0 });
+    { const who = 'owl-01', st = set + (12 + R() * 30) * m, ok = R() < 0.6; if (ok && Wild.status(who, st) === 'active') ev.push({ kind: 'owl', who, start: st, dur: (18 + R() * 30) * m, seed: R() * 1e9 | 0 }); }
     const ne = 2 + Math.floor(R() * 4);
-    for (let i = 0; i < ne; i++) ev.push({ kind: 'eagle', start: rise + 30 * m + R() * Math.max(0, set - rise - 60 * m), dur: (80 + R() * 50) * 1000, seed: R() * 1e9 | 0 });
-    if (look.swans && R() < 0.5) ev.push({ kind: 'swans', start: rise + 60 * m + R() * (set - rise) * 0.4, dur: (90 + R() * 150) * m, seed: R() * 1e9 | 0 });
+    for (let i = 0; i < ne; i++) { const sd = R() * 1e9 | 0, who = 'eagle-0' + (1 + sd % 2), st = rise + 30 * m + R() * Math.max(0, set - rise - 60 * m), du = (80 + R() * 50) * 1000; if (Wild.status(who, st) === 'active') ev.push({ kind: 'eagle', who, start: st, dur: du, seed: sd }); }
+    if (look.swans && Wild.status('swan-01', set) === 'active' && R() < 0.5) ev.push({ kind: 'swans', who: 'swan-01', start: rise + 60 * m + R() * (set - rise) * 0.4, dur: (90 + R() * 150) * m, seed: R() * 1e9 | 0 });
     { const nr = 2 + Math.floor(R() * 3);                          // ravens and hawks crossing the valley by day
-      for (let i = 0; i < nr; i++) { const sd = R() * 1e9 | 0; ev.push({ kind: sd % 3 ? 'raven' : 'hawk', start: rise + 60 * m + R() * Math.max(0, set - rise - 110 * m), dur: (45 + R() * 25) * 1000, seed: sd }); } }
+      for (let i = 0; i < nr; i++) { const sd = R() * 1e9 | 0, st = rise + 60 * m + R() * Math.max(0, set - rise - 110 * m), du = (45 + R() * 25) * 1000, hawk = sd % 3 === 0, who = hawk ? ['hawk-01', 'hawk-02'].find(i => Wild.status(i, st) === 'active') : 'raven-0' + (1 + sd % 2);       // the winter hawk or the summer one, whichever is in the valley
+        if (who && Wild.status(who, st) === 'active') ev.push({ kind: hawk ? 'hawk' : 'raven', who, start: st, dur: du, seed: sd }); } }
     if (R() < 0.7) ev.push({ kind: 'deerS', start: rise + (-10 + R() * 40) * m, dur: (12 + R() * 12) * m, seed: R() * 1e9 | 0 });        // south foothills: dawn
     if (R() < 0.75) ev.push({ kind: 'deerS', start: set + (-40 + R() * 45) * m, dur: (12 + R() * 14) * m, seed: R() * 1e9 | 0 });         // and dusk
-    if (R() < 0.6) ev.push({ kind: 'owlW', start: set + (15 + R() * 25) * m, dur: (15 + R() * 15) * m, seed: R() * 1e9 | 0 });            // an owl at dusk, west valley
+    { const who = 'owl-02', st = set + (15 + R() * 25) * m, ok = R() < 0.6; if (ok && Wild.status(who, st) === 'active') ev.push({ kind: 'owlW', who, start: st, dur: (15 + R() * 15) * m, seed: R() * 1e9 | 0 }); }            // an owl at dusk, west valley
     if (dusk && R() < 0.14) { const late = day0 + 22.75 * 3600e3; ev.push({ kind: 'fireball', start: dusk + R() * Math.max(0, late - dusk), dur: 4000, seed: R() * 1e9 | 0 }); }
   }
   if (holidaysOf(new Date(day0)).has('christmasEve')) ev.push({ kind: 'santa', start: day0 + 18.4 * 3600e3 + R() * 80 * m, dur: 40e3, seed: 7 });
@@ -3697,12 +3698,13 @@ const South = {
     const wx = S.wx; if (wx.fog > 0.6 || wx.intensity > 0.55 || wx.thunder || wx.wind > 25 || S.sun.alt < -8) return;
     const par = this.par.mid, G = this.G;
     for (const def of G.herds) {
+      const hs = Wild.herdSize(def.pron ? 'pronghorn' : 'deer', def.n, ms); if (!hs.n) continue;                  // the pronghorn are a winter-range visitor: only the individuals that are here make the herd; calves and fawns join in summer
       const h = this.herd(ms, def); if (!h) continue;
       const fade = smooth(0, 0.06, h.u) * (1 - smooth(0.94, 1, h.u)), s = def.size * H;
-      for (let i = 0; i < def.n; i++) {
+      for (let i = 0; i < hs.n; i++) {
         const r = mulberry32(h.ci * 131 + i * 17 + def.seed), lx = h.lead - h.dir * (i * 0.032 + r() * 0.03), y = (sMidY(lx) + 0.045 + h.row + (r() - 0.5) * 0.016 + (i % 3) * 0.006) * H + cam.dy * par, x = this.sx(lx, par);
         const graze = Math.sin(t * 0.13 + i * 2.3 + h.ci) > 0.1;
-        this.herdAnimal(ctx, x, y, s * (0.85 + r() * 0.3), h.dir, graze ? 1 : 0, t * 2.2 + i * 1.7, def.pron, fade);
+        this.herdAnimal(ctx, x, y, s * (0.85 + r() * 0.3) * (i >= hs.n - hs.kids ? 0.62 : 1), h.dir, graze ? 1 : 0, t * 2.2 + i * 1.7, def.pron, fade);
       }
     }
   },
@@ -4317,6 +4319,22 @@ const Down = {
       { const pts = [], n = 12; for (let q = 0; q <= n; q++) { const u = q / n, e = Math.pow(Math.sin(u * PI), 0.7); pts.push([X - rxE + 2 * rxE * u, Y - 0.002 * H - 0.016 * H * e * (0.5 + 0.8 * R())]); }                          // bare earth: a ragged scuff on the snow
         c.fillStyle = rgb(soilC, 0.95); c.beginPath(); c.moveTo(pts[0][0], Y + 0.003 * H); pts.forEach(p => c.lineTo(p[0], p[1])); c.lineTo(pts[n][0], Y + 0.003 * H); c.closePath(); c.fill(); c.fillStyle = rgb([56, 42, 32], 0.7); c.beginPath(); c.ellipse(X, Y - 0.002 * H, rxE * 0.55, 0.008 * H, 0, PI, TAU); c.fill();
         c.fillStyle = rgb([120, 100, 82], 0.8); for (let q = 0; q < 8; q++) { c.beginPath(); c.ellipse(X + (R() - 0.5) * rxE * 1.9, Y - 0.002 * H - R() * 0.006 * H, 0.0018 * H, 0.0012 * H, 0, 0, TAU); c.fill(); } }
+      if (big) {                                                          // the den: a mass of rock and earth in the hillside; the opening sits back under an overhang, partly hidden by the rocks in front of it
+        const Rd = mulberry32(8123), top = [], n = 16, mw = 0.4 * H;
+        for (let q = 0; q <= n; q++) { const u = q / n, e = Math.pow(Math.sin(u * PI), 0.65); top.push([X - mw + 2 * mw * u, Y - (0.02 + 0.095 * e * (0.8 + 0.35 * Rd())) * H]); }
+        const mg = c.createLinearGradient(0, Y - 0.19 * H, 0, Y + 0.03 * H); mg.addColorStop(0, rgb([96, 92, 90])); mg.addColorStop(0.5, rgb([66, 62, 60])); mg.addColorStop(1, rgb([48, 42, 38]));
+        c.fillStyle = mg; c.beginPath(); c.moveTo(X - mw * 1.08, Y + 0.02 * H); top.forEach(p => c.lineTo(p[0], p[1])); c.lineTo(X + mw * 1.08, Y + 0.02 * H); c.closePath(); c.fill();                // the backing mass: no gaps show through
+        for (const [dx, dy, r, d] of [[-0.24, -0.06, 0.07, 0.4], [0.24, -0.06, 0.068, 0.4], [-0.1, -0.095, 0.06, 0.5], [0.1, -0.09, 0.058, 0.5], [0, -0.105, 0.05, 0.55]]) { this.boulderAt(c, X + dx * H, Y + dy * H + r * H * 0.45, r * H, 7100 + Math.round(dx * 100), snowT, snowCol, null); }   // the older rocks high behind
+        const ow = 0.07 * H, oh = 0.06 * H, og = c.createLinearGradient(0, Y - oh, 0, Y + 0.008 * H);
+        og.addColorStop(0, rgb([10, 8, 7])); og.addColorStop(0.55, rgb([26, 20, 17])); og.addColorStop(1, rgb([74, 58, 46]));
+        c.fillStyle = og; c.beginPath(); c.moveTo(X - ow, Y + 0.008 * H); for (let q = 0; q <= 10; q++) { const a = PI + q / 10 * PI, rr = 1 + (Rd() - 0.5) * 0.18; c.lineTo(X + Math.cos(a) * ow * rr, Y + 0.008 * H + Math.sin(a) * oh * 1.05 * rr); } c.closePath(); c.fill();       // the opening, low and irregular
+        c.fillStyle = 'rgba(4,3,3,0.55)'; c.beginPath(); c.ellipse(X, Y - oh * 0.2, ow * 0.72, oh * 0.62, 0, 0, TAU); c.fill(); c.fillStyle = 'rgba(2,2,2,0.5)'; c.beginPath(); c.ellipse(X, Y - oh * 0.1, ow * 0.45, oh * 0.4, 0, 0, TAU); c.fill();     // deeper shade the further in, falling off toward the lit lip
+        const ob = c.createLinearGradient(0, Y - oh * 1.3, 0, Y - oh * 0.35); ob.addColorStop(0, 'rgba(0,0,0,0.5)'); ob.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = ob; c.fillRect(X - ow * 1.3, Y - oh * 1.3, ow * 2.6, oh);                 // the overhang's own shadow falling on the opening
+        const rocks = [[-0.02, -0.07, 0.075], [-0.115, -0.055, 0.06], [0.115, -0.05, 0.062], [-0.15, -0.01, 0.065], [0.16, -0.008, 0.068], [-0.27, 0.005, 0.055], [0.28, 0.008, 0.052], [-0.07, -0.1, 0.05], [0.07, -0.095, 0.05]];
+        rocks.forEach((q, i2) => this.boulderAt(c, X + q[0] * H, Y + q[1] * H + q[2] * H * 0.5, q[2] * H, 7001 + i2 * 13, snowT, snowCol, q[1] > -0.06 ? soilC : null));                    // the overhang (a lintel and shoulders) and the boulders in front, bedded into the ground
+        if (snowT > 0.004) { c.fillStyle = rgb(snowCol, 0.88); c.beginPath(); c.moveTo(top[3][0], top[3][1] + 0.01 * H); for (let q = 3; q <= n - 3; q++) { const env = Math.sin(q / n * PI); c.lineTo(top[q][0], top[q][1] - snowT * 0.4 * H * env * (0.6 + 0.8 * Rd())); } for (let q = n - 3; q >= 3; q--) { const env = Math.sin(q / n * PI); c.lineTo(top[q][0] + (Rd() - 0.5) * 0.004 * H, top[q][1] + (0.008 + 0.014 * env * Rd()) * H); } c.closePath(); c.fill(); }          // one snow blanket over the formation, not caps on separate stones
+        for (const d of [-1, 1]) { c.fillStyle = rgb(soilC, 0.95); c.beginPath(); c.ellipse(X + d * 0.3 * H, Y - 0.002 * H, 0.1 * H, 0.012 * H, 0, PI, TAU); c.fill(); c.fillStyle = rgb(snowCol, 0.9); c.beginPath(); c.ellipse(X + d * 0.36 * H, Y - 0.006 * H, 0.07 * H, 0.012 * H, 0, PI, TAU); c.fill(); }          // earth and snow run up into the foot of the rocks
+      } else {
       const arch = (k, dy) => { c.beginPath(); const m = 11; for (let q = 0; q <= m; q++) { const u = q / m, a = PI + u * PI, rr = 1 + (R() - 0.5) * 0.14, px = X + Math.cos(a) * hw * k * rr, py = Y + 0.006 * H + dy + Math.sin(a) * ah * k * 1.1 * rr; q ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); };     // an irregular arch, never a clean curve
       const og = c.createLinearGradient(0, Y - ah * 1.1, 0, Y + 0.006 * H); og.addColorStop(0, rgb([30, 22, 18])); og.addColorStop(0.55, rgb([52, 40, 32])); og.addColorStop(1, rgb([92, 72, 56]));
       arch(1, 0); c.fillStyle = og; c.fill();                                                                                                                                         // lit soil at the lip, darker toward the roof
@@ -4325,6 +4343,7 @@ const Down = {
       const rocks = big ? [[-0.17, -0.135, 0.05], [0.19, -0.12, 0.045], [0, -0.15, 0.05], [-0.06, -0.105, 0.075], [0.09, -0.1, 0.07], [-0.17, -0.035, 0.065], [0.17, -0.03, 0.07], [-0.3, 0, 0.05], [0.31, 0.005, 0.045], [-0.4, 0.005, 0.035], [0.43, 0, 0.035]]
         : b.kind === 'marmot' ? [[-0.05, -0.07, 0.03], [0.04, -0.075, 0.028], [-0.075, -0.015, 0.032], [0.08, -0.012, 0.034], [-0.15, 0, 0.025], [0.17, 0.003, 0.022]] : [[-0.02, -0.03, 0.02], [-0.045, -0.006, 0.016], [0.05, -0.004, 0.017], [-0.09, 0.002, 0.012]];
       rocks.forEach((q, i) => this.boulderAt(c, X + q[0] * H, Y + q[1] * H + q[2] * H * 0.55, q[2] * H, 7001 + i * 13 + hashStr(b.id) % 97, snowT, snowCol, q[1] > -0.05 ? soilC : null));
+      }
       c.lineCap = 'round'; c.strokeStyle = rgb(scl(D_ROOT, 0.8), 0.9);                                                                                                                       // roots: one crossing the roof of the opening, two running down the bank beside it
       c.lineWidth = 0.0022 * H; c.beginPath(); c.moveTo(X - hw * 0.85, Y - ah * 0.5); c.quadraticCurveTo(X - hw * 0.4, Y - ah * 0.95, X + hw * 0.1, Y - ah * 0.7); c.stroke();
       for (let q = 0; q < 2; q++) { const d = q ? 1 : -1, x0 = X + d * hw * (1.05 + 0.2 * R()); c.lineWidth = (0.0016 + 0.0012 * R()) * H; c.beginPath(); c.moveTo(x0, Y + 0.002 * H); c.quadraticCurveTo(x0 + d * 0.008 * H, Y + 0.025 * H, x0 + d * (0.003 + 0.01 * R()) * H, Y + (0.04 + 0.03 * R()) * H); c.stroke(); }
@@ -4453,6 +4472,13 @@ const Down = {
   sleeperSprite(kind, s) { return this.sprite('slp' + kind + Math.round(s), Math.ceil(4.0 * s), Math.ceil(1.8 * s), c => { const prev = ctx; ctx = c; drawSleeper(kind, 2.2 * s, 1.5 * s, s, 1, 1, 0); ctx = prev; }); },
 
   // the beaver's day, from the clock alone: rests in the lodge, now and then slips down the underwater way, swims the pond, and comes home
+  attnTargets(ms) {                                                // the life that moves: a beaver on its loop of the pond, a chipmunk fetching a seed (zoom only: the cutaway is never panned)
+    if (this.reveal < 0.95) return [];
+    const out = [], c0 = this.camX, w = 0.5 * W / H, st = this.beaverAt(ms);
+    if (st.swim && Math.abs(st.x - c0) < w) out.push({ key: 'down:beaver', x: W / 2 + (st.x - c0) * H, y: 0.55 * H, screen: true, focus: true, interest: 0.7, expectedDuration: 30, moving: true, p: 0.8 });
+    if (Wild.lifeState('chipmunk', ms) !== 'out' && Math.abs(3.3 - c0) < w) { const c = this.chipAt(ms); if (c.m === 'run' || c.m === 'cache') out.push({ key: 'down:chipmunk', x: W / 2 + (3.3 - c0) * H, y: 0.55 * H, screen: true, focus: true, interest: 0.66, expectedDuration: 12, moving: true, p: 0.7 }); }
+    return out;
+  },
   beaverAt(ms) {                                                   // the swim comes from the beaver's own routine in the wildlife registry (identity, rhythm, hunger, ice), along the same path as before
     const b = Wild.beaver(), ph = b ? Wild.beaverPhase(b, ms) : { swim: (((ms / 1000 + 40) % 170) / 170) > 0.6 && (((ms / 1000 + 40) % 170) / 170) < 0.94, u: ((((ms / 1000 + 40) % 170) / 170) - 0.6) / 0.34, v: 1 };
     if (!ph.swim) return { swim: false, ph: 0 };
@@ -4463,7 +4489,7 @@ const Down = {
   },
 
   chipAt(ms) {                                                     // the chipmunk wakes now and then, eats, fetches a seed from the larder and goes back to sleep (stateless, from the clock)
-    const ph = ((ms / 1000 + 70) % 240) / 240, B = [0.74, 0.7567, 0.8067, 0.8483, 0.8817, 0.9233, 0.9817];
+    const c = Wild.animals.find(d => d.kind === 'chipmunk' && Wild.stage(d, ms) !== 'young'), T = c ? c.cycle / 1000 : 240, ph = ((ms / 1000 + (c ? c.off / 1000 : 70)) % T) / T, B = [0.74, 0.7567, 0.8067, 0.8483, 0.8817, 0.9233, 0.9817];
     if (ph < B[0]) return { m: 'sleep' };
     if (ph < B[1]) return { m: 'sit', wake: (ph - B[0]) / (B[1] - B[0]) };
     if (ph < B[2]) return { m: 'sit', wake: 1 };
@@ -4486,7 +4512,11 @@ const Down = {
     ctx.restore();
     for (const b of G.hab) {                                                                            // sleepers breathe slowly, each at its own pace; the beaver has a day
       if (!b.size || !near(b.cx, b.rx + 0.3)) continue;
+      const ls = b.kind === 'bear' || b.kind === 'marmot' || b.kind === 'squirrel' || b.kind === 'chipmunk' ? Wild.lifeState(b.kind, S.ms) : 'torpor'; if (ls === 'out') continue;           // out foraging in the warm months: the den is empty
       const s = b.size * H * (b.kind === 'beaver' ? (Wild.beaver() || { size: 1 }).size : 1), br = 1 + (b.kind === 'bear' ? 0.026 : 0.034) * Math.sin(TAU * t / b.period + b.ph), x = b.cx * H, y = (b.cy + b.ry * (b.kind === 'bear' ? 0.78 : b.kind === 'beaver' ? 0.78 : 0.62)) * H;
+      const kd = Wild.animals.find(a => Wild.spOf(a) === b.kind && Wild.stage(a, S.ms) === 'young');
+      if (kd) { const g = Wild.grow(kd, S.ms), bb = b.kind === 'bear', bv = b.kind === 'beaver', sp = bb ? this.bearSprite(s) : bv ? this.beaverSprite('rest', s) : this.sleeperSprite(b.kind, s);      // this year's young one beside its parent: the same cached sprite, smaller
+        ctx.save(); ctx.translate(bb ? x - b.rx * H * 0.06 + 2.7 * s : bv ? x + b.rx * H * 0.2 + 1.7 * s : x + 1.9 * s + b.rx * H * 0.05, y); ctx.scale(g, g * br); ctx.drawImage(sp, (bb ? -3.0 : bv ? -2.5 : -2.2) * s, (bb ? -1.78 : bv ? -1.55 : -1.5) * s); ctx.restore(); }
       if (b.kind === 'bear') { const sp = this.bearSprite(s); ctx.save(); ctx.translate(x - b.rx * H * 0.06, y); ctx.scale(1 + 0.004 * Math.sin(TAU * t / b.period + b.ph), br); ctx.drawImage(sp, -3.0 * s, -1.78 * s); ctx.restore(); }
       else if (b.kind === 'beaver') {
         const st = this.beaverAt(S.ms), pool = [(b.cx - b.rx * 0.5) * H, (b.cy + b.ry * 0.8) * H];
@@ -4642,7 +4672,7 @@ class Owl {
     } else { this.u += dt / 6; if (this.u >= 1) this.done = true; }
   }
   draw(t) {
-    const [px, py] = this.perch(), s = 0.058 * H;
+    const [px, py] = this.perch(), s = 0.058 * H * (this.k || 1);
     if (this.st === 'perch') return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null);
     const u = smooth(0, 1, this.u);
     const [x0, y0, x1, y1] = this.st === 'in' ? [W + 0.1 * H, 0.42 * H, px, py] : [px, py, -0.12 * H, 0.38 * H];
@@ -4679,7 +4709,7 @@ class Eagle {
   update(dt) { this.u += dt / this.dur; if (this.u >= 1) this.done = true; this.flapT -= dt; if (this.flapT < -6) this.flapT = 1.4; if (this.flapT > 0) this.fph += dt * 9; }
   draw() {
     const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002);
-    drawEaglePlan(ctx, x, y, 0.11 * H, Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0);
+    drawEaglePlan(ctx, x, y, 0.11 * H * (this.k || 1), Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0);
   }
 }
 
@@ -4716,7 +4746,7 @@ class Swans {
   draw() {
     const N = VIEW, par = N.par.shore;
     for (const s of this.b) {
-      const x = N.sx(s.lx, par), y = s.y * H + cam.dy * par + Math.sin(s.bob * 1.3) * 0.0008 * H, sz = 0.06 * H;
+      const x = N.sx(s.lx, par), y = s.y * H + cam.dy * par + Math.sin(s.bob * 1.3) * 0.0008 * H, sz = 0.06 * H * (this.k || 1) * (s.cyg ? 0.62 : 1);
       const moving = Math.abs(s.tgt - s.lx) > 0.003;
       if (moving) { ctx.strokeStyle = rgb(mix(L.water, L.h, 0.6), 0.5); ctx.lineWidth = 0.0025 * H; ctx.beginPath(); ctx.moveTo(x - s.face * 0.03 * H, y + 0.002 * H); ctx.lineTo(x - s.face * 0.11 * H, y - 0.004 * H); ctx.moveTo(x - s.face * 0.03 * H, y + 0.003 * H); ctx.lineTo(x - s.face * 0.11 * H, y + 0.01 * H); ctx.stroke(); }
       ctx.save(); ctx.globalAlpha = 0.3; ctx.translate(0, 2 * y); ctx.scale(1, -1); drawSwan(ctx, x, y, sz, s.face, s.feed > 0); ctx.restore();
@@ -4781,17 +4811,17 @@ class RavenFly {
   constructor(seed, durMs) { const R = mulberry32(seed); this.kind = 'raven'; this.view = 'east'; this.done = false; this.u = 0; this.fl = 0; this.dir = R() < 0.5 ? 1 : -1;
     this.y0 = 0.33 + R() * 0.15; this.dur = Math.min(durMs / 1000, 55); this.ph = R() * TAU; }
   update(dt) { this.u += dt / this.dur; if (this.u >= 1) this.done = true; if (Math.sin(this.u * 31) > -0.35) this.fl += dt * 11; }   // flap bursts and short glides
-  draw() { const u = this.dir > 0 ? this.u : 1 - this.u; drawRaven(ctx, lerp(-0.08, 1, u) * W + lerp(0, 0.08, u) * H, this.y0 * H + Math.sin(this.u * TAU * 1.4 + this.ph) * 0.02 * H + cam.dy, 0.058 * H, this.dir, this.fl); }
+  draw() { const u = this.dir > 0 ? this.u : 1 - this.u; drawRaven(ctx, lerp(-0.08, 1, u) * W + lerp(0, 0.08, u) * H, this.y0 * H + Math.sin(this.u * TAU * 1.4 + this.ph) * 0.02 * H + cam.dy, 0.058 * H * (this.k || 1), this.dir, this.fl); }
 }
 class HawkSoar extends Eagle {                                       // a hawk riding the air over the valley (the eagle's flight, smaller)
   constructor(seed, durMs) { super(seed, durMs); this.kind = 'hawk'; this.view = 'east'; this.y0 = 0.3 + (this.y0 - 0.24) * 1.1; this.dur = Math.min(this.dur, 70); }
-  draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H, Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0); }
+  draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H * (this.k || 1), Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0); }
 }
 class DuskOwl extends Owl {                                          // an owl on a foothill pine in the west valley at dusk
   constructor(seed, endMs) { super(seed, endMs); this.kind = 'owlW'; this.view = 'west'; this.wild = false; const R = mulberry32(seed + 5); this.pick = R(); }
   tree() { const G = West.G, ok = G.lowTrees.filter(t => Math.abs(t.lx) < 0.65); return ok[Math.floor(this.pick * ok.length) % ok.length] || G.lowTrees[0]; }
   perch() { const V = West, tr = this.tree(), sp = V.sprites['s' + tr.v.s], par = V.par.low, h = sp ? sp.ay : 0.1 * H; return [V.sx(tr.lx, par), tr.base * H + cam.dy * par - h * 0.94]; }
-  draw(t) { const [px, py] = this.perch(), s = 0.05 * H;
+  draw(t) { const [px, py] = this.perch(), s = 0.05 * H * (this.k || 1);
     if (this.st === 'perch') return drawOwl(ctx, px, py, s, this.turn, this.blink > 0, null);
     const u = smooth(0, 1, this.u), [x0, y0, x1, y1] = this.st === 'in' ? [W + 0.1 * H, 0.4 * H, px, py] : [px, py, -0.12 * H, 0.36 * H];
     drawOwl(ctx, lerp(x0, x1, u), lerp(y0, y1, u) - Math.sin(u * PI) * 0.05 * H, s * 0.9, 0, false, t * 9); }
@@ -4804,7 +4834,7 @@ const Fauna = {
     if (kind === 'hawk') return new HawkSoar(seed, durMs);
     if (kind === 'owlW') return new DuskOwl(seed, endMs);
   },
-  spawn(e) { if (this.list.filter(f => !f.done).length >= 2 || this.quiet()) return; const f = this.make(e.kind, e.seed, e.start + e.dur, e.dur); if (f) this.list.push(f); },
+  spawn(e) { if (this.list.filter(f => !f.done).length >= 2 || this.quiet()) return; const f = this.make(e.kind, e.seed, e.start + e.dur, e.dur); if (f) { f.who = e.who; f.k = Wild.sz(e.who); Wild.sight(e.who, S.ms); this.list.push(f); } },
   update(dt, ms) { for (const f of this.list) f.update(dt, ms); this.list = this.list.filter(f => !f.done); },
   draw(view, t) { for (const f of this.list) if (f.view === view) f.draw(t); },
   has(view) { return this.list.some(f => f.view === view && !f.done); },
@@ -4819,25 +4849,59 @@ const Wild = {
   ring: ['north', 'west', 'south', 'east'],                         // walking left out of one view arrives in the next
   animals: [], last: 0, stale: true, pin: null,
   RANGE: { north: [-0.72, -0.26], west: [-0.55, 0.95], south: [-0.7, 0.7] }, REST: { north: -0.38, west: -0.78, south: 0.5 }, DRINK: -0.52,
-  KEY: 'lookout.wild.v1', VER: 2, GEN: 1, MAX: 64, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
-  DEFS: [['deer-01', 'buck', 1.04, 'north'], ['deer-02', 'doe', 0.95, 'north'], ['deer-03', 'doe', 0.92, 'west'], ['deer-04', 'yearling', 0.8, 'south'], ['beaver-01', 'beaver', 1.0, 'pond']],
-  trait(id, kind, size, home, i, ms) {                                 // a new individual: fixed id, build, coat, temperament, rhythm (seeded by its id: the same animal on every PC at first run, never re-rolled afterwards)
+  KEY: 'lookout.wild.v1', VER: 2, GEN: 1, MAX: 64, lcT: 0, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
+  DEFS: [['deer-01', 'buck', 1.04, 'north', 1800], ['deer-02', 'doe', 0.95, 'north', 1500], ['deer-03', 'doe', 0.92, 'west', 1200], ['deer-04', 'yearling', 0.8, 'south', 400], ['beaver-01', 'beaver', 1.0, 'pond', 1500],      // [id, kind, build, home, age in days at first run]
+    ['bear-01', 'bear', 1.0, 'down', 3000], ['marmot-01', 'marmot', 1.0, 'down', 1100], ['squirrel-01', 'squirrel', 1.0, 'down', 600], ['chipmunk-01', 'chipmunk', 1.0, 'down', 500], ['vole-01', 'vole', 1.0, 'down', 200],
+    ['eagle-01', 'eagle', 1.03, 'sky', 2500], ['eagle-02', 'eagle', 0.96, 'sky', 1800], ['owl-01', 'owl', 1.0, 'sky', 1500], ['owl-02', 'owl', 0.95, 'sky', 1300], ['raven-01', 'raven', 1.0, 'sky', 1200], ['raven-02', 'raven', 0.95, 'sky', 900],
+    ['hawk-01', 'hawk', 1.0, 'sky', 1000], ['hawk-02', 'hawk', 0.94, 'sky', 800], ['swan-01', 'swan', 1.0, 'pond', 1700], ['swan-02', 'swan', 0.97, 'pond', 1400],
+    ['pronghorn-01', 'pronghorn', 1.04, 'wood', 1500], ['pronghorn-02', 'pronghorn', 0.96, 'wood', 1300], ['pronghorn-03', 'pronghorn', 0.94, 'wood', 1000]],
+  // Species rules. w = a window in fractional months (0 = 1 Jan; individual jitter of about ±10 days): 'hib' = torpor inside it, 'visit' = only present inside it, none = a permanent resident. p = chance a resident is within range on a given day.
+  // young/leave/life are days; birth = the month window of the yearly litter, cap = the most the valley supports, every = years between litters. Births are never replayed: at most one per parent per year, whenever the app next runs.
+  SP: {
+    deer: { cap: 8, young: 330, leave: 700, life: 4380, birth: [5.4, 6.4] }, beaver: { cap: 2, young: 730, leave: 780, life: 4000, birth: [4.4, 5.6] },
+    bear: { t: 'hib', w: [10, 3.2], cap: 2, young: 540, leave: 640, life: 9000, birth: [0.8, 1.7], every: 2 }, marmot: { t: 'hib', w: [9.3, 3.3], cap: 2, young: 400, leave: 450, life: 3300, birth: [5.5, 6.5] },
+    squirrel: { t: 'hib', w: [8.5, 2.6], cap: 2, young: 100, leave: 330, life: 1500, birth: [4.6, 5.6] }, chipmunk: { t: 'hib', w: [10.3, 2.5], cap: 2, young: 70, leave: 300, life: 1800, birth: [5, 6.4] },
+    vole: { cap: 3, young: 50, life: 400, leave: 120, birth: [3.5, 8.8] }, eagle: { p: 0.8, life: 9000 }, owl: { p: 0.85, life: 9000 }, raven: { p: 0.92, life: 6000 }, hawk: { life: 5000 },
+    swan: { t: 'visit', w: [10, 3], cap: 4, young: 300, leave: 700, life: 7000, birth: [4.5, 5.5] }, pronghorn: { t: 'visit', w: [9.5, 4.3], cap: 6, young: 200, leave: 600, life: 3650, birth: [5.3, 6.3] },
+  },
+  RULE: { 'hawk-01': { t: 'visit', w: [9.3, 3.2] }, 'hawk-02': { t: 'visit', w: [3.3, 9] } },       // the winter hawk (rough-legged) and the summer one (red-tailed) are different individuals; neither is here all year
+  spOf(d) { return (typeof d === 'string' ? d : d.id).replace(/-\d+$/, ''); },
+  isDeer(d) { return d.kind === 'buck' || d.kind === 'doe' || d.kind === 'yearling' || d.kind === 'fawn'; },
+  byId(id) { return id ? this.animals.find(d => d.id === id) || null : null; },
+  ageD(d, ms) { return Math.max(0, (ms - d.born) / 864e5); },
+  stage(d, ms) { if (this.isDeer(d)) return d.kind === 'fawn' || d.kind === 'yearling' ? 'young' : 'adult'; const R = this.SP[this.spOf(d)]; return R && R.young && this.ageD(d, ms) < R.young ? 'young' : 'adult'; },
+  grow(d, ms) { if (d.kind === 'fawn') return lerp(0.6, 1, clamp(this.ageD(d, ms) / 330)); const R = this.SP[this.spOf(d)]; return !this.isDeer(d) && R && R.young ? lerp(0.45, 1, clamp(this.ageD(d, ms) / R.young)) : 1; },    // a young one is smaller and grows to its parents' build
+  sz(id) { const d = this.byId(id); return d ? clamp(d.size, 0.8, 1.2) * this.grow(d, S.ms) : 1; },
+  young(sp, ms) { let n = 0; for (const d of this.animals) if (this.spOf(d) === sp && this.stage(d, ms) === 'young') n++; return n; },
+  status(id, ms) {                                                     // 'active' | 'torpor' (hibernating) | 'away' (not in the valley today / this season): pure on the id and the date, so day plans and drawing agree
+    const sp = this.spOf(id), R = this.RULE[id] || this.SP[sp]; if (!R) return 'active';
+    if (R.p != null && hash1(hashStr(id), Math.floor(ms / 864e5)) >= R.p) return 'away';
+    if (!R.w) return 'active';
+    const t = new Date(ms), mf = t.getMonth() + (t.getDate() - 1) / 31 + (hash1(hashStr(id), 31) - 0.5) * 0.7, a = R.w[0], b = R.w[1], inn = a > b ? mf >= a || mf < b : mf >= a && mf < b;
+    return R.t === 'hib' ? (inn ? 'torpor' : 'active') : inn ? 'active' : 'away';
+  },
+  lifeState(sp, ms) {                                                  // underground view: asleep in the den, at home awake, or out (the den empty)
+    const d = this.animals.find(a => this.spOf(a) === sp && this.stage(a, ms) !== 'young'); if (!d) return 'torpor';
+    return this.status(d.id, ms) === 'torpor' ? 'torpor' : d.act === 'rest' ? 'home' : 'out';
+  },
+  sight(id, ms) { const d = this.byId(id); if (d) { d.seen = ms; d.n = Math.min(1e6, (d.n || 0) + 1); } },
+  trait(id, kind, size, home, i, ms, age) {                                 // a new individual: fixed id, build, coat, temperament, rhythm (seeded by its id: the same animal on every PC at first run, never re-rolled afterwards)
     const R = mulberry32(hashStr(id));
-    return { id, kind, home, size: size * (0.97 + 0.06 * R()), tone: (R() - 0.5) * 0.24, bold: 0.3 + 0.6 * R(), cycle: kind === 'beaver' ? (150 + 110 * R()) * 1000 : (22 + 20 * R()) * 60e3, off: Math.floor(R() * 6e6), speed: 0.026 + 0.012 * R(), row: R(), slot: i,
-      born: ms, fed: 0.6, thirst: 0.3, zone: home, lx: 0, act: 'rest', lie: 0, tr: null };
+    return { id, kind, home, size: size * (0.97 + 0.06 * R()), tone: (R() - 0.5) * 0.24, bold: 0.3 + 0.6 * R(), cycle: kind === 'beaver' ? (150 + 110 * R()) * 1000 : kind === 'chipmunk' ? (170 + 130 * R()) * 1000 : (22 + 20 * R()) * 60e3, off: Math.floor(R() * 6e6), speed: 0.026 + 0.012 * R(), row: R(), slot: i,
+      born: ms - (age || 0) * 864e5, fed: 0.6, thirst: 0.3, zone: home, lx: 0, act: 'rest', lie: 0, tr: null, mom: null, bred: 0, seen: 0, n: 0 };
   },
   hydrate(p) {                                                         // persisted fields + runtime-only fields
     return Object.assign({}, p, { sd: hashStr(p.id) % 997, face: 1, head: 0.2, headT: 0.2, ph: hashStr(p.id) % 100 / 15, tail: 0, fr: 0.7, timer: 2, alert: 0, transit: p.tr ? { to: p.tr.to, until: p.tr.until, edge: p.tr.edge } : null, acc: 0, R: mulberry32(hashStr(p.id) + 5) });
   },
   valid(j) {                                                           // strict: wrong types, out-of-range numbers, duplicate ids, oversized rosters and unknown/newer versions are all refused
-    const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, ZN = ['north', 'west', 'south', 'east', 'wood', 'pond'], AC = ['graze', 'drink', 'rest', 'walk', 'alert', 'away', 'swim'];
+    const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, ZN = ['north', 'west', 'south', 'east', 'wood', 'pond', 'sky', 'down'], AC = ['graze', 'drink', 'rest', 'walk', 'alert', 'away', 'swim', 'torpor'];
     const list = j && (j.v === 2 ? j.animals : j.v === 1 ? j.deer : null);                    // v1 records (written before the rename) keep their `deer` field; v2 writes `animals`
     if (!j || typeof j !== 'object' || !(j.v === 1 || j.v === 2) || !num(j.t, 1, Date.now() + 36e5) || !num(j.rev, 0, 1e9) || !Array.isArray(list) || list.length > this.MAX) return null;
     const ids = new Set(), out = [];
     for (const d of list) {
       if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !/^[a-z]+-\d{2,4}$/.test(d.id) || ids.has(d.id) || typeof d.kind !== 'string' || d.kind.length > 12 || !ZN.includes(d.home) || !ZN.includes(d.zone) || !AC.includes(d.act)) return null;
-      if (!num(d.size, 0.3, 2) || !num(d.tone, -0.5, 0.5) || !num(d.bold, 0, 1) || !num(d.cycle, 6e4, 36e5) || !num(d.off, 0, 1e9) || !num(d.speed, 0.005, 0.2) || !num(d.row, 0, 1) || !num(d.slot, 0, 99) || !num(d.born, 0, Date.now() + 36e5) || !num(d.fed, 0, 1) || !num(d.thirst, 0, 1) || !num(d.lx, -3, 3) || !num(d.lie, 0, 1)) return null;
-      ids.add(d.id); out.push({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: Math.round(d.slot), born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act, lie: d.lie,
+      if (!num(d.size, 0.3, 2) || !num(d.tone, -0.5, 0.5) || !num(d.bold, 0, 1) || !num(d.cycle, 6e4, 36e5) || !num(d.off, 0, 1e9) || !num(d.speed, 0.005, 0.2) || !num(d.row, 0, 1) || !num(d.slot, 0, 99) || !num(d.born, 0, Date.now() + 36e5) || !num(d.fed, 0, 1) || !num(d.thirst, 0, 1) || !num(d.lx, -3, 3) || !num(d.lie, 0, 1) || !num(d.bred == null ? 0 : d.bred, 0, 9999) || !num(d.seen == null ? 0 : d.seen, 0, Date.now() + 36e5) || !num(d.n == null ? 0 : d.n, 0, 1e7) || !(d.mom == null || (typeof d.mom === 'string' && /^[a-z]+-\d{2,4}$/.test(d.mom)))) return null;
+      ids.add(d.id); out.push({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: Math.round(d.slot), born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act, lie: d.lie, mom: d.mom || null, bred: d.bred || 0, seen: d.seen || 0, n: d.n || 0,
         tr: d.tr && ZN.includes(d.tr.to) && num(d.tr.until, 0, Date.now() + 864e5) && num(d.tr.edge, -2, 2) ? { to: d.tr.to, until: d.tr.until, edge: d.tr.edge } : null });
     }
     return { t: j.t, rev: j.rev, animals: out };
@@ -4855,7 +4919,7 @@ const Wild = {
       if (cur && typeof cur === 'object' && cur.v > this.VER) { this.readOnly = true; return; }                                  // another (newer) build wrote this: never overwrite it
       const ok = this.valid(cur);
       if (ok && ok.rev > this.rev) { this.adopt(ok); this.savedT = ms; return; }                       // another writer got ahead: adopt it, never overwrite
-      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, animals: this.animals.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
+      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, animals: this.animals.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, mom: d.mom || null, bred: d.bred || 0, seen: d.seen || 0, n: d.n || 0, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
       const str = JSON.stringify(rec); if (str.length > 24000) return;
       if (ok) localStorage.setItem(this.KEY + '.bak', JSON.stringify(cur));
       localStorage.setItem(this.KEY, str); this.rev = rec.rev; this.savedT = ms;
@@ -4869,7 +4933,7 @@ const Wild = {
   init() {
     const now = SimClock.now(), saved = this.load();
     const list = saved ? saved.animals.slice() : []; const have = new Set(list.map(d => d.id));
-    this.DEFS.forEach(([id, kind, size, home], i) => { if (!have.has(id)) list.push(this.trait(id, kind, size, home, i, now)); });           // new individuals appear only if their id is missing (updates add, never re-roll)
+    this.DEFS.forEach(([id, kind, size, home, age], i) => { if (!have.has(id)) list.push(this.trait(id, kind, size, home, i, now, age)); });           // new individuals appear only if their id is missing (updates add, never re-roll)
     this.animals = list.map(p => this.hydrate(p));
     if (saved) { this.rev = saved.rev; this.last = Math.min(saved.t, now); this.stale = false; }
     if (!IS_PREVIEW && !this.hooked) { this.hooked = true; const flush = () => { try { Wild.save(S.ms, true); } catch (e) { } }; document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); addEventListener('pagehide', flush); }
@@ -4893,17 +4957,52 @@ const Wild = {
     if (S.night.black > 0.995) { this.stale = true; return; }          // fully dark: nothing to see, nothing to do
     const gap = ms - this.last; this.last = ms; const jump = this.stale || gap > 20000 || gap < 0;
     if (jump && gap > 0) for (const d of this.animals) this.reconcile(d, gap); this.stale = false;
+    this.raptor = Actors.list.some(a => (a.kind === 'eagle' || a.kind === 'hawk') && !a.done);
     const on = new Set(Director.active().map(v => v.id));            // only what is on screen (or about to be) gets a full-rate step; everyone else ticks about once a second
     for (const d of this.animals) {
       if (d.kind === 'beaver') { d.acc += dt; if (jump) { d.acc = 0; d.trip = null; } else if ((on.has('down') && Math.abs(Down.camX + 3.3) < 1.5) || d.acc >= 1) { this.stepBeaver(d, d.acc, ms); d.acc = 0; } continue; }       // the beaver's routine is a pure function of the clock: it only tallies its needs, at full rate on screen and about once a second off it
+      if (!this.isDeer(d)) { d.acc += dt; if (jump) { d.acc = 0; this.stepOther(d, ms, 0); } else if (d.acc >= 1) { this.stepOther(d, ms, d.acc); d.acc = 0; } continue; }       // everyone else: a once-a-second tally of presence and needs
       const vis = on.has(d.zone) || this.pin;
-      if (jump) { this.settle(d, this.intent(d, ms)); d.acc = 0; continue; }
-      if (vis) { d.acc = 0; this.step(d, this.intent(d, ms), Math.min(dt, 0.1), ms); }
-      else { d.acc += dt; if (d.acc >= 1) { const a = d.acc; d.acc = 0; this.step(d, this.intent(d, ms), Math.min(a, 2), ms); } }
+      const mo = d.mom && this.byId(d.mom), it = this.intent(mo && d.kind === 'fawn' ? mo : d, ms);                                 // a fawn does what its mother does, close beside her
+      if (mo && d.kind === 'fawn') { const r = this.RANGE[it.zone]; if (r) it.tgt = clamp(it.tgt + 0.07 * (d.slot % 2 ? 1 : -1), r[0], r[1]); }
+      if (jump) { this.settle(d, it); d.acc = 0; continue; }
+      if (vis) { d.acc = 0; this.step(d, it, Math.min(dt, 0.1), ms); }
+      else { d.acc += dt; if (d.acc >= 1) { const a = d.acc; d.acc = 0; this.step(d, it, Math.min(a, 2), ms); } }
     }
+    if (jump || ms - this.lcT > 36e5) this.lifecycle(ms);
     this.save(ms, false);
   },
-  beaver() { return this.animals.find(d => d.kind === 'beaver'); },
+  stepOther(d, ms, dt) {                                               // presence, hunger and the rhythm of the day for everyone who is not drawn by the registry itself (den animals, birds, swans, pronghorn)
+    const sp = this.spOf(d), st = this.status(d.id, ms), bout = Math.floor((ms + d.off) / (d.cycle * (sp === 'chipmunk' ? 6 : 1))), h = hash1(bout, d.sd), day = S.sun.alt > -3;
+    d.act = st === 'torpor' ? 'torpor' : st === 'away' ? 'away' : (sp === 'owl' ? !day : day) && h < 0.6 + 0.3 * d.bold * (sp === 'raven' || sp === 'eagle' ? 1 : 0) ? 'graze' : 'rest';       // the day's bouts: out foraging, or at home; the nocturnal owl the other way round
+    d.zone = d.home; d.fed = clamp(d.fed + (st === 'torpor' ? -1.1e-6 : d.act === 'graze' ? 4e-5 : -1e-5) * dt);
+  },
+  mother(d, ms) { return d.mom ? this.byId(d.mom) : null; },
+  nextId(sp) { let m = 0; for (const d of this.animals) if (this.spOf(d) === sp) m = Math.max(m, +d.id.slice(sp.length + 1)); return sp + '-' + String(m + 1).padStart(2, '0'); },
+  lifecycle(ms) {                                                      // growth stages, dispersal, old age and the yearly litter: bounded work, once an hour or after a long gap (never replayed)
+    this.lcT = ms; const dt = new Date(ms), Y = dt.getFullYear(), mf = dt.getMonth() + (dt.getDate() - 1) / 31, y0 = new Date(Y, 0, 1).getTime();
+    const cnt = sp => { let n = 0; for (const d of this.animals) if (this.spOf(d) === sp) n++; return n; }, gone = new Set();
+    for (const d of this.animals) {
+      const sp = this.spOf(d), R = this.SP[sp] || {}, age = this.ageD(d, ms), n = cnt(sp) - gone.size;
+      if (d.mom && R.leave && age > R.leave) { if (n > 1 && (hash1(hashStr(d.id), 99) < 0.55 || n >= (R.cap || 9) - 1)) { gone.add(d.id); continue; } d.mom = null; }                       // a grown young one disperses to find a range of its own (or stays)
+      if (R.life && age > R.life && n > 1) { gone.add(d.id); continue; }
+      if (d.kind === 'fawn' && age >= 330) d.kind = 'yearling';
+      if (d.kind === 'yearling' && age >= 700) { d.kind = hash1(hashStr(d.id), 77) < 0.45 ? 'buck' : 'doe'; d.size = Math.min(2, d.size * 1.15); }
+    }
+    if (gone.size) this.animals = this.animals.filter(d => !gone.has(d.id));
+    for (const sp in this.SP) {
+      const R = this.SP[sp]; if (!R.birth || mf < R.birth[0]) continue;
+      const adults = this.animals.filter(d => this.spOf(d) === sp && this.stage(d, ms) === 'adult');
+      for (const m of adults) {
+        const mother = sp === 'deer' ? m.kind === 'doe' : sp === 'pronghorn' ? m !== adults[0] : m === adults[0];                 // does and does; otherwise the senior adult of the pair or burrow
+        if (!mother || m.bred >= Y || (R.every && m.bred && Y - m.bred < R.every)) continue;
+        m.bred = Y; if (cnt(sp) >= R.cap || this.animals.length >= this.MAX - 4 || hash1(hashStr(m.id), Y) > 0.85) continue;
+        const born = Math.min(ms, y0 + R.birth[0] * 30.4 * 864e5), c = this.trait(this.nextId(sp), sp === 'deer' ? 'fawn' : sp, sp === 'deer' ? 0.8 : m.size, m.home, this.animals.length % 8, born, 0);
+        c.mom = m.id; c.zone = m.zone; c.lx = m.lx; this.animals.push(this.hydrate(c));
+      }
+    }
+  },
+  beaver() { return this.animals.find(d => d.kind === 'beaver' && this.stage(d, S.ms) !== 'young') || this.animals.find(d => d.kind === 'beaver'); },
   beaverPhase(d, ms) {                                                 // the beaver's routine: bouts of its own length; whether a bout includes a swim, when in the bout, and which loop it takes all come from the clock and the individual (crepuscular/nocturnal, hungrier means more trips, thick ice keeps it in)
     const T = d.cycle, n = Math.floor((ms + d.off) / T), f = ((ms + d.off) % T) / T, sun = S.sun.alt, dusk = smooth(-8, 2, sun) * (1 - smooth(8, 20, sun)), night = 1 - smooth(-6, 4, sun);
     const p = clamp(0.28 + 0.32 * dusk + 0.22 * night + (0.55 - d.fed) * 0.4), a = 0.06 + 0.3 * hash1(n, d.sd + 1), w = 0.3;
@@ -4924,6 +5023,7 @@ const Wild = {
     const want = it.act === 'away' ? 'wood' : it.zone;
     if (d.zone === 'wood' || d.zone === 'east') { if (d.zone === 'east' && !d.transit) d.zone = 'wood'; if (d.zone === 'wood' && want !== 'wood') d.transit = { to: want, until: ms + (20 + 40 * R()) * 1000, edge: R() < 0.5 ? -1.12 : 1.12 }; return; }
     const snow = 1 - 0.3 * S.snowpack;
+    if (this.raptor && d.alert <= 0 && R() < dt * 0.08 * (1.15 - d.bold) * (d.kind === 'fawn' ? 2 : 1)) d.alert = 3;      // a raptor overhead: the young and the nervous look up first (nothing is hunted on screen)
     if (Sky.flash > 0.3 && d.alert <= 0) d.alert = 5;                  // lightning: heads up, frozen, then the storm sends them to cover
     for (const o of this.animals) if (o !== d && o.zone === d.zone && o.alert > 0 && d.alert <= 0 && R() < dt * 0.6 * (1.1 - d.bold)) d.alert = 2.5;       // a herd takes alarm from its neighbours
     if (d.alert > 0) { d.alert -= dt; d.act = 'alert'; d.headT = 1; d.lie = Math.max(0, d.lie - dt * 2); return; }
@@ -4953,25 +5053,32 @@ const Wild = {
     }
   },
   pos(view, d) {                                                       // where and how big, in the view's own screen space (rendering only)
-    if (view === 'north') { const N = North, par = N.par.spit; return [N.sx(d.lx, par), lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), d.fr) * H + cam.dy * par, 0.054 * H * d.size]; }
-    if (view === 'south') { const V = South, par = V.par.slope; return [V.sx(d.lx, par), (sSlopeY(d.lx) + 0.055 + (d.row - 0.5) * 0.05) * H + cam.dy * par, 0.05 * H * d.size]; }
-    const V = West, par = V.par.low, by = 0.8 + 0.1 * d.row; return [V.sx(d.lx, par), by * H + cam.dy * par, (0.04 + (by - 0.7) * 0.1) * H * d.size];
+    if (view === 'north') { const N = North, par = N.par.spit; return [N.sx(d.lx, par), lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), d.fr) * H + cam.dy * par, 0.054 * H * d.size * this.grow(d, S.ms)]; }
+    if (view === 'south') { const V = South, par = V.par.slope; return [V.sx(d.lx, par), (sSlopeY(d.lx) + 0.055 + (d.row - 0.5) * 0.05) * H + cam.dy * par, 0.05 * H * d.size * this.grow(d, S.ms)]; }
+    const V = West, par = V.par.low, by = 0.8 + 0.1 * d.row; return [V.sx(d.lx, par), by * H + cam.dy * par, (0.04 + (by - 0.7) * 0.1) * H * d.size * this.grow(d, S.ms)];
   },
   draw(view, t) {
-    let list = null; for (const d of this.animals) if (d.zone === view) (list || (list = [])).push(d); if (!list) return;
-    const m = S.t.getMonth(), antlers = m >= 8 || m <= 1; list.sort((a, b) => view === 'north' ? a.lx - b.lx : a.row - b.row);
+    let list = null; for (const d of this.animals) if (d.zone === view && this.isDeer(d)) (list || (list = [])).push(d); if (!list) return;
+    const m = S.t.getMonth(), antlers = m >= 8 || m <= 1, coat = m >= 5 && m <= 8 ? 0.08 : m >= 10 || m <= 2 ? -0.08 : 0;      // red summer coat, thick grey-brown winter coat
+     list.sort((a, b) => view === 'north' ? a.lx - b.lx : a.row - b.row);
     for (const d of list) {
       const [x, y, sz] = this.pos(view, d), buck = d.kind === 'buck' && antlers, walking = d.act === 'walk' || (d.act === 'graze' && d.headT === 0 && d.lie < 0.1);
-      if (view === 'north') { const wy = Math.max(y, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * North.par.spit - 0.006 * H); ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1); drawDeer(ctx, x, y + (wy - y) * 2, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone, d.lie); ctx.restore(); }
+      if (view === 'north') { const wy = Math.max(y, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * North.par.spit - 0.006 * H); ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1); drawDeer(ctx, x, y + (wy - y) * 2, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone + coat, d.lie); ctx.restore(); }
       castShadow(ctx, x, y + 0.002 * H, sz * 0.9, sz * 0.9, d.lie > 0.5 ? 0.4 : 0.32);                                                                            // grounded: thrown away from the sun, a dark seat under the hooves
-      drawDeer(ctx, x, y, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone, d.lie);
+      drawDeer(ctx, x, y, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone + coat, d.lie);
     }
   },
   attn(v) {                                                            // the camera may find a feeding or drinking group; never reacts to being seen
-    let n = 0, x = 0, y = 0, drink = false, walk = false; for (const d of this.animals) if (d.zone === v.id && d.alert <= 0) { const p = this.pos(v.id, d); x += p[0]; y += p[1] - 0.04 * H; n++; drink = drink || d.act === 'drink'; walk = walk || d.act === 'walk'; }
+    let n = 0, x = 0, y = 0, drink = false, walk = false; for (const d of this.animals) if (d.zone === v.id && this.isDeer(d) && d.alert <= 0) { const p = this.pos(v.id, d); x += p[0]; y += p[1] - 0.04 * H; n++; drink = drink || d.act === 'drink'; walk = walk || d.act === 'walk'; }
     return n ? [{ key: 'wild:' + v.id, x: x / n, y: y / n, interest: drink ? 0.7 : 0.5, expectedDuration: 40, moving: walk || drink }] : [];
   },
-  count(view) { let n = 0; for (const d of this.animals) if (d.zone === view && d.act !== 'rest') n++; return n; },
+  herdSize(sp, base, ms) {                                             // a distant herd's make-up from the registry: adults present (pronghorn: none outside their season) plus this year's young
+    let a = 0, k = 0; for (const d of this.animals) if (this.spOf(d) === sp || (sp === 'deer' && this.isDeer(d))) { if (this.stage(d, ms) === 'young') k++; else if (this.status(d.id, ms) !== 'away') a++; }
+    if (!this.animals.length) return { n: base, kids: 0 };
+    if (sp === 'pronghorn') { if (!a) return { n: 0, kids: 0 }; const kk = Math.min(6, k * 2); return { n: 2 * a + 3 + kk, kids: kk }; }
+    return { n: base + Math.min(3, k), kids: Math.min(3, k) };
+  },
+  count(view) { let n = 0; for (const d of this.animals) if (d.zone === view && this.isDeer(d) && d.act !== 'rest') n++; return n; },
 };
 
 const Ambient = {
@@ -5422,6 +5529,7 @@ const Attn = {
   level: 1, z: 1, zt: 1, fx: 0, fy: 0, zamt: 0,                      // level 1: a glance (a few pixels, no zoom); level 2: focused observation (a slow 5-15% push-in)
   cool: new Map(), restUntil: 25, nextLook: 0,
   MIN_INTEREST: 0.3, FOCUS_INTEREST: 0.65, COOL_S: 600, GLANCE_COOL_S: 150,                                  // below this a sight is not worth turning for; a watched subject is not watched again for ten minutes
+  settled() { return this.state === 'idle' && this.z <= 1.004 && !this.ox && !this.oy; },      // nothing held, no zoom, picture centred: the camera may begin to turn
   busy() { return this.state === 'orienting' || this.state === 'observing' || this.state === 'following'; },
   reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; this.level = 1; this.z = this.zt = 1; },
   amp() { return (0.5 + 0.5 * smooth(0.6, 1, S.night.dim)) * (1 - 0.5 * clamp(S.wx.intensity)); },    // gentler in the dim hours and in precipitation
@@ -5430,7 +5538,7 @@ const Attn = {
   apply(v) { if (v !== this.view || (!this.ox && !this.oy)) return; cam.heading += this.ox / pxPerDeg; cam.dy += this.oy; },
   applyUp(v) { if (v !== this.view || (!this.ox && !this.oy)) return 0; cam.heading += clamp(this.ox / pxPerDeg / clamp(Math.cos(cam.alt * RAD), 0.35, 1), -4, 4); return this.oy; },
   zoomPass() {                                                      // a rare, brief push-in: the finished frame is copied once and drawn back a little larger about a point near the subject (only while zoomed; nothing is rebuilt)
-    if (this.z <= 1.002 || Director.state !== 'idle') return;
+    if (this.z <= 1.002 || Director.state === 'move') return;
     const sc = Director.scratch.ctx, z = this.z, fx = clamp(this.fx, 0.2 * W, 0.8 * W), fy = clamp(this.fy, 0.2 * H, 0.8 * H);
     sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalCompositeOperation = 'copy'; sc.drawImage(screenCv, 0, 0); sc.globalCompositeOperation = 'source-over';
     ctx.save(); ctx.translate(fx, fy); ctx.scale(z, z); ctx.translate(-fx, -fy); ctx.drawImage(Director.scratch.cv, 0, 0); ctx.restore();
@@ -5460,9 +5568,9 @@ const Attn = {
   },
   update(dt, realT, ms) {                                           // once a frame, after the camera, with the main view set
     const D = Director, v = D.cur;
-    const ok = D.state === 'idle' && v.id !== 'down' && S.night.black < 0.5 && !Fauna.quiet();       // never during a turn; storms and the near-black hours keep the camera at rest
+    const calm = S.night.black < 0.5 && !Fauna.quiet(), prep = D.state === 'prep', ok = calm && (D.state === 'idle' || prep);       // a turn being prepared lets go of the subject gently; storms and the near-black hours keep the camera at rest       // never during a turn; storms and the near-black hours keep the camera at rest
     if (this.state === 'idle') {
-      if (!ok || realT < this.restUntil || realT < this.nextLook) return;
+      if (!ok || prep || realT < this.restUntil || realT < this.nextLook) return;
       this.nextLook = realT + 0.5;
       const b = this.pick(v, ms, realT); if (!b) return;
       this.level = b.focus || b.interest >= this.FOCUS_INTEREST ? 2 : 1; this.zamt = this.level === 2 ? clamp(0.05 + 0.1 * (b.interest - 0.6) / 0.4, 0.05, 0.15) : 0; this.fx = cx; this.fy = 0.5 * H;
@@ -5470,8 +5578,9 @@ const Attn = {
       this.hold = realT + (this.level === 1 ? 0.4 + 0.8 * hash1(Math.floor(realT), 3) : 0.8 + 1.4 * hash1(Math.floor(realT), 3)); this.lost = 0; this.wx = null; this.speed = 0; this.fast = false;
       return;
     }
-    if (D.state !== 'idle' || !ok) { this.z = this.zt = 1; }                                  // a turn, a storm or the dark hours: no zoom at all
+    if (D.state === 'move' || !calm) { this.z = this.zt = 1; }                                  // already turning (or a storm / the dark hours): no zoom at all
     if (this.busy() && (!ok || v !== this.view)) this.release(realT, true);
+    else if (this.busy() && prep) this.release(realT, false);               // before any turn: let go of the subject, ease the zoom out and the picture back to centre, then turn
     let vdx = 0, vdy = 0;
     if (this.busy()) {
       const tg = this.targets(v, ms).find(t => t.key === this.key);
@@ -5483,23 +5592,24 @@ const Attn = {
         this.wx = wxp; this.wy = wyp;
         if (this.state === 'orienting' && realT > this.t0 + 4) this.state = 'observing';
         else if (this.state !== 'orienting') this.state = this.speed > 0.02 * H ? 'following' : this.speed < 0.01 * H ? 'observing' : this.state;
-        if (this.level === 2 && v.id !== 'down' && realT > this.t0 + 2.5 && this.state !== 'orienting') { this.zt = 1 + this.zamt; const kf = Math.min(1, dt / 3); this.fx += (0.8 * tg.x + 0.2 * cx - this.fx) * kf; this.fy += (0.8 * tg.y + 0.2 * 0.5 * H - this.fy) * kf; }     // focused observation: ease the push-in about a point near the subject
+        if (this.level === 2 && realT > this.t0 + 2.5 && this.state !== 'orienting') { this.zt = 1 + this.zamt; const kf = Math.min(1, dt / 3); this.fx += (0.8 * tg.x + 0.2 * cx - this.fx) * kf; this.fy += (0.8 * tg.y + 0.2 * 0.5 * H - this.fy) * kf; }     // focused observation: ease the push-in about a point near the subject
         const ex = tg.x - cx, ey = tg.y - (v.id === 'up' ? 0.4 : 0.45) * H;
         let sx = Math.sign(ex) * Math.max(0, Math.abs(ex) - 0.1 * H), sy = Math.sign(ey) * Math.max(0, Math.abs(ey) - 0.08 * H);      // dead zone: a subject near the middle moves nothing
         const vmx = 0.02 * H, vmy = (v.id === 'up' ? 0.01 : 0.004) * H;                                  // slow: a subject faster than this simply drifts off-frame
         const lv = this.level === 1 ? 0.5 : 1; vdx = clamp(sx * 0.3, -vmx * lv, vmx * lv); vdy = clamp(-sy * 0.3, -vmy * lv, vmy * lv);
       }
     }
+    if (v.id === 'down') vdx = vdy = 0;                              // the cutaway keeps its own camera: attention there is a slow push-in only
     if (this.state === 'releasing' && realT >= this.hold) this.state = 'returning';
     if (this.state === 'returning') { vdx = -this.ox * 0.35; vdy = -this.oy * 0.35; }
-    this.z += clamp((this.zt - this.z) * Math.min(1, dt / (this.zt > this.z ? 5 : 6)), -0.02 * dt, 0.012 * dt); if (this.z < 1.0005 && this.zt === 1) this.z = 1;      // slow, speed-limited easing both ways
+    this.z += clamp((this.zt - this.z) * Math.min(1, dt / (this.zt > this.z ? 5 : 6)), -(prep ? 0.04 : 0.02) * dt, 0.012 * dt); if (this.z < 1.0005 && this.zt === 1) this.z = 1;      // slow, speed-limited easing both ways
     const k = Math.min(1, dt / (this.fast ? 1 : 2.5));              // damped: the velocity eases toward what is wanted, so there is no sudden start or stop
     this.vx += (vdx - this.vx) * k; this.vy += (vdy - this.vy) * k;
     this.ox += this.vx * dt; this.oy += this.vy * dt;
     const mx = this.maxX(), my = this.maxY(this.view || v);
     if (Math.abs(this.ox) > mx) { this.ox = Math.sign(this.ox) * mx; this.vx = 0; }
     if (Math.abs(this.oy) > my) { this.oy = Math.sign(this.oy) * my; this.vy = 0; }
-    if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3) {
+    if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3 && this.z < 1.004) {
       const h5 = hash1(Math.floor(realT), 5), rest = this.level === 1 ? 12 + 18 * h5 : 40 + 50 * h5; this.reset(); this.restUntil = realT + rest;                // back at rest: a glance is followed by a short pause, a focused look by a long one
     }
   },
@@ -5570,6 +5680,8 @@ Object.assign(Director, {
     const cold = S.season === 'winter' ? clamp((24 - wx.temp24) / 14) : 0;                                           // deep winter, cold snap: look down at the hibernators
     if (cold > 0.05) add('down', 7 * cold, 'cold snap');
     if (S.season === 'winter') add('down', 1.2 * (1 - night * 0.5), 'hibernation');
+    if (Down.beaverAt(ms).swim) add('down', 2.2 * (1 - night * 0.4), 'beaver swimming');                           // a rare sight below ground
+    else if (S.season !== 'winter' && Wild.lifeState('marmot', ms) !== 'torpor') add('down', 0.9, 'burrow life');
     if (wx.precip === 'rain' && S.soilWet > 0.05) add('down', 2.5 * wx.intensity, 'rain soaking in');
     if (S.snowpack > 0.1 && wx.temp > 38) add('down', 3 * clamp((wx.temp - 38) / 10), 'snowmelt');
     {                                                                                                              // the sky overhead: flat overcast is not worth a look; weather, light and rare events are
@@ -5632,7 +5744,7 @@ Object.assign(Director, {
     if (PV.goto && !this._gt && realT > 3 && this.state === 'idle' && this.views[PV.goto] && this.views[PV.goto] !== this.cur) { this._gt = 1; this.go(this.views[PV.goto], 'preview'); }   // preview only: ?director=1&goto=east[&hold=0.5] forces one turn (hold freezes it at that fraction)
     if (this.state === 'move') { this.p = PV.hold != null && PV.hold < 1 ? clamp(PV.hold) : clamp((realT - this.startReal) / this.dur); if (this.p >= 1) this.finish(ms); }
     if (black > 0.995 && !(this.cur.id === 'up' && this.state === 'idle')) { this.snapTo(this.views.up); return; }     // near-black: settle on the dim star view
-    if (this.state === 'prep') { if (this.chain.every(m => m === this.cur || this.ready(m)) && (!this.cur.closed || this.cur.closed())) {      // the cutaway closes its slice before the camera tilts back up
+    if (this.state === 'prep') { if (this.chain.every(m => m === this.cur || this.ready(m)) && (!this.cur.closed || this.cur.closed()) && Attn.settled()) {      // the cutaway closes its slice before the camera tilts back up
        this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
     if (this.state !== 'idle') return;
     if (black > 0.5) {
@@ -5772,7 +5884,7 @@ function updateWorld(ms, realT, dt) {
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
     if (wildCount() >= TUNE.maxWildlife) continue;
     if (e.kind === 'eagle' && (S.wx.intensity > 0.6 || S.wx.fog > 0.5)) continue;
-    Actors.list.push(makeActor(e.kind, e.seed, e.start + e.dur, e.dur)); S.spawned.add(e.id);
+    { const a = makeActor(e.kind, e.seed, e.start + e.dur, e.dur); a.who = e.who; a.k = Wild.sz(e.who); Wild.sight(e.who, ms); if (e.kind === 'swans' && Wild.young('swan', ms) && a.b) a.b.push({ lx: a.b[0].lx - 0.1, y: a.b[0].y + 0.006, tgt: a.b[0].tgt - 0.05, face: 1, feed: 0, timer: 6, bob: 1.3, cyg: 1 }); Actors.list.push(a); S.spawned.add(e.id); }       // the swan pair brings a cygnet when it has one
   }
 }
 function makeActor(kind, seed, endMs, durMs) {
