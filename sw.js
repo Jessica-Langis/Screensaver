@@ -4,7 +4,7 @@
    - Install fetches the whole shell fresh and fails (keeping the old release) if anything is wrong. No skipWaiting/clients.claim: a running
      page is never swapped under itself; the new release takes over when every Lookout tab has closed (next launch).
    - Old caches of this app are deleted only after this release activates. */
-const VERSION = 'p1-09a-30', PREFIX = 'lookout-shell-', CACHE = PREFIX + VERSION;
+const VERSION = 'p1-09a-34', PREFIX = 'lookout-shell-', CACHE = PREFIX + VERSION;
 
 self.addEventListener('install', e => e.waitUntil((async () => {
   const r = await fetch(new Request('./index.html', { cache: 'reload' }));

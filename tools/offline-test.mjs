@@ -2,11 +2,11 @@
 import { spawn } from 'node:child_process'; import { pathToFileURL } from 'node:url'; import { createServer } from 'node:http'; import { mkdtempSync, rmSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 const edge = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', sleep = ms => new Promise(r => setTimeout(r, ms));
 const PORT = 8100 + Math.floor(Math.random() * 800), base = `http://127.0.0.1:${PORT}/lookout/`;
-let server, mode = { rel: 1, swv: 'p1-09a-30', failIndex: false };
+let server, mode = { rel: 1, swv: 'p1-09a-34', failIndex: false };
 const start = () => new Promise(r => { server = createServer((q, s) => {
   const path = new URL(q.url, base).pathname; let body, type = 'text/html';
   if (path === '/lookout/' || path === '/lookout/index.html') { if (mode.failIndex) { s.writeHead(500); return s.end('boom'); } body = readFileSync('index.html', 'utf8') + `\n<!-- REL${mode.rel} -->`; }
-  else if (path === '/lookout/sw.js') { type = 'text/javascript'; body = readFileSync('sw.js', 'utf8').replace("'p1-09a-30'", `'${mode.swv}'`); }
+  else if (path === '/lookout/sw.js') { type = 'text/javascript'; body = readFileSync('sw.js', 'utf8').replace("'p1-09a-34'", `'${mode.swv}'`); }
   else { s.writeHead(404); return s.end(); }
   s.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); s.end(body); }).listen(PORT, '127.0.0.1', r); });
 const stop = () => new Promise(r => { server.closeAllConnections?.(); server.close(r); });

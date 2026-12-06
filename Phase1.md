@@ -582,3 +582,6 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### Movement principle, Up cloud smoothness, evergreen refinement (p1-09a-29/30)
 - Shared turning mechanics for wildlife, Up cloud sheet drawn smoothly every frame, cleaner evergreen foliage. Details, evidence and limits in `Phase2.md`. Headless only: Up smoothness and tree look still need confirming on the real display.
+
+### Stages 2-5 and final anatomy pass (p1-09a-31..34)
+- Wildlife checklist closure (founding record, nesting, coats, bear, sentinel poses), transitions audit with a bottom-strip fix, dock shortened 38%, consolidated headless validation and the deer anatomy/gait pass. Evidence, the defect found and fixed during validation, and every still-open item (real device, 24 h, swimming/flight mechanics, tunnel walking) are in `Phase2.md`. Phase 1 exit gate P1-11 remains OPEN.

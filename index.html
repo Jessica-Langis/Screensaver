@@ -661,7 +661,7 @@ const pointFront = lx => {                                                  // c
   const h = P[i + 1][0] - P[i][0], t = (lx - P[i][0]) / h, t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * P[i][1] + (t3 - 2 * t2 + t) * tg(i) * h + (3 * t2 - 2 * t3) * P[i + 1][1] + (t3 - t2) * tg(i + 1) * h + 0.007 * (fbm(lx * 13 + 3, 95, 3) - 0.5) * smooth(-0.02, 0.1, lx) * smooth(0.88, 0.74, lx);
 };
-const DOCK = { x0: 0.212, y0: 0.737, x1: 0.03, y1: 0.826, w0: 0.0125, w1: 0.026 };                     // root on the shore, tip toward the viewer
+const DOCK = { x0: 0.212, y0: 0.737, x1: 0.0992, y1: 0.7922, w0: 0.0125, w1: 0.0209 };                     // root on the shore, tip toward the viewer (the original run was to 0.03, 0.826: shortened by 38% from the water end, same angle and taper)
 const G_WIN = [{ id: 'front', q: [[0.020, 0.030], [0.052, 0.030], [0.052, 0.052], [0.020, 0.052]] }, { id: 'loft', q: [[-0.008, 0.080], [0.008, 0.080], [0.008, 0.094], [-0.008, 0.094]] },
   { id: 'side', q: [[0.081, 0.0342], [0.100, 0.0375], [0.100, 0.0555], [0.081, 0.0522]] }];       // cabin windows in cabin-local H units (u right of centre, v up from the foot)
 // ---- shared edges: where one view ends and its neighbour begins (N-E, E-S, S-W, W-N) the skyline, tree line and ground line meet
@@ -1165,13 +1165,13 @@ const North = {
     const deck = aer(gShade([120, 100, 80], [0, 0.4, 0.95]), a), side = aer(shade([86, 66, 50], [0, 0.9, 0.3]), a), pile = aer(shade([60, 46, 38], [0, 0.8, 0.4]), a), plank = aer(shade([70, 54, 42], [0, 0.6, 0.6]), a);
     const quad = (A, B2, C, D2, fill, al) => { m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.lineTo(C[0] * H, C[1] * H); m.lineTo(D2[0] * H, D2[1] * H); m.closePath(); m.fillStyle = rgb(fill, al); m.fill(); };
     const L0 = edgeAt(0, 1), L1 = edgeAt(1, 1), R1 = edgeAt(1, -1), R0 = edgeAt(0, -1), dn = (p, k) => [p[0], p[1] + k];
-    const ts = [0.03, 0.36, 0.69, 0.98];
+    const ts = [0.03, 0.4, 0.72, 0.98];
     quad(dn(L0, 2 * (th + ph)), dn(L1, 2 * (th + ph)), dn(R1, 2 * (th + ph)), dn(R0, 2 * (th + ph)), scl(side, 0.5), 0.3);   // reflection of the deck and piles, mirrored about the waterline
     for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(scl(pile, 0.55), 0.3); m.fillRect((p[0] - 0.0018) * H, (p[1] + th + ph) * H, 0.0036 * H, ph * 1.1 * H); }
     for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(pile); m.fillRect((p[0] - 0.0018) * H, (p[1] + th * 0.5) * H, 0.0036 * H, (ph + th) * H); }
     quad(L0, L1, R1, R0, deck);
     m.strokeStyle = rgb(plank, 0.55); m.lineWidth = Math.max(1, 0.0012 * H);
-    for (let i = 1; i < 15; i++) { const t = i / 15, A = edgeAt(t, 1), B2 = edgeAt(t, -1); m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.stroke(); }
+    for (let i = 1; i < 9; i++) { const t = i / 9, A = edgeAt(t, 1), B2 = edgeAt(t, -1); m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.stroke(); }
     const e0 = lowSide === 1 ? L0 : R0, e1 = lowSide === 1 ? L1 : R1; quad(e0, e1, dn(e1, th), dn(e0, th), side);
     const tp = edgeAt(1, -lowSide);                                                            // mooring post at the far end, snow-capped
     m.fillStyle = rgb(pile); m.fillRect((tp[0] - 0.003) * H, (tp[1] - 0.02) * H, 0.006 * H, 0.024 * H);
@@ -3717,12 +3717,12 @@ const South = {
       for (let i = 0; i < hs.n; i++) {
         const ad = hs.n - hs.kids, kid = i >= ad, mi = kid ? (i - ad) % ad : i, r = mulberry32(h.ci * 131 + mi * 17 + def.seed), lx = h.lead - h.dir * (mi * 0.032 + r() * 0.03 + (kid ? 0.017 : 0)), y = (sMidY(lx) + 0.045 + h.row + (r() - 0.5) * 0.016 + (mi % 3) * 0.006 + (kid ? 0.004 : 0)) * H + cam.dy * par, x = this.sx(lx, par);       // a young one stays at its mother's flank
         const graze = Math.sin(t * 0.13 + mi * 2.3 + h.ci) > 0.1;
-        this.herdAnimal(ctx, x, y, s * (0.85 + r() * 0.3) * (kid ? 0.62 : 1), h.dir, graze ? 1 : 0, t * (def.pron ? 3 : 2.2) + i * 1.7, def.pron, fade, kid);
+        this.herdAnimal(ctx, x, y, s * (0.85 + r() * 0.3) * (kid ? 0.62 : 1), h.dir, graze ? 1 : 0, t * (def.pron ? 3 : 2.2) + i * 1.7, def.pron, fade, kid, hash1(mi, h.ci));
       }
     }
   },
 
-  herdAnimal(c, x, y, s, face, head, ph, pron, al, kid) {               // a far animal: body, four legs, neck and a lowered head; pronghorn are tan with a white rump and belly
+  herdAnimal(c, x, y, s, face, head, ph, pron, al, kid, mk) {               // a far animal: body, four legs, neck and a lowered head; pronghorn are tan with a white rump and belly
     const wn = S.t.getMonth(), pale = pron ? (wn >= 10 || wn <= 2 ? 1 : 0) : 0, coat = animalCol(pron ? (kid ? [190, 156, 112] : pale ? [186, 154, 118] : [176, 138, 92]) : (kid ? [128, 108, 86] : [112, 96, 80])), dark = scl(coat, 0.62), white = animalCol([228, 224, 214]);
     c.save(); c.globalAlpha = al; c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round';
     c.strokeStyle = rgb(dark); c.lineWidth = 0.1;
@@ -3732,7 +3732,9 @@ const South = {
     else { c.fillStyle = rgb(white, 0.9); c.beginPath(); c.ellipse(-0.9, -0.7, 0.1, 0.16, 0, 0, TAU); c.fill(); }
     c.strokeStyle = rgb(coat); c.lineWidth = 0.22; c.beginPath(); c.moveTo(0.7, -0.8); c.lineTo(1.0 + head * 0.15, -1.05 + head * 0.7); c.stroke();
     c.fillStyle = rgb(dark); c.beginPath(); c.ellipse(1.12 + head * 0.1, -1.08 + head * 0.82, 0.2, 0.11, 0.4 + head * 0.5, 0, TAU); c.fill();
-    if (pron) { c.fillStyle = rgb(white); c.beginPath(); c.ellipse(0.86, -0.72, 0.16, 0.07, -0.5, 0, TAU); c.fill(); c.fillStyle = rgb(dark); c.beginPath(); c.ellipse(1.06 + head * 0.1, -1.02 + head * 0.8, 0.07, 0.07, 0, 0, TAU); c.fill(); if (!kid) { c.strokeStyle = rgb(dark); c.lineWidth = 0.05; c.beginPath(); c.moveTo(1.02 + head * 0.12, -1.18 + head * 0.78); c.lineTo(1.0 + head * 0.12, -1.42 + head * 0.78); c.stroke(); } }      // pronghorn: pale throat patch, dark cheek, short upright horns
+    if (pron) { c.fillStyle = rgb(white); c.beginPath(); c.ellipse(0.86, -0.72, 0.16, 0.07, -0.5, 0, TAU); c.fill(); c.fillStyle = rgb(dark); c.beginPath(); c.ellipse(1.06 + head * 0.1, -1.02 + head * 0.8, 0.07, 0.07, 0, 0, TAU); c.fill(); if (!kid) { const bk = mk < 0.3; c.strokeStyle = rgb(dark); c.lineWidth = bk ? 0.06 : 0.04; c.beginPath(); c.moveTo(1.02 + head * 0.12, -1.18 + head * 0.78); c.lineTo(1.0 + head * 0.12, -(bk ? 1.5 : 1.38) + head * 0.78); c.stroke(); if (bk) { c.fillStyle = rgb(dark); c.beginPath(); c.ellipse(1.1 + head * 0.1, -1.0 + head * 0.8, 0.12, 0.08, 0.3, 0, TAU); c.fill(); } }       // a buck: longer horns and a black mask
+      c.fillStyle = rgb(white); for (const by of [-0.84, -0.74]) { c.beginPath(); c.ellipse(0.9 + head * 0.06, by + head * 0.28, 0.05, 0.1, 0.5, 0, TAU); c.fill(); }       // the two pale throat bands
+    }      // pronghorn: pale throat patch, dark cheek, short upright horns
     else if (kid) { c.fillStyle = rgb(white, 0.6); for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(-0.5 + i * 0.28, -0.78 + (i % 2) * 0.1, 0.035, 0, TAU); c.fill(); } }      // a fawn's spots
     c.restore();
   },
@@ -4530,9 +4532,10 @@ const Down = {
     ctx.restore();
     for (const b of G.hab) {                                                                            // sleepers breathe slowly, each at its own pace; the beaver has a day
       if (!b.size || !near(b.cx, b.rx + 0.3)) continue;
-      const ls = b.kind === 'bear' || b.kind === 'marmot' || b.kind === 'squirrel' || b.kind === 'chipmunk' ? Wild.lifeState(b.kind, S.ms) : 'torpor'; if (ls === 'out' || ls === 'gone') continue;           // out on the surface, or nobody lives here at the moment: the den is empty
+      const ls = b.kind === 'bear' || b.kind === 'marmot' || b.kind === 'squirrel' || b.kind === 'chipmunk' ? Wild.lifeState(b.kind, S.ms) : 'torpor'; let fadeA = 1; if (ls === 'gone') continue; if (ls === 'out') { fadeA = 1 - Wild.tripAl(b.kind, S.ms); if (fadeA < 0.02) continue; }           // on the surface (the den is empty) or just leaving/returning (it fades as the surface animal rises out of / sinks into its burrow)
+      const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * fadeA;
       const s = b.size * H * (b.kind === 'beaver' ? (Wild.beaver() || { size: 1 }).size : 1), br = 1 + (b.kind === 'bear' ? 0.026 : 0.034) * Math.sin(TAU * t / b.period + b.ph), x = b.cx * H, y = (b.cy + b.ry * (b.kind === 'bear' ? 0.78 : b.kind === 'beaver' ? 0.78 : 0.62)) * H;
-      const kd = Wild.animals.find(a => Wild.spOf(a) === b.kind && Wild.stage(a, S.ms) === 'young');
+      const kd = Wild.memo('kd' + b.kind, S.ms, () => Wild.animals.find(a => Wild.spOf(a) === b.kind && Wild.stage(a, S.ms) === 'young') || null);
       const kitSwim = kd && b.kind === 'beaver' && this.beaverAt(S.ms).swim;
       if (kd && kitSwim) { const k = this.beaverAt(S.ms, 0.06), g = Wild.grow(kd, S.ms) * 0.8, sp = this.beaverSprite('swim', s * 0.8);      // the kit swims close behind its parent, then back to the lodge
         ctx.save(); ctx.globalAlpha = smooth(0, 0.05, k.u) * (1 - smooth(0.95, 1, k.u)); ctx.translate(k.x * H, k.y * H + 0.012 * H); ctx.rotate(k.ang * 0.6); ctx.scale(k.dir * g, g); ctx.drawImage(sp, -1.9 * s * 0.8, -0.9 * s * 0.8); ctx.restore(); }
@@ -4562,6 +4565,7 @@ const Down = {
           ctx.save(); ctx.translate(px * H, py * H - bob); ctx.rotate(ang * (this.cf * dir)); ctx.scale(this.cf, 1); ctx.drawImage(sp, -2.2 * rs, -1.5 * rs); ctx.restore();
         }
       } else { const sp = this.sleeperSprite(b.kind, s); ctx.save(); ctx.translate(x + b.rx * H * 0.05, y); ctx.scale(1, br); ctx.drawImage(sp, -2.2 * s, -1.5 * s); ctx.restore(); }
+      ctx.globalAlpha = ga0;
     }
     if (S.snowpack * 0.075 > 0.02 && near(2.55, 0.5)) {                                                   // the voles of the tunnel: each individual from the registry (a young one is smaller), strung along the same run with its own pace and direction
       const m = this.mouse, n = G.vole.length - 1, vs = Wild.animals.filter(d => d.kind === 'vole').slice(0, 3);
@@ -4636,10 +4640,11 @@ function turnF(f, want, rate, dt) {                                  // shared t
   const df = want - f; if (!df) return f; const k = rate * dt * (1 + 1.2 * Math.max(0, 1 - Math.abs(f) / 0.5));
   return Math.abs(df) <= k ? want : f + Math.sign(df) * k;
 }
-function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 0, kk0) {                // a small ground animal on the surface: black bear, marmot, ground squirrel, chipmunk; sitting up or on four feet, a young one rounder
+function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 0, kk0, rear = 0) {                // a small ground animal on the surface: black bear, marmot, ground squirrel, chipmunk; sitting up or on four feet, a young one rounder
   const base = { bear: [46, 38, 34], marmot: [128, 102, 78], squirrel: [140, 122, 100], chipmunk: [152, 112, 74] }[kind], B = kind === 'bear', M = kind === 'marmot', C = kind === 'chipmunk', Q = kind === 'squirrel';
-  const coat = animalCol(scl(base, 1 + tone)), dark = scl(coat, 0.6), lite = animalCol(B ? [150, 118, 84] : [214, 192, 160]), kk = kk0 != null ? kk0 : clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc);
+  const ac = kk0 != null ? (a => a) : animalCol, coat = ac(scl(base, 1 + tone)), dark = scl(coat, 0.6), lite = ac(B ? [150, 118, 84] : [214, 192, 160]), kk = kk0 != null ? kk0 : clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc);
   c.save(); c.globalAlpha = al; c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round'; c.lineJoin = 'round';
+  if (rear) { c.translate(-0.3, 0); c.rotate(-0.8); c.translate(0.3, 0); }                                 // rearing to look about: the whole body pivots on its planted hind feet
   const hl = (cx, cy, rx, ry) => { c.fillStyle = rgb(mix(coat, [255, 240, 214], 0.45), 0.08 + 0.28 * kk); c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, PI, TAU); c.fill(); };
   if (up) {                                                                                      // sitting up on its haunches, paws to the chest: watching
     c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(-0.05, -0.2, 0.28, 0.2, 0, 0, TAU); c.fill(); c.beginPath(); c.ellipse(0.04, -0.52, 0.19, 0.3, 0.12, 0, TAU); c.fill(); c.beginPath(); c.arc(0.13, -0.9, kid ? 0.16 : 0.13, 0, TAU); c.fill();
@@ -4647,11 +4652,15 @@ function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 
     c.fillStyle = rgb(dark); c.beginPath(); c.arc(0.17, -0.93, 0.02, 0, TAU); c.fill(); c.beginPath(); c.arc(0.06, -1.03, 0.04, 0, TAU); c.fill(); c.beginPath(); c.arc(0.2, -1.03, 0.035, 0, TAU); c.fill();
     c.strokeStyle = rgb(Q ? scl(coat, 1.12) : dark); c.lineWidth = C ? 0.05 : Q ? 0.13 : 0.16; c.beginPath(); c.moveTo(-0.3, -0.1); c.quadraticCurveTo(-0.62, -0.1, -0.6, -0.55); c.stroke();             // tail: bushy and curled up (squirrel), thick (marmot), thin (chipmunk)
     if (C) { c.strokeStyle = rgb(dark, 0.8); c.lineWidth = 0.03; for (const dy of [-0.62, -0.5, -0.38]) { c.beginPath(); c.moveTo(-0.02, dy); c.lineTo(0.12, dy - 0.03); c.stroke(); } }
+    if (!C) { c.save(); c.beginPath(); c.ellipse(0.04, -0.52, 0.19, 0.3, 0.12, 0, TAU); c.clip(); c.lineWidth = 0.012; for (let i = 0; i < 26; i++) { const px = -0.15 + hash1(i, 9) * 0.4, py = -0.85 + hash1(i, 11) * 0.7; c.strokeStyle = rgb(mix(coat, i % 2 ? [226, 210, 180] : [40, 30, 24], 0.4), 0.5); c.beginPath(); c.moveTo(px, py); c.lineTo(px - 0.03, py + 0.07); c.stroke(); } c.restore(); }          // hair laid down the chest and back
+    if (M) { c.fillStyle = rgb(mix(coat, [226, 214, 190], 0.5), 0.85); c.beginPath(); c.ellipse(0.24, -0.84, 0.07, 0.05, 0.2, 0, TAU); c.fill(); }      // the marmot's pale muzzle
+    if (Q) { c.strokeStyle = rgb([228, 216, 194]); c.lineWidth = 0.025; c.beginPath(); c.arc(0.17, -0.93, 0.05, 0.1 * PI, 0.9 * PI); c.stroke(); }          // the squirrel's pale eye ring
+    c.fillStyle = rgb(dark); for (const px of [0.18, 0.26]) { c.beginPath(); c.ellipse(px, -0.56, 0.035, 0.025, 0, 0, TAU); c.fill(); }                           // forepaws held at the chest
     hl(0.04, -0.62, 0.17, 0.12); c.restore(); return;
   }
   const lg = B ? 0.16 : M ? 0.11 : 0.12, h = B ? 0.34 : M ? 0.3 : 0.2, sw = moving ? 1 : 0, bob = moving ? Math.abs(Math.sin(ph)) * 0.03 : 0;
   c.strokeStyle = rgb(dark); c.lineWidth = B ? 0.13 : 0.08;
-  for (const [bx, o] of [[-0.3, 0], [0.34, PI], [-0.18, PI], [0.46, 0]]) { const sx = Math.sin(ph + o) * 0.14 * sw; c.beginPath(); c.moveTo(bx, -h); c.lineTo(bx + sx, 0); c.stroke(); }
+  for (const [bx, o] of [[-0.3, 0], [0.34, PI], [-0.18, PI], [0.46, 0]]) { const sx = Math.sin(ph + o) * 0.14 * sw, lf = Math.max(0, Math.cos(ph + o)) * 0.06 * sw; c.beginPath(); c.moveTo(bx, -h); if (B) c.lineTo(bx + sx * 0.5 + (bx > 0 ? 0.04 : -0.05), -h * 0.45 - lf * 0.6); c.lineTo(bx + sx, -lf); c.stroke(); if (B) { c.fillStyle = rgb(scl(dark, 0.7)); c.beginPath(); c.ellipse(bx + sx + 0.03, -lf - 0.01, 0.09, 0.035, 0, 0, TAU); c.fill(); } }       // a bear's legs have an elbow or a hock and flat paws; the lifted foot is the one in the air
   c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, -h - 0.12 - bob, 0.5, B ? 0.3 : M ? 0.27 : 0.18, 0, 0, TAU); c.fill();
   if (M) { c.fillStyle = rgb(scl(coat, 1.18), 0.5); c.beginPath(); c.ellipse(0.04, -h - 0.22 - bob, 0.3, 0.12, 0, 0, TAU); c.fill(); }                          // the silvery grizzle over the shoulders
   if (C) { c.strokeStyle = rgb(dark, 0.85); c.lineWidth = 0.035; c.beginPath(); c.moveTo(-0.38, -h - 0.2 - bob); c.lineTo(0.36, -h - 0.22 - bob); c.stroke(); c.strokeStyle = rgb(lite, 0.9); c.beginPath(); c.moveTo(-0.38, -h - 0.15 - bob); c.lineTo(0.36, -h - 0.17 - bob); c.stroke(); }
@@ -4660,7 +4669,7 @@ function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 
     c.fillStyle = rgb(scl(coat, 1.08)); c.beginPath(); c.ellipse(0.14, -h - 0.27 - bob, 0.27, 0.12, -0.1, 0, TAU); c.fill();
     c.save(); c.beginPath(); c.ellipse(0, -h - 0.12 - bob, 0.5, 0.3, 0, 0, TAU); c.clip(); c.lineWidth = 0.014; for (let i = 0; i < 46; i++) { const px = -0.5 + hash1(i, 5) * 1.0, py = -h - 0.4 - bob + hash1(i, 7) * 0.5; c.strokeStyle = rgb(mix(coat, i % 3 ? [150, 130, 110] : [10, 8, 8], 0.4), 0.55); c.beginPath(); c.moveTo(px, py); c.lineTo(px - 0.08, py + 0.1); c.stroke(); } c.restore();
   }
-  const hx = 0.54 + (hd ? 0.12 : 0), hy = -h - 0.12 - bob + (moving ? 0.03 : 0.06) + hd * (B ? 0.3 : 0.18), hr = (kid ? 1.25 : 1) * (B ? 0.17 : 0.12);
+  const hx = 0.54 + (hd ? 0.12 : 0), hy = -h - 0.12 - bob + (moving ? 0.03 : 0.06) + hd * (B ? 0.26 : 0.18), hr = (kid ? 1.25 : 1) * (B ? 0.17 : 0.12);
   c.fillStyle = rgb(coat); c.beginPath(); c.arc(hx, hy, hr, 0, TAU); c.fill(); c.beginPath(); c.arc(hx - 0.06, hy - hr * 0.85, hr * 0.42, 0, TAU); c.fill();
   c.fillStyle = rgb(lite); c.beginPath(); c.ellipse(hx + hr * 0.85, hy + hr * 0.25, hr * 0.6, hr * 0.42, 0.2, 0, TAU); c.fill();
   c.fillStyle = rgb(dark); c.beginPath(); c.arc(hx + hr * 1.35, hy + hr * 0.15, hr * 0.16, 0, TAU); c.fill(); c.beginPath(); c.arc(hx + hr * 0.2, hy - hr * 0.2, hr * 0.14, 0, TAU); c.fill();
@@ -4671,12 +4680,13 @@ function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 
 }
 function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0, lie = 0, spots = 0, gait = 1, kid = 0, groom = 0) {
   const coat = animalCol(scl([118, 100, 84], 1 + tone)), dark = scl(coat, 0.62), white = animalCol([226, 222, 212]), nose = scl(coat, 0.3);
-  c.save(); c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round'; c.lineJoin = 'round'; c.translate(0, 0.36 * lie);                       // lying down: the whole body settles onto its folded legs
+  c.save(); c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round'; c.lineJoin = 'round'; c.translate(0, 0.46 * lie);                       // lying down: the body settles until its belly rests on the ground, the legs folding beneath it
+  const dr = 0.46 * lie, fo = smooth(0.12, 0.88, lie);                                                   // fo: how far the legs have folded (they fold and unfold continuously, not at a threshold)
   const leg = (bx, off, col, front) => {
-    if (lie > 0.5) { c.strokeStyle = rgb(col); c.lineWidth = 0.075 - 0.016 * kid; c.beginPath(); c.moveTo(bx, -0.58); c.lineTo(bx + (front ? 0.03 : -0.02), -0.4); c.lineTo(bx + (front ? 0.3 : -0.2), -0.37); c.stroke(); return; }
-    const ph = walkPh + off, fx = walking ? Math.sin(ph) * 0.14 * gait : 0, lift = walking ? Math.max(0, Math.cos(ph)) * 0.07 * gait : 0;
-    c.strokeStyle = rgb(col); c.lineWidth = 0.075 - 0.016 * kid;
-    c.beginPath(); c.moveTo(bx, -0.6); c.lineTo(bx + fx * 0.5 + (front ? 0.02 : -0.05), -0.3 - lift * 0.5); c.lineTo(bx + fx, -lift); c.stroke();
+    const ph = walkPh + off, fx = walking ? Math.sin(ph) * 0.14 * gait * (1 - fo) : 0, lift = walking ? Math.max(0, Math.cos(ph)) * 0.07 * gait * (1 - fo) : 0;
+    const k1x = bx + fx * 0.5 + (front ? 0.02 : -0.05), k1y = -0.3 - lift * 0.5, h1x = bx + fx, h1y = -lift;                    // standing: knee and hoof (ground-relative heights)
+    const k2x = front ? bx + 0.05 : bx - 0.2, k2y = -0.05, h2x = front ? bx + 0.34 : bx + 0.12, h2y = -0.03;                       // folded: a foreleg tucked with the cannon forward on the ground; a hind leg folded under the haunch, the hock back and the hoof beneath the belly
+    c.strokeStyle = rgb(col); c.lineWidth = 0.075 - 0.016 * kid; c.lineJoin = 'round'; c.beginPath(); c.moveTo(bx, -0.6); c.lineTo(lerp(k1x, k2x, fo), lerp(k1y, k2y, fo) - dr); c.lineTo(lerp(h1x, h2x, fo), lerp(h1y, h2y, fo) - dr); c.stroke();
   };
   const gal = gait > 1.5, O = gal ? [0.4, 3.0, 0, 2.7] : [PI, PI * 1.5, 0, PI / 2];                    // a gallop: fore and hind legs reach and gather together
   if (gal) c.rotate(-0.05 - 0.04 * Math.sin(walkPh));
@@ -4716,7 +4726,7 @@ function drawOwl(c, x, y, s, turn, blink, flap, mk) {
   c.fillStyle = rgb(body); c.beginPath(); c.arc(0, -0.78, 0.23, 0, TAU); c.fill();
   c.beginPath(); c.moveTo(-0.17 + hx * 0.5, -0.88); c.lineTo(-0.2 + hx * 0.5, -1.1); c.lineTo(-0.06 + hx * 0.5, -0.94); c.fill();
   c.beginPath(); c.moveTo(0.17 + hx * 0.5, -0.88); c.lineTo(0.2 + hx * 0.5, -1.1); c.lineTo(0.06 + hx * 0.5, -0.94); c.fill();
-  c.fillStyle = rgb(face); c.beginPath(); c.ellipse(hx, -0.76, 0.17 * (1 - Math.abs(turn) * 0.35), 0.14, 0, 0, TAU); c.fill();
+  c.fillStyle = rgb(face); c.beginPath(); c.ellipse(hx, -0.76, 0.17 * (1 - Math.abs(turn) * 0.35), 0.14, 0, 0, TAU); c.fill(); c.strokeStyle = rgb(dark, 0.7); c.lineWidth = 0.022; c.stroke(); c.beginPath(); c.moveTo(hx - 0.14, -0.86); c.lineTo(hx - 0.02, -0.82); c.moveTo(hx + 0.14, -0.86); c.lineTo(hx + 0.02, -0.82); c.stroke();      // the facial disc rim and dark brows
   const eye = [mix(animalCol([240, 190, 60]), [240, 190, 60], 0.4)], eyes = Math.abs(turn) > 0.75 ? [hx + 0.04 * Math.sign(turn)] : [hx - 0.065, hx + 0.065];
   for (const ex of eyes) {
     if (blink) { c.strokeStyle = rgb(dark); c.lineWidth = 0.03; c.beginPath(); c.moveTo(ex - 0.045, -0.8); c.lineTo(ex + 0.045, -0.8); c.stroke(); }
@@ -4762,6 +4772,7 @@ function drawEaglePlan(c, x, y, s, ang, sq, flap, mk) {                  // mk: 
   c.beginPath(); c.ellipse(0, 0, 0.17, 0.045, 0, 0, TAU); c.fill();
   c.fillStyle = rgb(wh); c.beginPath(); c.arc(0.19, 0, 0.045, 0, TAU); c.fill();
   c.fillStyle = rgb(tail); c.beginPath(); c.moveTo(-0.14, -0.03); c.lineTo(-0.29, -0.065); c.lineTo(-0.3, 0.065); c.lineTo(-0.14, 0.03); c.closePath(); c.fill();
+  if (mk && !mk.juv) { c.fillStyle = rgb(dk, 0.8); c.fillRect(-0.3, -0.064, mk.hawk ? 0.035 : 0.025, 0.128); if (mk.hawk) { c.fillStyle = rgb(animalCol([236, 226, 210]), 0.8); for (const sd of [-1, 1]) { c.beginPath(); c.ellipse(0.06, sd * 0.3 * sp, 0.04, 0.03, 0, 0, TAU); c.fill(); } } }       // an adult's dark tail band; a hawk's pale wrist patches
   if (mk && mk.juv && !mk.hawk) { c.fillStyle = rgb(animalCol([236, 232, 222]), 0.85); for (const sd of [-1, 1]) { c.beginPath(); c.ellipse(0.0, sd * 0.2, 0.05, 0.035, 0, 0, TAU); c.fill(); } c.fillStyle = rgb(dk); c.fillRect(-0.3, -0.06, 0.04, 0.12); }       // a young eagle: white wing and tail patches, dark band at the tip
   c.fillStyle = rgb([230, 190, 60]); c.beginPath(); c.moveTo(0.23, -0.015); c.lineTo(0.265, 0); c.lineTo(0.23, 0.015); c.fill();
   c.restore();
@@ -4805,7 +4816,7 @@ class Swans {
     const leaving = ms > this.endMs; let gone = true;
     for (const s of this.b) {
       if (leaving) s.tgt = 1.2;
-      if (s.cyg && !leaving) s.tgt = this.b[0].lx - 0.09 - 0.02 * Math.sin(s.bob * 0.3);                                       // the cygnet keeps beside its parent
+      if (s.cyg && !leaving) s.tgt = this.b[0].lx - 0.09 - 0.02 * Math.sin(s.bob * 0.3); else if (!leaving && s !== this.b[0] && !s.cyg) s.tgt = this.b[0].lx - 0.1 + 0.03 * Math.sin(s.bob * 0.2);       // the pair keeps together                                       // the cygnet keeps beside its parent
       const d = s.tgt - s.lx, want = Math.sign(d) || s.face; if (s.fv == null) { s.fv = s.face; s.v = 0; }
       if (Math.abs(d) > 0.003) { s.face = want; s.fv = turnF(s.fv, want, 1.1, dt); const al = clamp((s.fv * want - 0.3) / 0.6); s.v += (0.007 * al - s.v) * Math.min(1, dt * 0.9); s.lx += want * Math.min(Math.abs(d), s.v * dt); }      // a swan turns its head and neck first, then glides round in a slow arc and sets off
       else s.v *= Math.max(0, 1 - dt * 0.8);
@@ -4871,7 +4882,7 @@ function drawRaven(c, x, y, s, face, fl, mk) {                          // a rav
   const col = animalCol(mk && mk.juv ? [52, 44, 44] : scl([30, 30, 38], 1 + (mk ? mk.tn * 1.2 : 0))), wv = Math.sin(fl) * 0.75;
   c.save(); c.translate(x, y); c.scale(face * s, s); c.fillStyle = rgb(col);
   c.beginPath(); c.ellipse(0, 0, 0.42, 0.14, -0.05, 0, TAU); c.fill();
-  c.beginPath(); c.moveTo(-0.36, -0.03); c.lineTo(mk && mk.juv ? -0.6 : -0.72, -0.06 + wv * 0.04); c.lineTo(mk && mk.juv ? -0.58 : -0.7, 0.07); c.lineTo(-0.34, 0.07); c.closePath(); c.fill();     // tail
+  c.beginPath(); c.moveTo(-0.36, -0.03); c.lineTo(mk && mk.juv ? -0.6 : -0.74, 0.0 + wv * 0.04); c.lineTo(-0.34, 0.07); c.closePath(); c.fill(); c.beginPath(); c.arc(0.5, 0.02, 0.06, 0, TAU); c.fill();     // a raven's wedge-shaped tail and shaggy throat
   c.beginPath(); c.arc(0.44, -0.05, 0.11, 0, TAU); c.fill(); c.beginPath(); c.moveTo(0.52, -0.1); c.lineTo(0.76, -0.04); c.lineTo(0.52, 0.0); c.closePath(); c.fill();   // head and beak
   for (const k of [0, 1]) {                                          // wings: far one lags slightly
     const w2 = Math.sin(fl - k * 0.35) * 0.75, tip = -w2 * 0.95;
@@ -4891,7 +4902,8 @@ class RavenFly {
 }
 class HawkSoar extends Eagle {                                       // a hawk riding the air over the valley (the eagle's flight, smaller)
   constructor(seed, durMs) { super(seed, durMs); this.kind = 'hawk'; this.view = 'east'; this.y0 = 0.3 + (this.y0 - 0.24) * 1.1; this.dur = Math.min(this.dur, 70); }
-  draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H * (this.k || 1), Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0, this.mk); }
+  draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H * (this.k || 1), Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0, this.mk);
+    if (this.kid) { const [a, b2] = this.pos(Math.max(0, this.u - 0.04)), [a2, b3] = this.pos(Math.max(0, this.u - 0.038)); drawEaglePlan(ctx, a + 0.02 * H, b2 + 0.03 * H, 0.06 * H, Math.atan2(b3 - b2, a2 - a), 0.5, this.flapT > 0 ? this.fph + 1 : 0, { tn: 0, juv: 1, hawk: true }); } }       // a fledged young hawk soaring behind its parent
 }
 class DuskOwl extends Owl {                                          // an owl on a foothill pine in the west valley at dusk
   constructor(seed, endMs) { super(seed, endMs); this.kind = 'owlW'; this.view = 'west'; this.wild = false; const R = mulberry32(seed + 5); this.pick = R(); }
@@ -4926,7 +4938,7 @@ const Wild = {
   ring: ['north', 'west', 'south', 'east'],                         // walking left out of one view arrives in the next
   animals: [], last: 0, stale: true, pin: null,
   RANGE: { north: [-0.72, -0.26], west: [-0.55, 0.95], south: [-0.7, 0.7] }, REST: { north: -0.38, west: -0.78, south: 0.5 }, DRINK: -0.52,
-  KEY: 'lookout.wild.v1', VER: 2, GEN: 1, MAX: 64, lcT: 0, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
+  KEY: 'lookout.wild.v1', VER: 2, GEN: 1, MAX: 64, lcT: 0, fd: new Set(), mx: {}, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
   DEFS: [['deer-01', 'buck', 1.04, 'north', 1800], ['deer-02', 'doe', 0.95, 'north', 1500], ['deer-03', 'doe', 0.92, 'west', 1200], ['deer-04', 'yearling', 0.8, 'south', 400], ['beaver-01', 'beaver', 1.0, 'pond', 1500],      // [id, kind, build, home, age in days at first run]
     ['bear-01', 'bear', 1.0, 'down', 3000], ['marmot-01', 'marmot', 1.0, 'down', 1100], ['squirrel-01', 'squirrel', 1.0, 'down', 600], ['chipmunk-01', 'chipmunk', 1.0, 'down', 500], ['vole-01', 'vole', 1.0, 'down', 200],
     ['eagle-01', 'eagle', 1.03, 'sky', 2500], ['eagle-02', 'eagle', 0.96, 'sky', 1800], ['owl-01', 'owl', 1.0, 'sky', 1500], ['owl-02', 'owl', 0.95, 'sky', 1300], ['raven-01', 'raven', 1.0, 'sky', 1200], ['raven-02', 'raven', 0.95, 'sky', 900],
@@ -4940,7 +4952,7 @@ const Wild = {
     squirrel: { t: 'hib', w: [8.5, 2.6], cap: 2, young: 100, leave: 330, life: 1500, birth: [4.6, 5.6] }, chipmunk: { t: 'hib', w: [10.3, 2.5], cap: 2, young: 70, leave: 300, life: 1800, birth: [5, 6.4] },
     vole: { cap: 3, young: 50, life: 400, leave: 120, birth: [3.5, 8.8] },
     eagle: { p: 0.8, life: 9000, cap: 3, young: 150, fl: 75, g0: 0.92, leave: 170, birth: [3.2, 4.4] }, owl: { p: 0.85, life: 9000, cap: 3, young: 120, fl: 50, g0: 0.9, leave: 140, birth: [2.6, 3.8] },
-    raven: { p: 0.92, life: 6000, cap: 4, young: 110, fl: 40, g0: 0.9, leave: 130, birth: [3.8, 4.8] }, hawk: { life: 5000, cap: 3, young: 100, fl: 40, g0: 0.9, leave: 120, birth: [4.4, 5.4], mother: 'hawk-02' },
+    raven: { p: 0.92, life: 6000, cap: 4, young: 110, fl: 40, g0: 0.9, leave: 130, birth: [3.8, 4.8] }, hawk: { life: 5000, cap: 3, young: 100, fl: 40, g0: 0.9, leave: 120, birth: [4.4, 5.4], mother: 1 },
     swan: { t: 'visit', w: [10, 3], cap: 4, young: 300, leave: 700, life: 7000, birth: [4.5, 5.5] }, pronghorn: { t: 'visit', w: [9.5, 4.3], cap: 6, young: 200, leave: 600, life: 3650, birth: [5.3, 6.3] },
   },
   RULE: { 'hawk-01': { t: 'visit', w: [9.3, 3.2] }, 'hawk-02': { t: 'visit', w: [3.3, 9] } },       // the winter hawk (rough-legged) and the summer one (red-tailed) are different individuals; neither is here all year
@@ -4955,14 +4967,17 @@ const Wild = {
   grow(d, ms) { if (!d.id) return 1; if (d.kind === 'fawn') return lerp(0.6, 1, clamp(this.ageD(d, ms) / 330)); const R = this.SP[this.spOf(d)]; return !this.isDeer(d) && R && R.young ? lerp(R.g0 || 0.45, 1, clamp(this.ageD(d, ms) / R.young)) : 1; },    // a young one is smaller and grows to its parents' build
   sz(id) { const d = this.byId(id); return d ? clamp(d.size, 0.8, 1.2) * this.grow(d, S.ms) : 1; },
   young(sp, ms) { let n = 0; for (const d of this.animals) if (this.spOf(d) === sp && this.stage(d, ms) === 'young') n++; return n; },
+  hawkSummer(id) { return this.RULE[id] ? this.RULE[id].w[0] === 3.3 : hash1(hashStr(id), 77) < 0.5; },         // a replacement hawk is a summer breeder or a winter visitor by its own id
   status(id, ms) {                                                     // 'active' | 'torpor' (hibernating) | 'away' (not in the valley today / this season): pure on the id and the date, so day plans and drawing agree
-    const sp = this.spOf(id), R = this.RULE[id] || this.SP[sp]; if (!R) return 'active';
+    const sp = this.spOf(id), R = this.RULE[id] || (sp === 'hawk' ? { t: 'visit', w: this.hawkSummer(id) ? [3.3, 9] : [9.3, 3.2] } : this.SP[sp]); if (!R) return 'active';
     if (R.p != null && hash1(hashStr(id), Math.floor(ms / 864e5)) >= R.p) return 'away';
     if (!R.w) return 'active';
     const t = new Date(ms), mf = t.getMonth() + (t.getDate() - 1) / 31 + (hash1(hashStr(id), 31) - 0.5) * 0.7, a = R.w[0], b = R.w[1], inn = a > b ? mf >= a || mf < b : mf >= a && mf < b;
     return R.t === 'hib' ? (inn ? 'torpor' : 'active') : inn ? 'active' : 'away';
   },
-  lifeState(sp, ms) {                                                  // underground view: asleep in the den, at home awake, or out (the den empty)
+  memo(k, ms, fn) { const m = this._m || (this._m = {}), c = m[k]; if (c && ms >= c.t && ms - c.t < 250) return c.v; const v = fn(); m[k] = { t: ms, v }; return v; },          // small lookups used every frame by the underground view are recomputed four times a second, not thirty
+  lifeState(sp, ms) { return this.memo('ls' + sp, ms, () => this.lifeState0(sp, ms)); },
+  lifeState0(sp, ms) {                                                  // underground view: asleep in the den, at home awake, or out (the den empty)
     if (!this.animals.length) return 'torpor'; const d = this.animals.find(a => this.spOf(a) === sp && this.stage(a, ms) !== 'young'); if (!d) return 'gone';                // no resident of this species at present: the den stands empty
     return this.status(d.id, ms) === 'torpor' ? 'torpor' : this.trip(d, ms) ? 'out' : 'home';                   // out = on the surface right now (the same individual the surface views draw)
   },
@@ -4988,7 +5003,9 @@ const Wild = {
       ids.add(d.id); out.push({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: Math.round(d.slot), born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act, lie: d.lie, mom: d.mom || null, bred: d.bred || 0, seen: d.seen || 0, n: d.n || 0,
         tr: d.tr && ZN.includes(d.tr.to) && num(d.tr.until, 0, Date.now() + 864e5) && num(d.tr.edge, -2, 2) ? { to: d.tr.to, until: d.tr.until, edge: d.tr.edge } : null });
     }
-    return { t: j.t, rev: j.rev, animals: out };
+    const fd = Array.isArray(j.fd) && j.fd.length <= 40 && j.fd.every(k => typeof k === 'string' && /^[a-z]{2,12}$/.test(k)) ? j.fd : null, mx = {};
+    if (j.mx && typeof j.mx === 'object') for (const k in j.mx) { if (!/^[a-z]{2,12}$/.test(k) || !num(j.mx[k], 0, 9999)) return null; mx[k] = Math.round(j.mx[k]); }
+    return { t: j.t, rev: j.rev, animals: out, fd, mx };
   },
   load() {                                                             // the main record, else the previous good one; previews never read production state
     if (IS_PREVIEW) return null;
@@ -5003,30 +5020,34 @@ const Wild = {
       if (cur && typeof cur === 'object' && cur.v > this.VER) { this.readOnly = true; return; }                                  // another (newer) build wrote this: never overwrite it
       const ok = this.valid(cur);
       if (ok && ok.rev > this.rev) { this.adopt(ok); this.savedT = ms; return; }                       // another writer got ahead: adopt it, never overwrite
-      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, animals: this.animals.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, mom: d.mom || null, bred: d.bred || 0, seen: d.seen || 0, n: d.n || 0, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
+      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, fd: [...this.fd], mx: this.mx, animals: this.animals.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, mom: d.mom || null, bred: d.bred || 0, seen: d.seen || 0, n: d.n || 0, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
       const str = JSON.stringify(rec); if (str.length > 24000) return;
       if (ok) localStorage.setItem(this.KEY + '.bak', JSON.stringify(cur));
       localStorage.setItem(this.KEY, str); this.rev = rec.rev; this.savedT = ms;
     } catch (e) { this.failT = ms; if (PERF) PERF.storeErr++; }                                       // quota/denied: stop trying for ten minutes, keep the old record
   },
-  adopt(ok) { this.animals = ok.animals.map(p => this.hydrate(p)); this.rev = ok.rev; this.last = ok.t; this.stale = false; },
+  adopt(ok) { this.animals = ok.animals.map(p => this.hydrate(p)); if (ok.fd) this.fd = new Set(ok.fd); if (ok.mx) this.mx = ok.mx; this.rev = ok.rev; this.last = ok.t; this.stale = false; },
   reconcile(d, gap) {                                                  // elapsed time, not replayed motion: needs drift toward their long-run balance, individuals age on their own clock
     const hrs = Math.min(gap, 7 * 864e5) / 36e5, k = 1 - Math.exp(-hrs / 6);
     d.fed = clamp(lerp(d.fed, 0.6, k)); d.thirst = clamp(lerp(d.thirst, 0.4, k));
   },
   init() {
     const now = SimClock.now(), saved = this.load();
-    const list = saved ? saved.animals.slice() : []; const have = new Set(list.map(d => d.id));
-    this.DEFS.forEach(([id, kind, size, home, age], i) => { if (!have.has(id)) list.push(this.trait(id, kind, size, home, i, now, age)); });           // new individuals appear only if their id is missing (updates add, never re-roll)
-    { const t = new Date(now), Y = t.getFullYear(), mf = t.getMonth() + (t.getDate() - 1) / 31, y0 = new Date(Y, 0, 1).getTime(), fresh = [];
-      for (const d of list) if (!saved || !saved.animals.some(o => o.id === d.id)) fresh.push(d);
-      for (const d of fresh) { const R = this.SP[this.spOf(d)]; if (R && R.birth && mf >= R.birth[0]) d.bred = Y; }                                   // new residents have already had (or skipped) this year's litter: no baby boom at first run
-      for (const [id, kind, size, home, mom] of this.YOUNG) {                                                                               // a few young ones, aged by the calendar and each on its own day, so the first view is not a nursery
-        if (have.has(id) || !list.some(d => d.id === mom)) continue; const sp = this.spOf(id), R = this.SP[sp];
+    const list = saved ? saved.animals.slice() : [];
+    this.fd = new Set(saved ? (saved.fd || list.map(d => this.spOf(d))) : []); this.mx = saved && saved.mx ? Object.assign({}, saved.mx) : {};       // species already founded in this world (a record from before this field is treated as: every species it holds)
+    for (const d of list) { const sp = this.spOf(d), n = +d.id.slice(sp.length + 1); if (n > (this.mx[sp] || 0)) this.mx[sp] = n; }                       // ids are never reused, even after their owners are gone
+    const found = new Set(this.DEFS.map(q => this.spOf(q[0])).filter(sp => !this.fd.has(sp)));                                               // only a species new to this world is seeded: an update, restart or reload cannot recreate a retired individual or reseed dispersed young
+    const fresh = [];
+    for (const [id, kind, size, home, age] of this.DEFS) if (found.has(this.spOf(id))) { const t = this.trait(id, kind, size, home, list.length % 8, now, age); list.push(t); fresh.push(t); }
+    { const t = new Date(now), Y = t.getFullYear(), mf = t.getMonth() + (t.getDate() - 1) / 31, y0 = new Date(Y, 0, 1).getTime();
+      for (const d of fresh) { const R = this.SP[this.spOf(d)]; if (R && R.birth && mf >= R.birth[0]) d.bred = Y; }                                   // new residents have already had (or skipped) this year's litter: no baby boom
+      for (const [id, kind, size, home, mom] of this.YOUNG) {                                                                               // a few young ones, aged by the calendar and each on its own birth day, so the first view is not a nursery
+        if (!found.has(this.spOf(id)) || !list.some(d => d.id === mom)) continue; const sp = this.spOf(id), R = this.SP[sp];
         let born = y0 + (R.birth[0] + (R.birth[1] - R.birth[0]) * hash1(hashStr(id), 5)) * 30.4 * 864e5; if (born > now) born -= 365 * 864e5;
         if ((now - born) / 864e5 > R.young) continue;
-        const c = this.trait(id, kind, size, home, list.length % 8, born, 0); c.mom = mom; const m = list.find(d => d.id === mom); m.bred = new Date(born).getFullYear(); list.push(c); }
+        const c = this.trait(id, kind, size, home, list.length % 8, born, 0); c.mom = mom; const m = list.find(d => d.id === mom); m.bred = new Date(born).getFullYear(); list.push(c); this.mx[sp] = Math.max(this.mx[sp] || 0, +id.slice(sp.length + 1)); }
     }
+    for (const sp of found) this.fd.add(sp);
     this.animals = list.map(p => this.hydrate(p));
     if (saved) { this.rev = saved.rev; this.last = Math.min(saved.t, now); this.stale = false; }
     if (!IS_PREVIEW && !this.hooked) { this.hooked = true; const flush = () => { try { Wild.save(S.ms, true); } catch (e) { } }; document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); addEventListener('pagehide', flush); }
@@ -5050,14 +5071,16 @@ const Wild = {
     if (S.night.black > 0.995) { this.stale = true; return; }          // fully dark: nothing to see, nothing to do
     const gap = ms - this.last; this.last = ms; const jump = this.stale || gap > 20000 || gap < 0;
     if (jump && gap > 0) for (const d of this.animals) this.reconcile(d, gap); this.stale = false;
-    this.raptor = Actors.list.some(a => (a.kind === 'eagle' || a.kind === 'hawk') && !a.done);
+    this.raptor = Actors.list.some(a => (a.kind === 'eagle' || a.kind === 'hawk') && !a.done) || Fauna.list.some(f => f.kind === 'hawk' && !f.done);
+    if (ms - (this._bz || 0) > 1000) { this._bz = ms; const bb = this.animals.find(a => this.spOf(a) === 'bear' && this.stage(a, ms) !== 'young'), tb = bb && this.trip(bb, ms); this.bearZone = tb ? tb.view : null; }
     const on = new Set(Director.active().map(v => v.id));            // only what is on screen (or about to be) gets a full-rate step; everyone else ticks about once a second
     for (const d of this.animals) {
       if (d.kind === 'beaver') { d.acc += dt; if (jump) { d.acc = 0; d.trip = null; } else if ((on.has('down') && Math.abs(Down.camX + 3.3) < 1.5) || d.acc >= 1) { this.stepBeaver(d, d.acc, ms); d.acc = 0; } continue; }       // the beaver's routine is a pure function of the clock: it only tallies its needs, at full rate on screen and about once a second off it
       if (!this.isDeer(d)) { d.acc += dt; if (jump) { d.acc = 0; this.stepOther(d, ms, 0); } else if (d.acc >= 1) { this.stepOther(d, ms, d.acc); d.acc = 0; } continue; }       // everyone else: a once-a-second tally of presence and needs
       const vis = on.has(d.zone) || this.pin;
-      const mo = d.mom && this.byId(d.mom), it = this.intent(mo && d.kind === 'fawn' ? mo : d, ms);                                 // a fawn does what its mother does, close beside her
-      if (mo && d.kind === 'fawn') { const r = this.RANGE[it.zone]; if (r) it.tgt = clamp(it.tgt + 0.07 * (d.slot % 2 ? 1 : -1), r[0], r[1]); }
+      const mo = d.mom && this.byId(d.mom); let it = this.intent(mo && d.kind === 'fawn' ? mo : d, ms);
+      d.nurse = !!(mo && d.kind === 'fawn' && this.ageD(d, ms) < 120 && mo.zone === d.zone && hash1(Math.floor(ms / 9e4), d.sd) < 0.2 && mo.act !== 'walk' && mo.act !== 'alert');       // a young fawn suckles now and then when its mother is settled                                 // a fawn does what its mother does, close beside her
+      if (mo && d.kind === 'fawn') { const r = this.RANGE[it.zone]; if (r) it.tgt = clamp(d.nurse ? mo.lx - (mo.face || 1) * 0.045 : it.tgt + 0.07 * (d.slot % 2 ? 1 : -1), r[0], r[1]); }
       if (jump) { this.settle(d, it); d.acc = 0; continue; }
       if (vis) { d.acc = 0; this.step(d, it, Math.min(dt, 0.1), ms); }
       else { d.acc += dt; if (d.acc >= 1) { const a = d.acc; d.acc = 0; this.step(d, it, Math.min(a, 2), ms); } }
@@ -5086,7 +5109,7 @@ const Wild = {
     d.zone = d.home; d.fed = clamp(d.fed + (st === 'torpor' ? -1.1e-6 : d.act === 'graze' ? 4e-5 : -1e-5) * dt);
   },
   mother(d, ms) { return d.mom ? this.byId(d.mom) : null; },
-  nextId(sp) { let m = 0; for (const d of this.animals) if (this.spOf(d) === sp) m = Math.max(m, +d.id.slice(sp.length + 1)); return sp + '-' + String(m + 1).padStart(2, '0'); },
+  nextId(sp) { let m = this.mx[sp] || 0; for (const d of this.animals) if (this.spOf(d) === sp) m = Math.max(m, +d.id.slice(sp.length + 1)); this.mx[sp] = Math.min(9999, m + 1); return sp + '-' + String(m + 1).padStart(2, '0'); },
   lifecycle(ms) {                                                      // growth stages, dispersal, old age and the yearly litter: bounded work, once an hour or after a long gap (never replayed)
     this.lcT = ms; const dt = new Date(ms), Y = dt.getFullYear(), mf = dt.getMonth() + (dt.getDate() - 1) / 31, y0 = new Date(Y, 0, 1).getTime();
     const cnt = sp => { let n = 0; for (const d of this.animals) if (this.spOf(d) === sp) n++; return n; }, gone = new Set();
@@ -5107,7 +5130,7 @@ const Wild = {
       const R = this.SP[sp]; if (!R.birth) continue;
       const adults = this.animals.filter(d => this.spOf(d) === sp && this.stage(d, ms) === 'adult');
       for (const m of adults) {
-        const mother = R.mother ? m.id === R.mother : sp === 'deer' ? m.kind === 'doe' : sp === 'pronghorn' ? m !== adults[0] : m === adults[0];                 // does and does; otherwise the senior adult of the pair or burrow
+        const mother = R.mother ? this.hawkSummer(m.id) : sp === 'deer' ? m.kind === 'doe' : sp === 'pronghorn' ? m !== adults[0] : m === adults[0];                 // does and does; otherwise the senior adult of the pair or burrow
         const day = y0 + (R.birth[0] + (R.birth[1] - R.birth[0]) * hash1(hashStr(m.id), Y + 3)) * 30.4 * 864e5;                    // her own day within the season
         if (!mother || ms < day || m.bred >= Y || (R.every && m.bred && Y - m.bred < R.every)) continue;
         m.bred = Y; if (cnt(sp) >= R.cap || this.animals.length >= this.MAX - 4 || hash1(hashStr(m.id), Y) > 0.85) continue;
@@ -5139,6 +5162,7 @@ const Wild = {
     if (d.zone === 'wood' || d.zone === 'east') { if (d.zone === 'east' && !d.transit) d.zone = 'wood'; if (d.zone === 'wood' && want !== 'wood') d.transit = { to: want, until: ms + (20 + 40 * R()) * 1000, edge: R() < 0.5 ? -1.12 : 1.12 }; return; }
     const snow = 1 - 0.3 * S.snowpack;
     if (this.raptor && d.alert <= 0 && R() < dt * 0.08 * (1.15 - d.bold) * (d.kind === 'fawn' ? 2 : 1)) d.alert = 3;      // a raptor overhead: the young and the nervous look up first (nothing is hunted on screen)
+    if (this.bearZone === d.zone && d.alert <= 0 && R() < dt * 0.04 * (1.1 - d.bold)) { d.alert = 3; d.fleeT = 3; }                 // a bear come out on the meadow: the deer look up and move off (nothing happens beyond that)
     if (Sky.flash > 0.3 && d.alert <= 0) d.alert = 5;                  // lightning: heads up, frozen, then the storm sends them to cover
     for (const o of this.animals) if (o !== d && o.zone === d.zone && o.alert > 0 && d.alert <= 0 && R() < dt * 0.6 * (1.1 - d.bold)) d.alert = 2.5;       // a herd takes alarm from its neighbours
     if (d.alert > 0) { d.alert -= dt; if (d.alert <= 0 && this.raptor) d.fleeT = 3.5; d.act = 'alert'; d.headT = 1; d.lie = Math.max(0, d.lie - dt * 2); return; }
@@ -5159,13 +5183,15 @@ const Wild = {
     if (Math.abs(dist) > 0.012) {
       const run = d.fleeT > 0, sp = d.speed * snow * (away ? 1.7 : 1) * (run ? 2.2 : 1), want = Math.sign(dist);
       d.face = want; d.fv = turnF(d.fv, want, (run ? 7 : 2.2) * (0.8 + 0.4 * (1 - d.bold)) * (d.kind === 'fawn' ? 1.3 : 1.1 - 0.3 * d.size), dt);          // the head and body come round first; nobody walks off backwards
-      const al = clamp((d.fv * want - 0.3) / 0.6), near = Math.max(0.15, clamp(Math.abs(dist) / 0.05));
+      const al = clamp((d.fv * want - 0.3) / 0.6) * clamp(1 - d.lie * 1.6), near = Math.max(0.15, clamp(Math.abs(dist) / 0.05));           // a bedded deer gets up before it sets off
       d.v += (sp * al * near - d.v) * Math.min(1, dt * (run ? 7 : 2.2));                                                                   // eases up to a walk and down to a stop
       const mv = Math.min(Math.abs(dist), d.v * dt); d.lx += want * mv; d.act = 'walk'; d.headT = run ? 0.45 : al < 0.7 ? 0.5 : 0.1;
-      d.ph += dt * (run ? 8 : away ? 5.5 : 4.2) * (sp > 0 ? Math.min(1, d.v / sp) : 0) + (al < 0.7 ? dt * 1.2 : 0); d.gait = run ? 1.8 : away ? 1.3 : 1;      // feet only step as far as the body moves (a small shuffle while turning) d.lie = Math.max(0, d.lie - dt * 1.2); return;
+      d.gait = run ? 1.8 : away ? 1.3 : 1; d.ph += dt * (d.v / (0.0076 * d.size * d.gait)) + (al < 0.7 ? dt * 1.2 : 0);      // stride phase advances with the ground covered (the foot swing is 0.14 body-lengths), so planted feet stay planted through the stance; a small shuffle while turning d.lie = Math.max(0, d.lie - dt * 1.2); return;
+      d.lie = Math.max(0, d.lie - dt * 1.2); return;
     }
     d.act = it.act; d.v = 0;
     if (d.groom > 0) d.groom -= dt;
+    if (d.nurse) { const mo = this.byId(d.mom); if (mo) { d.fv = turnF(d.fv, mo.fv >= 0 ? 1 : -1, 3, dt); d.face = mo.face; } d.headT = 0.02; d.lie = Math.max(0, d.lie - dt * 2); if (R() < dt * 2) d.tail = 1; return; }       // nose to the udder, tail flicking
     if (it.act === 'rest') { d.lie += (1 - d.lie) * Math.min(1, dt * 0.5); d.headT = 0.2 + (d.lie > 0.8 ? 0.06 * Math.sin(ms / 1700 + d.sd) : 0); d.timer -= dt; if (d.timer <= 0) { d.timer = 6 + R() * 14; d.tail = 1; if (R() < 0.3 + 0.4 * (1 - d.bold)) d.headT = 0.9; else if (R() < 0.25) d.groom = 3 + R() * 3; } }              // bedded: chewing the cud, now and then looking round
     else {
       d.lie = Math.max(0, d.lie - dt * 1.2); d.timer -= dt; if (d.groom > 0) { d.groom -= dt; d.headT = 0.2; }
@@ -5182,6 +5208,7 @@ const Wild = {
   coat(sp) { const m = S.t.getMonth(); return sp === 'bear' ? (m >= 3 && m <= 5 ? 1 : m <= 8 && m > 5 ? 0 : -1) : 0; },                // a bear: shaggy, faded and rubbed in spring, sleek and dark by autumn (baked into the cached frames, three looks)
   critters(view, t) {                                                  // the den animals on the surface, each from the same cached sprite as underground (a bear from cached gait frames); its young beside it
     const D = Down; this._built = 0;
+    { const kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc), b = 0.42 + 0.62 * clamp(0.35 + 0.65 * kk + 0.2 * (1 - L.oc)) * S.night.dim; this._lf = 'filter' in ctx ? `brightness(${b.toFixed(2)}) sepia(${(0.35 * clamp(L.glowStr)).toFixed(2)})` : 'none'; }       // the cached sprites follow the light: darker at dusk, in cloud and at night, warmer at golden hour
     for (const d of this.animals) {
       const R = this.SURF[this.spOf(d)]; if (!R || R[0] !== view) continue; const tr = this.trip(d, S.ms); if (!tr) continue;
       const sp = this.spOf(d), hb = { size: this.HSZ[sp] };
@@ -5189,6 +5216,7 @@ const Wild = {
       for (let i = -1; i < kids0.length; i++) {
         const o = i < 0 ? d : kids0[i], play = i < 0 ? 0 : 0.03 * Math.sin(t * 0.6 + i * 2 + d.sd), lx = tr.lx - (i + 1) * tr.face * (sp === 'bear' ? 0.07 : 0.035) + play;
         const [x, y, sz] = this.pos(view, { lx, row: 0.3 + 0.4 * hash1(d.sd, 4), size: o.size * tr.size * this.grow(o, S.ms), fr: 0.7 }), hop = i >= 0 ? Math.abs(Math.sin(t * 4 + o.sd)) * 0.12 * sz * (tr.moving ? 0.5 : 1) : 0;
+        o.gp = (o.gp || 0) + Math.abs(tr.v) * dtc / (sp === 'bear' ? 0.09 : 0.03);                                                            // the stride advances with the ground covered
         if (o.sf == null || t - (o._st || -9) > 1) o.sf = tr.face; o._st = t; o.sf = turnF(o.sf, tr.face, sp === 'bear' ? 1.4 : 3.2, dtc);                  // each turns at a rate that suits its build: a bear slowly, a chipmunk in a flash, offspring the same way
         const mvg = tr.moving && Math.abs(o.sf - tr.face) < 0.6;
         castShadow(ctx, x, y + 0.001 * H, sz * 0.75, sz * 0.5, 0.3 * tr.al);
@@ -5199,25 +5227,43 @@ const Wild = {
   kidsOf(d) { return this.animals.filter(k => k.mom === d.id && this.stage(k, S.ms) === 'young'); },
   bearFrame(pose, fi, s0, cs) {
     const D = Down, key = 'gb' + pose + fi + '_' + s0 + '_' + cs; if (!D.spr[key] && this._built++ > 0) return null;
-    return D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(1.6 * s0), c => drawGround(c, 'bear', 1.0 * s0, 1.3 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 : 0, 0.35));
+    return D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(2.0 * s0), c => drawGround(c, 'bear', 1.0 * s0, 1.7 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 + fi * 0.45 : 0, 0.35, pose === 'stand' ? 1 : 0));
   },
   drawCritter(sp, hb, x, y, sz, tr, o, t, kid, fc, mv) {
-    const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = t * 2.6 + sd;
-    c.save(); c.globalAlpha = tr.al; c.translate(x, y);
+    const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = (o.gp || 0) * TAU, burrow = sp !== 'bear', sink = burrow ? (1 - smooth(0, 0.06, tr.u)) + smooth(0.94, 1, tr.u) : 0;
+    c.save(); c.globalAlpha = burrow ? 1 : tr.al; c.translate(x, y);
+    if (sink > 0.01) { c.beginPath(); c.rect(-1e4, -1e4, 2e4, 1e4 + 1); c.clip(); c.translate(0, sink * this.SURF[sp][3] * sz * 1.5); }                       // it rises out of its burrow (and sinks back into it): clipped at the ground line, no fade
     if (sp === 'bear') {                                                                               // walking, nosing along the ground, or standing to look about
-      const s0 = Math.round(0.07 * H), u = sz * this.SURF.bear[3], pose = mv ? 'walk' : Math.sin(t * 0.13 + sd + (kid ? 2 : 0)) > 0.55 ? 'stand' : 'graze', fr = this.bearFrame(pose, pose === 'walk' ? Math.floor(((ph * 0.5) % 1 + 1) % 1 * 6) % 6 : 0, s0, this.coat('bear'));
-      if (fr) { const q = u / s0; c.scale(fc * q, q); c.drawImage(fr, -1.0 * s0, -1.3 * s0); }
+      const s0 = Math.round(0.07 * H), u = sz * this.SURF.bear[3], pose = mv ? 'walk' : Math.sin(t * 0.13 + sd + (kid ? 2 : 0)) > 0.55 ? 'stand' : 'graze', fr = this.bearFrame(pose, pose === 'walk' ? Math.floor((o.gp % 1 + 1) % 1 * 6) % 6 : pose === 'graze' ? (Math.sin(t * 1.3 + sd) > 0 ? 1 : 0) : 0, s0, this.coat('bear'));            // frames follow the distance walked; the nosing pose alternates between two head heights
+      if (fr) { const q = u / s0; c.filter = this._lf || 'none'; c.scale(fc * q, q); c.drawImage(fr, -1.0 * s0, -1.7 * s0); c.filter = 'none'; }
     } else {
-      let kind = sp, sc = sD, ox = 2.2, oy = 1.5;
+      let kind = sp, sc = sD, ox = 2.2, oy = 1.5; const alert = this.raptor || this.bearZone === this.SURF[sp][0], sentinel = !mv && (alert || Math.sin(t * 0.37 + sd) > -0.25);
+      if ((sp === 'marmot' || sp === 'squirrel') && sentinel) {                                                                // upright, watching: the marmot's sentinel stance, the ground squirrel on its haunches
+        const s0 = Math.round(0.05 * H), key = 'gu' + sp + s0 + '_' + this.coatTag(sp)[0];
+        if (D.spr[key] || this._built++ < 1) { const fr = D.sprite(key, Math.ceil(1.7 * s0), Math.ceil(1.5 * s0), cc => drawGround(cc, sp, 0.85 * s0, 1.35 * s0, s0, 1, 0, false, true, 0, 1, false, 0, 0.35)), q = this.SURF[sp][3] * sz / s0 * (sp === 'marmot' ? 1.05 : 1), tw = Math.sin(t * 0.8 + sd) * 0.03;
+          c.filter = this._lf || 'none'; c.scale(fc * q, q * (1 + 0.012 * Math.sin(t * 2.2 + sd))); c.rotate(tw); c.drawImage(fr, -0.85 * s0, -1.35 * s0); c.filter = 'none'; }
+        c.restore(); return;
+      }
       if (sp === 'chipmunk') { kind = mv ? (tr.u > 0.5 && hash1(Math.floor(t / 20), sd) < 0.6 ? 'chipcarry' : 'chiprun') : 'chipup'; sc = sD * (mv ? 0.5 : 0.85); }
-      const key = 'slp' + kind + Math.round(sc);
+      const ct = this.coatTag(sp), key = 'slp' + kind + Math.round(sc) + (ct[0] ? '_' + ct[0] : '');
       if (D.spr[key] || this._built++ < 1) {
-        const spr = D.sleeperSprite(kind, sc), rest = !mv, groom = rest && Math.sin(t * 0.21 + sd) > 0.82, nib = rest ? 1 + 0.02 * Math.sin(t * 9 + sd) * (groom ? 1.6 : 0.6) : 1, kk = k * sD / sc;
-        c.scale(fc * kk, kk * nib); c.rotate(mv ? Math.sin(ph * 2.2) * 0.04 : groom ? Math.sin(t * 13 + sd) * 0.06 : 0);          // a waddle while it walks; a quick shake to groom; a nibble while it feeds
-        c.drawImage(spr, -ox * sc, -oy * sc);
+        const spr = ct[0] ? this.coatSprite(kind, sc, ct) : D.sleeperSprite(kind, sc), rest = !mv, groom = rest && Math.sin(t * 0.21 + sd) > 0.82, nib = rest ? 1 + 0.02 * Math.sin(t * 9 + sd) * (groom ? 1.6 : 0.6) : 1, kk = k * sD / sc;
+        c.filter = this._lf || 'none'; c.scale(fc * kk * ct[2], kk * nib * ct[2]); c.rotate(mv ? Math.sin(ph * 2.2) * 0.04 : groom ? Math.sin(t * 13 + sd) * 0.06 : 0);          // a waddle while it walks; a quick shake to groom; a nibble while it feeds
+        c.drawImage(spr, -ox * sc, -oy * sc); c.filter = 'none';
       }
     }
     c.restore();
+  },
+  coatTag(sp) {                                                       // [tag, tint, fat]: the season's coat for a cached sprite - spring moult (paler, patchy), late-summer fattening (rounder, darker) before hibernation, a duller autumn coat
+    const m = S.t.getMonth();
+    if (sp === 'marmot') return m >= 3 && m <= 5 ? ['moult', 'rgba(214,204,184,0.26)', 1] : m >= 7 && m <= 9 ? ['fat', 'rgba(56,40,28,0.14)', 1.08] : ['', '', 1];
+    if (sp === 'squirrel') return m >= 2 && m <= 3 ? ['pale', 'rgba(210,200,182,0.2)', 1] : m >= 7 && m <= 9 ? ['fat', 'rgba(60,46,34,0.13)', 1.07] : ['', '', 1];
+    if (sp === 'chipmunk') return m >= 5 && m <= 7 ? ['bright', 'rgba(232,150,70,0.12)', 1] : m >= 8 && m <= 10 ? ['dull', 'rgba(110,98,84,0.2)', 1.05] : ['', '', 1];
+    return ['', '', 1];
+  },
+  coatSprite(kind, sc, ct) {                                          // the sleeper sprite with the season's tint laid over it once, then cached
+    const D = Down, key = 'slp' + kind + Math.round(sc) + '_' + ct[0]; if (D.spr[key]) return D.spr[key];
+    const base = D.sleeperSprite(kind, sc); return D.sprite(key, base.width, base.height, c => { c.drawImage(base, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = ct[1]; c.fillRect(0, 0, base.width, base.height); });
   },
   nest(t) {                                                            // the eagles' nest high in the snag: built in late winter, an eaglet through spring, a parent brooding it, standing guard, or bending to feed it
     const m = S.t.getMonth() + (S.t.getDate() - 1) / 31, eg = this.animals.filter(d => d.kind === 'eagle' && this.stage(d, S.ms) === 'adult' && this.status(d.id, S.ms) === 'active'), kid = this.animals.find(d => d.kind === 'eagle' && d.mom && this.ageD(d, S.ms) < 75 + 40);
@@ -5242,7 +5288,36 @@ const Wild = {
     }
     c.restore();
   },
+  nests(t) {                                                           // the raven's, the hawk's and the owl's nests, each in a tree of the point: a parent brooding, then on and off the nest and feeding its young, chicks growing until they fledge
+    const N = North, G = N.G, par = N.par.spit, T = (G.spitTrees || []).filter(q => q.kind === 'c' && q.h > 0.05 && Math.abs(q.lx) < 0.75).sort((a, b) => a.lx - b.lx); if (T.length < 3) return;       // trees in the frame of the lake view
+    const m = S.t.getMonth() + (S.t.getDate() - 1) / 31, c = ctx;
+    for (const [sp, ti] of [['raven', 0], ['hawk', 1], ['owl', 2]]) {
+      const R = this.SP[sp], tr = T[Math.floor(T.length * (ti + 0.5) / 3)]; if (!N.sprites['s' + tr.s]) continue;
+      const ad = this.animals.find(d => this.spOf(d) === sp && this.stage(d, S.ms) === 'adult' && this.status(d.id, S.ms) === 'active' && (sp !== 'hawk' || this.hawkSummer(d.id))), kids = this.animals.filter(d => this.spOf(d) === sp && d.mom && this.ageD(d, S.ms) < R.fl + 10);
+      if (!ad || !(kids.length || (m > R.birth[0] - 1.1 && m < R.birth[0] + 0.2))) continue;
+      const x = N.sx(tr.lx, par) + 0.006 * H, y = tr.base * H + cam.dy * par - tr.h * H * 0.82, w = 0.03 * H, twig = animalCol([92, 70, 50]), age = kids.length ? this.ageD(kids[0], S.ms) : 0;
+      const brood = !kids.length || age < 12, here = brood || hash1(Math.floor(S.ms / 6e5), ad.sd + ti) < 0.6, feed = !brood && Math.sin(t * 0.13 + ad.sd) > 0.7 ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
+      c.save(); c.lineCap = 'round'; c.fillStyle = rgb(scl(twig, 0.6)); c.beginPath(); c.ellipse(x, y, w * 0.6, w * 0.16, 0, 0, TAU); c.fill(); c.strokeStyle = rgb(twig); c.lineWidth = 0.002 * H; c.beginPath();
+      for (let i = 0; i < 9; i++) { const a = hash1(i + ti, 3) * 2 - 1, b = hash1(i + ti, 5); c.moveTo(x + a * w * 0.6, y + 0.002 * H); c.lineTo(x + a * w * 0.6 + (b - 0.5) * w * 0.5, y - 0.006 * H - b * 0.004 * H); } c.stroke();
+      kids.forEach((k, i) => { const g = clamp(this.ageD(k, S.ms) / R.fl), q = (0.005 + 0.007 * g) * H, hx = x + (i - (kids.length - 1) / 2) * q * 1.6, hy = y - q * 0.8 - 0.002 * H + Math.sin(t * 0.8 + k.sd) * 0.0008 * H;
+        c.fillStyle = rgb(animalCol(sp === 'raven' ? mix([70, 60, 64], [32, 32, 40], g) : sp === 'hawk' ? mix([240, 236, 226], [120, 96, 72], g * 0.7) : mix([206, 196, 182], [130, 108, 86], g * 0.6))); c.beginPath(); c.arc(hx, hy, q, 0, TAU); c.fill();
+        c.fillStyle = rgb(animalCol(sp === 'raven' ? [230, 120, 120] : [226, 190, 80])); c.beginPath(); c.moveTo(hx + q * 0.7, hy - q * 0.2 + feed * q * 0.3); c.lineTo(hx + q * 1.5, hy + feed * q * 0.5); c.lineTo(hx + q * 0.7, hy + q * 0.3); c.fill();
+        if (sp === 'owl') { c.fillStyle = '#e9c24a'; for (const ex of [-0.35, 0.35]) { c.beginPath(); c.arc(hx + ex * q, hy - q * 0.15, q * 0.2, 0, TAU); c.fill(); } } });
+      if (here) {                                                                                      // the parent: sitting low on the eggs or small chicks, or standing at the rim and dipping its head to feed them
+        const ps = (sp === 'raven' ? 0.026 : sp === 'hawk' ? 0.03 : 0.024) * H * clamp(ad.size, 0.9, 1.1), px = x - w * 0.55, py = y - 0.003 * H, col = sp === 'raven' ? [30, 30, 38] : sp === 'hawk' ? [120, 92, 66] : [112, 92, 72];
+        c.translate(px, py); c.scale(ps, ps); c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.ellipse(0, brood ? -0.3 : -0.5, 0.3, brood ? 0.28 : 0.4, 0.15, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-0.25, -0.2); c.lineTo(-0.62, 0.02); c.lineTo(-0.4, 0.06); c.fill();
+        if (sp === 'hawk') { c.fillStyle = rgb(animalCol([226, 210, 184])); c.beginPath(); c.ellipse(0.1, brood ? -0.28 : -0.45, 0.16, brood ? 0.18 : 0.28, 0, 0, TAU); c.fill(); }
+        const hx = 0.18 + feed * 0.22, hy = (brood ? -0.62 : -0.95) + feed * 0.5; c.fillStyle = rgb(animalCol(col)); c.beginPath(); c.arc(hx, hy, 0.17, 0, TAU); c.fill();
+        if (sp === 'owl') { c.beginPath(); c.moveTo(hx - 0.14, hy - 0.1); c.lineTo(hx - 0.1, hy - 0.3); c.lineTo(hx - 0.02, hy - 0.14); c.moveTo(hx + 0.14, hy - 0.1); c.lineTo(hx + 0.1, hy - 0.3); c.lineTo(hx + 0.02, hy - 0.14); c.fill(); c.fillStyle = rgb(animalCol([168, 128, 90])); c.beginPath(); c.arc(hx, hy + 0.02, 0.13, 0, TAU); c.fill(); c.fillStyle = '#e9c24a'; for (const ex of [-0.06, 0.06]) { c.beginPath(); c.arc(hx + ex, hy, 0.03, 0, TAU); c.fill(); } }
+        else { c.fillStyle = rgb(animalCol(sp === 'raven' ? [24, 24, 28] : [210, 176, 70])); c.beginPath(); c.moveTo(hx + 0.12, hy - 0.05); c.lineTo(hx + (sp === 'raven' ? 0.42 : 0.3), hy + 0.03); c.lineTo(hx + 0.12, hy + 0.08); c.fill(); }
+      }
+      c.restore();
+    }
+  },
+  tripAl(sp, ms) { return this.memo('ta' + sp, ms, () => this.tripAl0(sp, ms)); },
+  tripAl0(sp, ms) { const d = this.animals.find(a => this.spOf(a) === sp && this.stage(a, ms) !== 'young'), tr = d && this.trip(d, ms); return tr ? tr.al : 1; },
   draw(view, t) {
+    if (view === 'north') this.nests(t);
     this.critters(view, t);
     let list = null; for (const d of this.animals) if (d.zone === view && this.isDeer(d)) (list || (list = [])).push(d); if (!list) return;
     const m = S.t.getMonth(), antlers = m >= 8 || m <= 1, coat = m >= 5 && m <= 8 ? 0.08 : m >= 10 || m <= 2 ? -0.08 : 0;      // red summer coat, thick grey-brown winter coat
@@ -6014,6 +6089,7 @@ Object.assign(Director, {
           const lam = v === cur ? e : 1 - e, yhNow = lerp(cv0.yh, co.yh, lam), al = 1 - smooth(0.5, 0.92, lam), alF = 1 - smooth(0.12, 0.5, lam);      // near trees leave sooner: their buffer's top edge would show as a flat cut once they slide down
           let D = yhNow - cv0.yh; if (o.id === 'up') D += Math.max(0, H - (co.yh - cv0.yh)) * lam * lam * lam;
           this.blit(this.buf[k].cv, 0, D, al);
+          if (D < -0.5 && al > 0.01) { screenCtx.save(); screenCtx.globalAlpha = al; screenCtx.drawImage(this.buf[k].cv, 0, H - 1, W, 1, 0, H + D - 1, W, -D + 1); screenCtx.restore(); }       // as the horizon view lifts away, its foreground carries on to the bottom edge (no strip of the other view's ground showing beneath it)
           this.blit(this.bufF[k].cv, 0, D, alF, this.FM);                                              // near trees move with the ground (no relative sliding), fading out early
         } else {                                                         // the cutaway's ground rises from below until its surface is the horizon
           const mu = v === nxt ? e : 1 - e, gap = Math.max(0, 1.05 * H - co.yh) * Math.pow(1 - mu, 1.8);
