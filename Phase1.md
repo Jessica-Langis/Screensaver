@@ -435,3 +435,25 @@ Visual/device checks outstanding: owner look at Milky Way strength/dust size at 
 Decision/trade-off/blocker: the Up brief is a large rebuild; this pass covers only the night sky, moon and base gradients. Cloud artwork and wildlife are the biggest remaining items.
 Next authorized item: owner direction on which Up area next (clouds recommended).
 ```
+
+```text
+ID/subtask:   P1-09A Up clouds (second pass)   Status: implemented-unverified (headless stills only)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-4): Up.FORMS cell sprites 448x280, size 2.0; paintForm 'cell' branch now builds a cumulus from 9 big billows + 30 small ones on their upper rims (soft-saturating kernel sum, flat base, ragged noisy edge), shaded by a base-darkening term + a wide-offset emboss (light from upper-left) so it reads as lit tops and grey bases; updateForms cell count now falls to 0 by cover 0.92 so a lone cumulus no longer floats in front of an overcast deck.
+Tests (environment, exact preview/fixture, actual result): Edge headless stills view=up: partly noon, partly 16.4 on 2026-12-10 (cumulus takes the warm dusk tint), wind noon, overcast noon snow=0.6, thunderstorm 15:00. Cumulus now has billowy tops and darker bases; overcast is a deck only. Parse OK, no script errors.
+Performance (before/after, sample duration, comparability): tools/perf.mjs 300 warm + 900 steps, JS main thread, single run: Up partly p50 1.3 vs 1.4 ms (old), overcast p50 2.0 vs 1.6 ms (noise; p95/means stall-dominated). Sprite memory for the 5 cumulus +~35% (448x280 vs 384x240, 3 canvases each).
+Storage/migration/release safety: none touched; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner look at cumulus scale/lumpiness; deck still soft and blotchy (not touched structurally); cirrus untouched; clouds do not yet merge/grow/dissipate beyond alpha fades; no crepuscular ray or sunbreak review; storm/lightning not reworked.
+Decision/trade-off/blocker: none.
+Next authorized item: owner direction (deck structure, cloud evolution, or wildlife/eagle underside).
+```
+
+```text
+ID/subtask:   P1-08 North refinement (owner brief: wooded left headland, mountains, conifers, foreground)   Status: implemented-unverified (headless stills only; extensive testing deferred at owner request)
+Baseline/version + files/functions changed: index.html, sw VERSION p1-09a-5. SPIT_TOP/SPIT_FRONT now smooth Catmull-Rom curves (catmullPts) describing a wooded left headland with a bay back toward the cabin point; paint_spit rewritten (hazy back, 3 rolling swells with lit crests, clearing, bank, rocks); G.spitTrees now ~40 entries in three rows + bushes with per-tree base, built by 'htrees' refresh (6 sprites per call); new North.bushSprite (willow/alder as dense twig mass, not skeleton); birch fuller; boughMass rewritten (pointed drooping tips, needle sprays, broken snow clumps) so all conifer sprites change (also East/West/others that use it); mtnProfile takes a roundness arg (far range rounder summits), mtnFaces lean/jitter raised, paint_far draws faded buttress wedges + tapered couloirs instead of vertical spine strokes; paint_near gets sculpted drifts, grass tufts, deeper shade. Reflection: land reflected as a soft light band following the shoreline; tree reflections use each tree's own base. Deer route unchanged (lerp of TOP/FRONT keeps them in the clearing). Cabin and dock untouched.
+Tests (environment, exact preview/fixture, actual result): Edge headless stills view=north noon clear snow=0.8, golden hour 2026-12-10 16.3 with moment=deer: headland, clearing with grazing deer, mountain ridges and conifers render; no script errors. Not tested: night, rain/fog, ice, turns, resize, East/West/South visual regressions from the shared boughMass/mtnFaces changes.
+Performance (before/after, sample duration, comparability): tools/perf.mjs 300 warm + 900 steps, JS main thread, single run: North p50 2.1 vs 1.8 ms; East 0.8 vs 0.7; West 0.8 vs 0.4 (noise-level). Canvas MB 257 vs 251 (spit layer is taller).
+Storage/migration/release safety: none touched. Offline test literal updated, not re-run.
+Visual/device checks outstanding: owner look at headland scale/water reduction (~25% by estimate, not measured), tree density, bush shape, mountain ribs at distance, drifts read as thin arcs; check East/West tree look after boughMass change; dusk/night/rain/ice states.
+Decision/trade-off/blocker: shared boughMass/mtnFaces changes alter other views slightly; revert via git if unwanted. Down entrance/exit art work was paused when this brief arrived and is not started.
+Next authorized item: owner direction (resume Down entrance/exit graphics, or more North).
+```
