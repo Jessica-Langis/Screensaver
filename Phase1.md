@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish not started; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish partly done (sky gradient, stars, Milky Way, moon, overcast deck; see P1-09A Up entry); device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -423,4 +423,15 @@ Storage/migration/release safety: no storage, timers or preview params added; of
 Visual/device checks outstanding: owner look at chipmunk scale in tunnel (cheated to 0.5x), eye-stripe expression, wake crossfade in motion; marmot/squirrel still flat-shaded apart from fur.
 Decision/trade-off/blocker: none.
 Next authorized item: owner review; then Up polish, West half of P1-09, P1-10.
+```
+
+```text
+ID/subtask:   P1-09A Up polish (first pass)   Status: implemented-unverified (headless stills only)
+Baseline/version + files/functions changed: index.html, sw VERSION p1-09a-3. Stars: STAR_COL tints, per-star twinkle rate/depth (all stars, stronger near horizon), +700 faint stars clumped along the galactic band (galEq/gCore). MW: now glow + 150 star-cloud patches + 160 dust-lane patches (Up.dustSprite), two passes. Moon: cached moonTex (maria, craters, Tycho rays, limb darkening) replaces three circles. skyPass: eased zenith gradient, softer wider twilight glow. Clouds: paintForm deck ENV fades gradually (no rim), lower deck contrast; updateSheet adds broad thick/thin swells (shT).
+Tests (environment, exact preview/fixture, actual result): Edge headless stills: view=up clear moonless night (hour=21/22, moon=new), moon=full, clear noon, overcast noon snow=0.6, dusk 2026-12-10 16.6. Milky Way now textured with dust lanes; moon has recognisable maria; twilight glow softer. Overcast deck still soft/blotchy. Parse OK, no script errors.
+Performance (before/after, sample duration, comparability): tools/perf.mjs, 300 warm + 900 steps, JS main thread only, single run each: Up night p50 2.1 ms vs 1.3 ms before (+~0.8 ms: ~400 extra MW sprite draws + 1800 stars); Up overcast p50 1.6 vs 1.8 ms. p95/means dominated by harness stalls.
+Storage/migration/release safety: none touched; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner look at Milky Way strength/dust size at distance; clear-day zenith still a soft bullseye; overcast deck still blotchy (needs higher-res or different structure); NOT done from the Up brief: cloud evolution/merging, cumulus shading, crepuscular rays review, lightning, eagle underside anatomy, aurora refinement, camera dwell changes, snow/rain depth layers, transition checks, adaptive-quality hooks.
+Decision/trade-off/blocker: the Up brief is a large rebuild; this pass covers only the night sky, moon and base gradients. Cloud artwork and wildlife are the biggest remaining items.
+Next authorized item: owner direction on which Up area next (clouds recommended).
 ```
