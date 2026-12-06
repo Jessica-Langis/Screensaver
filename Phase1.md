@@ -576,3 +576,9 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### Wildlife completion pass 3 (p1-09a-27)
 - Surface appearances for bear, marmot, ground squirrel, chipmunk tied to the same registry individuals as the underground view; bird breeding, markings and eagle nest; deer trot; beaver kit swim. Details and exceptions in `Phase2.md`. Headless only. Phase 2 wildlife still not complete.
+
+### Wildlife completion pass 4 (p1-09a-28)
+- Continuity without immortals, cached surface art, bear gait frames, coats, eagle nest parenting, owlet/juvenile raven, deer gallop and juvenile anatomy, grooming. Details and remaining exceptions in `Phase2.md`. Headless only.
+
+### Movement principle, Up cloud smoothness, evergreen refinement (p1-09a-29/30)
+- Shared turning mechanics for wildlife, Up cloud sheet drawn smoothly every frame, cleaner evergreen foliage. Details, evidence and limits in `Phase2.md`. Headless only: Up smoothness and tree look still need confirming on the real display.
