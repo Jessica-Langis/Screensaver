@@ -10,8 +10,8 @@ try {
   let id = 0; const pend = new Map(), errs = []; ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) pend.get(m.id)(m); else if (m.method === 'Runtime.exceptionThrown') errs.push((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text || '').split(/\r?\n/)[0]); };
   const send = (method, params = {}) => new Promise(r => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   await send('Page.enable'); await send('Runtime.enable'); await send('Page.navigate', { url: pathToFileURL(resolve('index.html')).href + '?' + query }); await sleep(9000);
-  const r = (await send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const real = performance.now.bind(performance); let v = real(); performance.now = () => v; window.requestAnimationFrame = () => 0;
-    for (let i = 0; i < ${+steps}; i++) { v += 1000 / 30 + 0.01; frame(v); } return typeof Director !== 'undefined' ? Director.debug() : ''; })()` })).result;
+  const r = (await send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const real = performance.now.bind(performance); let v = real(); performance.now = () => v; window.requestAnimationFrame = () => 0; ${process.env.PRE || ''};
+    for (let i = 0; i < ${+steps}; i++) { v += 1000 / 30 + 0.01; frame(v); } return [typeof Director !== 'undefined' ? Director.debug() : '', ${process.env.EXPR || "''"}].join(' | '); })()` })).result;
   const shot = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
   console.log(r.exceptionDetails ? 'EXC ' + r.exceptionDetails.text : r.result.value, errs.length ? 'ERRORS ' + errs.join('|') : '');
   ws.close();

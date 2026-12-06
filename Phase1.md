@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish not started; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -102,7 +102,7 @@ Shared species silhouettes, irregular foliage, organic placement, appropriate sn
 | P1-07 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-08 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-09 | South recomposed (headless-verified); West half, owner visual + real-PC checks pending | see handoff |
-| P1-09A | Audited; no change (owner acceptance needed) | see handoff |
+| P1-09A | Down rebuilt (headless-verified); Up polish, device + owner checks pending | see handoff |
 | P1-10 | Audited; no change (owner acceptance needed) | see handoff |
 | P1-11 | NOT PASSED: engineering items done; owner/TV/24h gates pending | see handoff |
 
@@ -396,4 +396,31 @@ Storage/migration/release safety: no storage keys, params or timers added; herd(
 Visual/device checks outstanding: owner approval at couch distance of terrain variety, the mesa outcrop (still a bit banded/geometric), ranch size/readability, herd size, wind and shadow subtlety at real frame rate. East->South seam is now a soft feather (snow fading into dry grass) but still a visible colour change. Not done: coyotes, hawks/ravens/quail/jackrabbits in South, juniper variety beyond blobs, dust, frost on vegetation, distant precipitation, strata on the near wash banks, the far ridges are still very hazy/low-contrast, ponderosa clusters are static (no sway), no seasonal variants.
 Decision/trade-off/blocker: snow at snow=1 is patchy by design (never a blanket); if that reads too bare, raise the patch cap (22*cover) in paint_slope.
 Next authorized item: owner review of South/North/East; then the West half of P1-09, P1-09A, P1-10.
+```
+
+### Handoff — P1-09A (2026-12-05)
+```text
+ID/subtask:   P1-09A Down rebuild ("The Hidden World").  Status: implemented, headless-verified only; NOT accepted. Up winter polish (the other half of P1-09A) NOT started. Owner brief superseded the earlier "no extended habitat geography yet" note in the P1-09A text; Phase 2 persistence/families were NOT built.
+Baseline/version + files/functions changed: index.html only (+ sw.js VERSION p1-09a-1, offline-test literal, tools/shot.mjs gained optional EXPR/PRE env hooks). Pre-change copy kept outside the repo; git HEAD is the rollback.
+  World: one continuous section, 4 habitats ~3.6 H apart (D_WORLD): beaver lodge + pond (x -3.6), bear den under a rocky hillside and the big pine (0), woodland roots with chipmunk, larder and vole nest (3.6), open hillside with marmot and ground squirrel (7.2). Terrain/strata are functions of world x (dRoll/dPond/dBase/dSurf/dB1-3/dRocky), so nothing seams. Whole section moved down 0.08 H (D_SHIFT) to leave real surface above ground (snow, saplings, shrubs, reeds, fallen log, stones, lodge dome, far shore across the pond).
+  Rendering: tiles (Down.panels, pool of <=4 canvases, one stage per frame via tick/paintStage/stagePaint, cell-seeded scatter so joins match). Tiles are neutral-lit: the ground's darkness is a source-atop overlay on a single scene buffer, so light changes repaint nothing; tiles repaint into a spare only when snow/damp/frost/ice quantise differently, then swap (never blank). Down.release() frees them when Down is neither current nor next (hook in the frame loop).
+  Camera: Down.camUpdate - random start habitat on each entry, dwell 150-420 s, eased 25-70 s pan to another (water weighted a little higher), slight vertical drift. New preview param ?habitat=water|bear|wood|hill (pins the camera); ?dwell= and ?pan= now also drive it.
+  Animals (cached sprites, breathing = scale at draw time): NEW bearSprite (sculpted body, shoulder/haunch, head on folded paws, closed eye, claws, hind-paw pads, directional fur via furStrokes, rim light; ~26% of screen height), NEW beaverSprite rest + swim and tailSprite; chipmunk/marmot/squirrel reuse drawSleeper via sleeperSprite; vole unchanged. beaverAt(ms): stateless daily cycle (rests in the lodge, slips down the underwater way, swims the pond with bubbles, returns). Removed: the single-screen layout, light-dependent section painting, closed-meadow cache layer (drawClosed is now live, only while the slice opens).
+Tests (Edge headless 1894x953): stills of all four habitats at noon, bear night, hill at dusk, beaver swim (forced phase), empty lodge, mid-pan frame (bear<->pond), North->Down at 35%, Down->South at 50%, all six views smoke-rendered; no script errors.
+Performance (stepped harness, JS main thread only, NOT FPS; 3 runs each): p50 old->new: clear noon 0.7-0.8 -> 0.5-0.8 ms; night 0.9 -> 0.5-0.7; rain 0.9-1.0 -> 1.0-1.1; pan scene 0.8-0.9 -> 0.5-0.8. Means are higher in the rain and pan scenes (2.6-5.0 vs 1.3-1.4 ms) because tile repaint stages land in frames: worst single stage 3.4 ms, a whole tile 14.6 ms spread over 11 frames. Memory: up to 4 tiles + 1 scene buffer while Down is active (~41 MB raw RGBA at 1920x1080 vs ~19 MB before), released when Down is not active.
+Storage/migration/release safety: no storage keys or timers added; beaverAt is stateless; one new preview param (habitat). sw VERSION bumped; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner approval of bear size/anatomy at couch distance, den lighting, tunnel look (still blob-lined tubes), identical-looking boulders, pond surface and far shore, pan speed/dwell feel. NOT done: chipmunk waking to eat from the larder, cubs/families/young, animals leaving to the surface, seasonal behaviour changes, persistence, empty/abandoned habitats by season, rain/snowmelt visuals beyond the existing damp front, the empty bedrock lower third (could be compressed), fur on chipmunk/marmot/squirrel (old flat art), beaver kits, bubbles are the only water effects.
+Decision/trade-off/blocker: tile memory is the cost of an extended world; tile count could drop to 3 if memory matters more than panning headroom.
+Next authorized item: owner review of Down/North/East/South; then Up polish (rest of P1-09A), West half of P1-09, P1-10.
+```
+
+```text
+ID/subtask:   P1-09A follow-up (Down chipmunk/larder activity + fur)   Status: implemented-unverified
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-2): Down.chipAt (stateless 240 s cycle: sleep ~74%, wake, nibble, run to larder, fetch a seed, run back, eat, settle), chipRun path, drawLife chipmunk branch, drawSleeper kinds chipup/chiprun/chipcarry, furc() hair strokes on marmot/chipmunk/squirrel; chipmunk tunnel width .022 -> .046 so the animal fits.
+Tests (environment, exact preview/fixture, actual result): Edge headless stills with Down.chipAt forced (view=down&habitat=wood|hill&snow=0.6): sleep, sit/eat, run out, at larder, carry back, all read correctly; hill fur visible and subtle; all six views smoke-render with no script errors. Parse OK.
+Performance (before/after, sample duration, comparability): not re-measured; new art is cached sprites (3 small + fur baked into existing sprites), draw is one drawImage per frame.
+Storage/migration/release safety: no storage, timers or preview params added; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner look at chipmunk scale in tunnel (cheated to 0.5x), eye-stripe expression, wake crossfade in motion; marmot/squirrel still flat-shaded apart from fur.
+Decision/trade-off/blocker: none.
+Next authorized item: owner review; then Up polish, West half of P1-09, P1-10.
 ```
