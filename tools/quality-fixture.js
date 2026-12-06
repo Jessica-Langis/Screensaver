@@ -11,7 +11,7 @@
   // 3 a single good/bad blip does not change anything
   adv(130); win(5, 0); win(40, 0.3); win(5, 0); o.push('blips: tier ' + Quality.tier + ' (expect 2)');
   // 4 sustained light => step up one at a time only after upNeed windows and cooldown
-  adv(130); for (let i = 0; i < 11; i++) win(5, 0); o.push('11 light windows tier ' + Quality.tier + ' (expect 2)'); win(5, 0); o.push('12 light windows tier ' + Quality.tier + ' (expect 1), upNeed ' + Quality.upNeed);
+  adv(130); for (let i = 0; i < 10; i++) win(5, 0); o.push('10 light windows (+1 from the blip test = 11) tier ' + Quality.tier + ' (expect 2)'); win(5, 0); o.push('12th consecutive light window tier ' + Quality.tier + ' (expect 1), upNeed ' + Quality.upNeed);       // the blip test ends on a light window, which counts as the first
   // 5 oscillation guard: step up, then heavy again within 20 min => upNeed doubles
   adv(130); win(30, 0.2); win(30, 0.2); win(30, 0.2); o.push('heavy right after step up: tier ' + Quality.tier + ' upNeed ' + Quality.upNeed + ' (expect 2, 24)');
   // 6 heavy forever: floor at tier 3 and stays

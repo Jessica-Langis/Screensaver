@@ -1,6 +1,6 @@
 # Start here — Lookout build package
 
-Revision 2026-12-06, reconciled against build **p1-09a-37** (`VERSION` in `sw.js`). Implementation is far past the original P1-00 baseline; do not restart the roadmap.
+Revision 2026-12-06, reconciled against build **p1-09a-41** (Phase 1 closure pass) (`VERSION` in `sw.js`). Implementation is far past the original P1-00 baseline; do not restart the roadmap.
 
 ## Current baseline (what exists)
 - One self-contained Canvas 2D `index.html` (~6.4k lines) plus `sw.js`; `tools/` is test-only. Phase 1 milestones P1-00..P1-10 are implemented and headless-verified (owner visual acceptance pending); **P1-11 (phase exit) is OPEN**: real-PC timing, 24 h run, owner acceptance and the offline-test re-run on the real hosting path are not done.
@@ -8,13 +8,14 @@ Revision 2026-12-06, reconciled against build **p1-09a-37** (`VERSION` in `sw.js
 - Everything above was verified **headless only** (stills, stepped playback, logic runs, scripted tests). No real-device frame rate, no 24 h run, no owner acceptance has been recorded.
 
 ## Active priorities (in order)
+0. **Phase 1 closure pass done (p1-09a-41), wildlife frozen:** static validation (`node tools/lint.mjs`) added, release regression set re-run, pan join softened. **The owner acceptance checklist for the actual display is at the end of `Phase1.md`**; Phase 1 closes only on the owner's own statement.
 1. **Owner real-device review** of the current build on the actual display: scene switching and transitions, Up cloud motion, the new wildlife art and motion, 30 FPS at 1080p, then adaptive quality. Fix what the owner reports before adding scope.
 2. **Close the remaining wildlife exceptions** listed in `Phase2.md` ("Open wildlife items"): head-on art for species other than deer, bear tunnel look, full all-species motion review (adults and young), true three-quarter turning art, remaining grooming/social variety.
 3. **Phase 1 exit (P1-11)** once the owner has reviewed: real-PC timing, 24 h run, offline re-run on the real hosting path, owner waivers or acceptance recorded explicitly.
 4. Only with explicit owner approval: the deferred Phase 2 milestones (P2-04 shared LOD, P2-05 reflections/atmosphere, P2-09 persistent landscape, P2-10 seasons, P2-12 transitions beyond wildlife, P2-13 travel, P2-14 final quality).
 
 ## Next development stage
-A stabilisation-and-acceptance stage, not a feature stage: owner review → defect fixes with regression checks (`tools/wild-regress.mjs` states, `tools/wild-test.mjs`, `tools/wild-tabs-test.mjs`, `tools/offline-test.mjs`, `tools/tabs-test.mjs`, `tools/storage-iso.mjs`, `tools/perf.mjs`) → ledger and version bump. No new species or unrelated scenery.
+A stabilisation-and-acceptance stage, not a feature stage: owner review (checklist in `Phase1.md`) → defect fixes with regression checks (`tools/lint.mjs`, `tools/wild-regress.mjs` states, `tools/wild-test.mjs`, `tools/wild-tabs-test.mjs`, `tools/offline-test.mjs`, `tools/tabs-test.mjs`, `tools/storage-iso.mjs`, `tools/perf.mjs`) → ledger and version bump. No new species or unrelated scenery.
 
 ## Reading router
 | Task | Read |
