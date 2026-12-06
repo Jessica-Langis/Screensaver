@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; art milestones P1-07..P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North composition implemented (headless-verified, owner visual acceptance pending); P1-07, P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -100,7 +100,7 @@ Shared species silhouettes, irregular foliage, organic placement, appropriate sn
 | P1-05B | Implemented-unverified (needs real weak-PC run) | see handoff |
 | P1-06 | Implemented-unverified (owner visual/TV) | see handoff |
 | P1-07 | Audited; 1 defect fixed; owner direction needed | see handoff |
-| P1-08 | Audited; cabin target not feasible without shore rebuild | see handoff |
+| P1-08 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-09 | West defect fixed; rest audited, owner direction needed | see handoff |
 | P1-09A | Audited; no change (owner acceptance needed) | see handoff |
 | P1-10 | Audited; no change (owner acceptance needed) | see handoff |
@@ -343,4 +343,17 @@ NOT done / pending (these keep the gate closed):
 Rollback / release state: NOTHING committed, pushed or deployed. Pre-work index.html is git HEAD a99d7d6 (SHA-256 3d75b366...60e3 = the P1-00 baseline); working-tree changes: index.html (modified), new sw.js and tools/ (test-only, not for release), documentation files as supplied.
   Release rule: bump VERSION in sw.js whenever index.html changes; ship index.html + sw.js only. Back up local `lookout.*` storage keys before any deploy to a real profile. Saved-data formats unchanged; new device-local key lookout.quality.v1.
 Next authorised item: none until you decide. Suggested order: (1) you run the perf/visual checks above on the real screen, (2) decide the art items, (3) then P1-11 can be re-evaluated; Phase 2 only after your explicit acceptance.
+```
+
+### Handoff — P1-08 (2026-12-05)
+```text
+ID/subtask:   P1-08 North winter refinement -> inhabited lakeshore recomposition.  Status: implemented, headless-verified only; NOT accepted.
+Baseline/version + files/functions changed: index.html only (+ sw.js VERSION p1-08-1, tools/offline-test.mjs literal). Pre-change copy of index.html kept outside the repo for diff; git HEAD is the rollback.
+  New: consts POINT_FRONT/pointFront (Hermite shoreline)/DOCK/G_WIN; North.paint_point (snowy headland, drifts, trodden path, shore stones, driftwood, dry grass, boat bank sliver), paint_stand (6+2 conifers, willows, cabin), paintCabin (3/4-view timber cabin ~11% H: stone footing, log walls with corner ends, covered porch + green door, stone chimney, woodpile, snow roof), paintBoat (hull-up rowboat), dockSprite (diagonal dock, piles, own reflection), drawPoint (mirror of standing objects only, wind/ice-scaled, + layer + dock), occ() (per-day window/lantern schedule), drawCabinLive (window glow, lantern, light spill, Dec lights, smoke). Old far-shore cabin and its clearing removed. Layers 'point','stand' + sprite 'dock'; par.point=1.18. drawIce adds headland ice. Fix: 'trees' refresh tolerates views without pointTrees (East shares North.refresh).
+Tests (Edge headless, 1894x953): stills at noon, golden hour, blue hour, moonlit night, heavy snow, ice, deer (moment=deer), East->North turn at 50% (director goto/hold), plus smoke render of east/west/south/up/down: no script errors. Cabin measured 11.0% H by construction (apex 0.110 H), centre x = 67% of width.
+Performance (stepped virtual-clock harness, JS main thread only, NOT FPS; 3 runs each, medians): night 19.5h p50 old 2.4-3.0 vs new 3.0-3.3 ms (+~0.4, lit windows/spill); heavysnow p50 2.7-3.2 vs 2.5-2.6; golden 1.8-1.9 vs 1.9-2.0; wind20 1.6-1.7 vs 1.7-1.9. Means are stall-dominated (run noise ~12%+). Canvas creations per refresh cycle +~49 (small tree sprites) - live canvas trend still unmeasured.
+Storage/migration/release safety: no storage keys, params or timers added. Release rule applied (sw VERSION bumped); offline-test.mjs literal updated, not re-run.
+Visual/device checks outstanding: owner approval at couch distance of cabin size/position, headland shape, dock proportions, reflection strength; transition at normal speed; real-PC timing; no wildlife was added at the headland (deer still use the left spit); no fish rise/mist/roof shed added; Phase 2 hooks only (geometry is seed-free constants, windows/occupancy are day-seeded, nothing persisted).
+Decision/trade-off/blocker: reflection mirrors only standing objects about the cabin foot line (physically a roof/chimney/tree-crown reflection, small by design because the cabin sits ~0.05 H inland). Footprints/cleared-path activity not implemented (needs ground history).
+Next authorized item: owner review of North; then P1-07/P1-09 art direction.
 ```

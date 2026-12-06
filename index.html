@@ -602,6 +602,17 @@ const MID_PEAKS = [[-1.32, 0.52, 0.35], [-1.0, 0.545, 0.3], [-0.68, 0.556, 0.25]
   [0.33, 0.53, 0.32], [0.62, 0.552, 0.3], [0.92, 0.516, 0.35], [1.28, 0.532, 0.3]];
 const SPIT_TOP = [[-1.5, 0.716], [-1.0, 0.726], [-0.75, 0.736], [-0.5, 0.747], [-0.35, 0.756], [-0.25, 0.763], [-0.19, 0.769]];
 const SPIT_FRONT = [[-1.5, 0.794], [-1.0, 0.786], [-0.75, 0.78], [-0.5, 0.776], [-0.35, 0.774], [-0.25, 0.7725], [-0.19, 0.769]];
+const POINT_FRONT = [[-0.02, 0.640], [0.03, 0.658], [0.08, 0.684], [0.14, 0.712], [0.20, 0.733], [0.27, 0.747], [0.36, 0.754], [0.48, 0.752], [0.58, 0.743], [0.66, 0.725], [0.74, 0.694], [0.82, 0.658], [0.88, 0.637]];   // the cabin headland's waterline (lx, y): a point that curves in toward the dock
+const pointFront = lx => {                                                  // cubic Hermite through the control points (no straight runs) plus a little irregularity
+  const P = POINT_FRONT, n = P.length; if (lx <= P[0][0]) return P[0][1]; if (lx >= P[n - 1][0]) return P[n - 1][1];
+  let i = 0; while (lx > P[i + 1][0]) i++;
+  const tg = k => k <= 0 ? (P[1][1] - P[0][1]) / (P[1][0] - P[0][0]) : k >= n - 1 ? (P[n - 1][1] - P[n - 2][1]) / (P[n - 1][0] - P[n - 2][0]) : (P[k + 1][1] - P[k - 1][1]) / (P[k + 1][0] - P[k - 1][0]);
+  const h = P[i + 1][0] - P[i][0], t = (lx - P[i][0]) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * P[i][1] + (t3 - 2 * t2 + t) * tg(i) * h + (3 * t2 - 2 * t3) * P[i + 1][1] + (t3 - t2) * tg(i + 1) * h + 0.007 * (fbm(lx * 13 + 3, 95, 3) - 0.5) * smooth(-0.02, 0.1, lx) * smooth(0.88, 0.74, lx);
+};
+const DOCK = { x0: 0.212, y0: 0.737, x1: 0.03, y1: 0.826, w0: 0.0125, w1: 0.026 };                     // root on the shore, tip toward the viewer
+const G_WIN = [{ id: 'front', q: [[0.020, 0.030], [0.052, 0.030], [0.052, 0.052], [0.020, 0.052]] }, { id: 'loft', q: [[-0.008, 0.080], [0.008, 0.080], [0.008, 0.094], [-0.008, 0.094]] },
+  { id: 'side', q: [[0.081, 0.0342], [0.100, 0.0375], [0.100, 0.0555], [0.081, 0.0522]] }];       // cabin windows in cabin-local H units (u right of centre, v up from the foot)
 // ---- shared edges: where one view ends and its neighbour begins (N-E, E-S, S-W, W-N) the skyline, tree line and ground line meet
 //      at the same height, so a turn reads as one landscape and not two pictures. Each profile eases to its target over the outer 0.3H.
 const edgeBlend = (lx, y, tl, tr, zone = 0.3) => {                 // y and targets in H units; a null target leaves that side alone
@@ -724,7 +735,7 @@ function buildBands(G) {
 
 const North = {
   id: 'north', heading: 0,
-  par: { far: 1.0, mid: 1.05, shore: 1.1, spit: 1.25, near: 1.5 },
+  par: { far: 1.0, mid: 1.05, shore: 1.1, point: 1.18, stand: 1.18, spit: 1.25, near: 1.5 },
   G: null, layers: {}, sprites: {}, dirtyQueue: [],
 
   // ---------- geometry (once per resize; all stable, seeded) ----------
@@ -747,9 +758,8 @@ const North = {
     // far shore forest + cabin
     {
       const R = rngFor('shore'), trees = [];
-      G.cabinLx = 0.36;
+      G.cabinLx = 0.34; G.cabinBase = 0.706;
       for (let lx = -(G.LW / 2) / H; lx < (G.LW / 2) / H; lx += 0.006 + R() * 0.012) {
-        if (Math.abs(lx - G.cabinLx) < 0.055) continue;
         const dens = fbm(lx * 3 + 9, 61, 3);
         if (R() > 0.35 + dens * 0.9) continue;
         trees.push({ x: X(lx), h: (0.024 + 0.04 * dens + R() * 0.018) * H * (Math.abs(lx - G.cabinLx) < 0.09 ? 1.25 : 1), w: 0, s: R() });
@@ -761,6 +771,9 @@ const North = {
     // spit (low snowy point, left)
     G.spit = { y0: 0.68 * H, y1: 0.83 * H };
     G.spitTrees = [{ lx: -0.99, h: 0.27, w: 0.095, s: 3 }, { lx: -0.865, h: 0.34, w: 0.115, s: 5 }, { lx: -0.755, h: 0.21, w: 0.08, s: 8 }];
+    G.point = { y0: 0.46 * H, y1: 0.80 * H }; G.stand = G.point;                      // the cabin headland (right-center): trees back to front
+    G.pointTrees = [{ lx: 0.28, base: 0.668, h: 0.19, w: 0.066, s: 26 }, { lx: 0.12, base: 0.676, h: 0.1, w: 0.04, s: 25 }, { lx: 0.58, base: 0.706, h: 0.16, w: 0.055, s: 22 }, { lx: 0.65, base: 0.698, h: 0.12, w: 0.045, s: 23 },
+      { lx: 0.17, base: 0.69, h: 0.135, w: 0.05, s: 24 }, { lx: 0.025, base: 0.652, h: 0.06, w: 0.026, s: 27 }, { lx: 0.075, base: 0.668, h: 0.082, w: 0.034, s: 28 }, { lx: 0.51, base: 0.704, h: 0.215, w: 0.07, s: 21 }];
     // near bank
     G.near = { y0: 0.8 * H, y1: 1.06 * H };
     G.nearTrees = [{ lx: -1.03, base: 0.985, h: 0.92, w: 0.31, s: 11 }, { lx: 1.0, base: 1.0, h: 1.04, w: 0.37, s: 13 }, { lx: 0.83, base: 0.95, h: 0.46, w: 0.16, s: 17 }];
@@ -781,12 +794,12 @@ const North = {
     buildClouds(G);
     buildBands(G);
     // layer caches
-    for (const k of ['far', 'mid', 'shore', 'spit', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
+    for (const k of ['far', 'mid', 'shore', 'point', 'stand', 'spit', 'near']) { const g = G[k]; this.layers[k] = { cv: mk(G.LW, g.y1 - g.y0), y0: g.y0 }; }
     this.sprites = {};
     this.markDirty();
   },
 
-  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'shore', 'clouds', 'spit', 'near', 'trees', 'birch']; },
+  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'shore', 'clouds', 'spit', 'near', 'trees', 'point', 'stand', 'cabin', 'birch']; },
   refreshSome(n) { for (let i = 0; i < n && this.dirtyQueue.length; i++) this.refresh(this.dirtyQueue.shift()); },
   refreshAll() { while (this.dirtyQueue.length) this.refresh(this.dirtyQueue.shift()); },
 
@@ -808,8 +821,10 @@ const North = {
     if (name === 'trees') {
       for (const t of G.nearTrees) this.sprites['n' + t.s] = this.coniferSprite(t.h * H, t.w * H, t.s, 0);
       for (const t of G.spitTrees) this.sprites['s' + t.s] = this.coniferSprite(t.h * H, t.w * H, t.s, 0.04);
+      for (const t of G.pointTrees || []) this.sprites['p' + t.s] = this.coniferSprite(t.h * H, t.w * H, t.s, 0.1);
       return;
     }
+    if (name === 'cabin') { this.sprites.dock = this.dockSprite(); return; }
     if (name === 'birch') { this.sprites.birch = this.birchSprite(); this.sprites.snag = this.snagSprite(); return; }
     const Ly = this.layers[name], c = Ly.cv.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, -Ly.y0); c.clearRect(0, Ly.y0, Ly.cv.width, Ly.cv.height);
@@ -887,8 +902,6 @@ const North = {
     c.beginPath(); c.moveTo(0, G.yW + 1);
     for (let x = 0; x <= G.LW; x += 0.012 * H) c.lineTo(x, G.yW - (0.004 + 0.004 * noise1(x / H * 22, 73)) * H);
     c.lineTo(G.LW, G.yW + 1); c.closePath(); c.fillStyle = rgb(snow); c.fill();
-    const cl = G.X(G.cabinLx);                       // cabin clearing: snowy slope
-    c.beginPath(); c.moveTo(cl - 0.07 * H, G.yW); c.quadraticCurveTo(cl, G.yW - 0.03 * H, cl + 0.08 * H, G.yW); c.closePath(); c.fill();
   },
 
   paint_spit(c) {
@@ -938,6 +951,205 @@ const North = {
       c.fillStyle = rgb(rockLit, 0.6); c.beginPath(); c.ellipse(x + r.rx * H * 0.25, y - r.ry * H * 0.15, r.rx * H * 0.55, r.ry * H * 0.6, 0, PI, TAU); c.fill();
       c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(x - r.rx * H * 0.1, y - r.ry * H * 0.82, r.rx * H * 0.72, r.ry * H * 0.42, 0, PI, TAU); c.fill();
     }
+  },
+
+  // ---------- the cabin headland (P1-08): snowy point, trees, path, boat, cabin and woodpile in ONE cached layer; live parts are only window light, lantern, smoke and lights ----------
+  paint_point(c) {
+    const G = this.G, X = G.X, B = [118, 104, 82], R = rngFor('point');
+    const snow = gShade(B, [0, 0.3, 0.95]), snowShade = gShade(B, [0, 0.8, 0.3]), bank = mulc(gShade(B, [0, 0.9, 0.1]), [0.62, 0.68, 0.82]);
+    const a = 0.03 + L.hazeAmt * 0.2, top = 0.628 * H, edge = [];
+    for (let lx = -0.02; lx <= 0.8801; lx += 0.012) edge.push([X(lx), pointFront(lx) * H]);
+    const landPath = () => { c.beginPath(); c.moveTo(edge[0][0], top); for (const p of edge) c.lineTo(p[0], p[1]); c.lineTo(edge[edge.length - 1][0], top); c.closePath(); };
+    landPath(); const gr = c.createLinearGradient(0, top, 0, 0.76 * H);
+    gr.addColorStop(0, rgb(aer(snow, 0.18))); gr.addColorStop(0.5, rgb(aer(snow, a))); gr.addColorStop(1, rgb(mix(snow, snowShade, 0.55)));
+    c.fillStyle = gr; c.fill();
+    c.save(); landPath(); c.clip();                                   // drifts and the trodden path stay on the land
+    c.fillStyle = rgb(snowShade, 0.3);
+    for (let i = 0; i < 7; i++) { const lx = 0.06 + i * 0.12 + R() * 0.05; c.beginPath(); c.ellipse(X(lx), (0.70 + R() * 0.04) * H, (0.05 + R() * 0.05) * H, 0.007 * H, 0, 0, TAU); c.fill(); }
+    const px0 = X(G.cabinLx - 0.03), py0 = (G.cabinBase + 0.004) * H, px1 = X(DOCK.x0 + 0.004), py1 = (DOCK.y0 - 0.002) * H;
+    c.strokeStyle = rgb(mix(snowShade, [60, 80, 120], 0.2), 0.42); c.lineCap = 'round'; c.lineWidth = 0.012 * H;
+    c.beginPath(); c.moveTo(px0, py0); c.quadraticCurveTo((px0 + px1) / 2 + 0.01 * H, (py0 + py1) / 2 + 0.018 * H, px1, py1); c.stroke();
+    c.strokeStyle = rgb(snow, 0.55); c.lineWidth = 0.006 * H; c.stroke();
+    c.restore();
+    c.lineCap = 'round'; c.lineWidth = Math.max(1, 0.0017 * H);          // dry grass and shrubs showing through the snow near the water
+    for (let i = 0; i < 34; i++) {
+      const lx = 0.07 + R() * 0.7, y = (pointFront(lx) - 0.004 - R() * 0.03) * H, x = X(lx), col = shade([156, 128, 86], [0, 0.7, 0.6]);
+      if (y < 0.65 * H) continue;
+      c.strokeStyle = rgb(R() < 0.3 ? scl(col, 0.6) : col, 0.85);
+      for (let k = 0; k < 4; k++) { const hh = (0.006 + R() * 0.008) * H, dx2 = (k - 1.5) * 0.0025 * H; c.beginPath(); c.moveTo(x + dx2, y); c.quadraticCurveTo(x + dx2 + (R() - 0.5) * 0.004 * H, y - hh * 0.6, x + dx2 * 2.2 + (R() - 0.5) * 0.006 * H, y - hh); c.stroke(); }
+    }
+    const rk = shade([66, 64, 66], [0, 0.8, 0.5]), rkLit = shade([96, 92, 92], [0.4, 0.6, 0.7]);
+    for (const [lx, rx, ry] of [[0.30, 0.016, 0.007], [0.53, 0.022, 0.009], [0.62, 0.014, 0.006], [0.13, 0.012, 0.005]]) {   // shore stones
+      const x = X(lx), y = pointFront(lx) * H + 0.001 * H;
+      c.fillStyle = rgb(rk); c.beginPath(); c.ellipse(x, y, rx * H, ry * H, 0, PI, TAU); c.fill();
+      c.fillStyle = rgb(rkLit, 0.6); c.beginPath(); c.ellipse(x + rx * H * 0.25, y - ry * H * 0.15, rx * H * 0.55, ry * H * 0.6, 0, PI, TAU); c.fill();
+      c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(x - rx * H * 0.1, y - ry * H * 0.8, rx * H * 0.72, ry * H * 0.42, 0, PI, TAU); c.fill();
+    }
+    { const x = X(0.43), y = pointFront(0.43) * H - 0.004 * H; c.lineWidth = 0.0045 * H; c.strokeStyle = rgb(shade([84, 66, 54], [0, 0.7, 0.6])); c.beginPath(); c.moveTo(x - 0.03 * H, y + 0.002 * H); c.lineTo(x + 0.028 * H, y - 0.002 * H); c.stroke();
+      c.strokeStyle = rgb(snow, 0.9); c.lineWidth = 0.0022 * H; c.beginPath(); c.moveTo(x - 0.028 * H, y); c.lineTo(x + 0.026 * H, y - 0.004 * H); c.stroke(); }
+    this.paintBoat(c, X(0.15), pointFront(0.15) * H, a);
+    c.beginPath(); for (const p of edge) c.lineTo(p[0], p[1] - (0.002 + 0.003 * clamp((p[0] - X(0)) / (0.5 * H))) * H);   // dark bank sliver along the waterline
+    for (let i = edge.length - 1; i >= 0; i--) c.lineTo(edge[i][0], edge[i][1] + 0.001 * H);
+    c.closePath(); c.fillStyle = rgb(bank); c.fill();
+  },
+
+  paint_stand(c) {                                                     // the things that stand on the headland, painted apart so only they are mirrored into the water
+    const G = this.G, X = G.X, R = rngFor('stand'), snow = gShade([118, 104, 82], [0, 0.3, 0.95]);
+    for (const t of G.pointTrees) {                                    // back to front
+      const sp = this.sprites['p' + t.s]; if (!sp) continue;
+      c.drawImage(sp.c, Math.round(X(t.lx) - sp.ax), Math.round(t.base * H - sp.ay));
+    }
+    c.strokeStyle = rgb(shade([96, 58, 44], [0, 0.8, 0.5])); c.lineCap = 'round';   // bare willow and red-osier at the water
+    for (const wx of [0.085, 0.58, 0.66]) {
+      const by = pointFront(wx) * H - 0.002 * H;
+      for (let k = 0; k < 8; k++) { c.lineWidth = Math.max(1, 0.0024 * H); c.beginPath(); c.moveTo(X(wx) + (R() - 0.5) * 0.012 * H, by); c.quadraticCurveTo(X(wx) + (R() - 0.5) * 0.03 * H, by - 0.017 * H, X(wx) + (R() - 0.5) * 0.045 * H, by - (0.026 + R() * 0.024) * H); c.stroke(); }
+    }
+    this.paintCabin(c, X(G.cabinLx), G.cabinBase * H);
+  },
+
+  paintBoat(c, x, y, a) {                                              // a rowboat drawn up on the bank, hull-up for the winter
+    const L2 = 0.05 * H, hull = aer(shade([54, 82, 88], [0, 0.8, 0.5]), a), snow = gShade([118, 104, 82], [0, 0.3, 0.95]);
+    c.save(); c.translate(x, y - 0.002 * H); c.rotate(-0.06);
+    c.fillStyle = 'rgba(16,26,44,0.25)'; c.beginPath(); c.ellipse(0, 0.003 * H, L2 * 0.55, 0.004 * H, 0, 0, TAU); c.fill();
+    c.fillStyle = rgb(hull); c.beginPath(); c.moveTo(-L2 / 2, -0.004 * H); c.quadraticCurveTo(-L2 * 0.2, 0.004 * H, 0, 0.004 * H); c.quadraticCurveTo(L2 * 0.2, 0.004 * H, L2 / 2, -0.005 * H);
+    c.quadraticCurveTo(0, -0.026 * H, -L2 / 2, -0.004 * H); c.fill();
+    c.fillStyle = rgb(snow, 0.95); c.beginPath(); c.moveTo(-L2 * 0.42, -0.0085 * H); c.quadraticCurveTo(0, -0.025 * H, L2 * 0.42, -0.0095 * H); c.quadraticCurveTo(0, -0.0165 * H, -L2 * 0.42, -0.0085 * H); c.fill();
+    c.strokeStyle = rgb(scl(hull, 0.55)); c.lineWidth = Math.max(1, 0.0015 * H); c.beginPath(); c.moveTo(-L2 / 2, -0.004 * H); c.quadraticCurveTo(0, 0.006 * H, L2 / 2, -0.005 * H); c.stroke();
+    c.restore();
+  },
+
+  paintCabin(c, ox, by) {                                              // modest older timber cabin, 3/4 view: stone footing, cedar-brown logs, covered porch, green door, stone chimney, woodpile
+    const U = u => ox + u * H, V = v => by - v * H, a = 0.03 + L.hazeAmt * 0.2, R = rngFor('cabin'), lw = Math.max(1, 0.0014 * H);
+    const wood = aer(shade([116, 80, 56], [-0.3, 0.9, 0.3]), a), woodSide = aer(shade([100, 68, 48], [0.9, 0.3, 0.2]), a), log = aer(shade([60, 40, 30], [0, 0.9, 0.4]), a);
+    const stone = aer(shade([108, 104, 102], [0, 0.8, 0.5]), a), stoneSide = aer(shade([88, 86, 88], [0.9, 0.3, 0.2]), a);
+    const roofTop = aer(gShade([72, 62, 56], [0.4, 0.5, 0.85]), a), roofEdge = aer(gShade([72, 62, 56], [0.2, 0.3, 0.9]), a), door = aer(shade([40, 78, 54], [0, 0.9, 0.4]), a);
+    const poly = (pts, fill) => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(U(p[0]), V(p[1])) : c.moveTo(U(p[0]), V(p[1]))); c.closePath(); c.fillStyle = rgb(fill); c.fill(); };
+    const fh = 0.012, vw = 0.064, va = 0.110, fw = 0.07, dx = 0.055, dy = 0.011, e = 0.011;
+    c.fillStyle = 'rgba(16,26,44,0.24)'; c.beginPath(); c.ellipse(U(0.025), V(-0.002), 0.125 * H, 0.0075 * H, 0, 0, TAU); c.fill();   // contact shadow on the snow
+    poly([[-fw, 0], [fw, 0], [fw, fh], [-fw, fh]], stone);
+    poly([[fw, 0], [fw + dx, dy], [fw + dx, fh + dy], [fw, fh]], stoneSide);
+    for (let i = 0; i < 12; i++) { const u0 = -fw + i * 2 * fw / 12 + (i % 2 ? 0.003 : 0); c.fillStyle = rgb(scl(stone, 0.8 + R() * 0.3), 0.65); c.fillRect(U(u0) + 1, V(fh * 0.95), 2 * fw / 12 * H - 2, fh * H * 0.45); }
+    poly([[-fw, fh], [fw, fh], [fw, vw], [-fw, vw]], wood);                // front logs
+    poly([[-fw, vw], [fw, vw], [0, va]], scl(wood, 1.04));                 // gable
+    poly([[fw, fh], [fw + dx, fh + dy], [fw + dx, vw + dy], [fw, vw]], woodSide);
+    c.strokeStyle = rgb(log, 0.55); c.lineWidth = lw; c.lineCap = 'butt';
+    for (let k = 1; k <= 6; k++) { const v = fh + k * (vw - fh) / 7; c.beginPath(); c.moveTo(U(-fw), V(v)); c.lineTo(U(fw), V(v)); c.moveTo(U(fw), V(v)); c.lineTo(U(fw + dx), V(v + dy)); c.stroke(); }
+    c.fillStyle = rgb(mix(wood, [208, 168, 120], 0.18));                   // log ends at the corners
+    for (let k = 1; k <= 6; k++) { const v = fh + k * (vw - fh) / 7; c.beginPath(); c.arc(U(fw), V(v), 0.0034 * H, 0, TAU); c.fill(); c.beginPath(); c.arc(U(-fw), V(v), 0.0034 * H, 0, TAU); c.fill(); }
+    poly([[-0.068, 0.012], [0.002, 0.012], [0.002, 0.049], [-0.068, 0.049]], scl(wood, 0.62));   // porch: shaded wall, deck, steps, posts, shed roof
+    poly([[-0.039, 0.012], [-0.021, 0.012], [-0.021, 0.046], [-0.039, 0.046]], door);
+    c.strokeStyle = rgb(log, 0.8); c.lineWidth = lw; c.strokeRect(U(-0.039), V(0.046), 0.018 * H, 0.034 * H);
+    c.fillStyle = rgb([196, 172, 120]); c.beginPath(); c.arc(U(-0.0245), V(0.029), 0.0012 * H, 0, TAU); c.fill();
+    poly([[-0.072, -0.005], [0.006, -0.005], [0.006, 0.011], [-0.072, 0.011]], aer(gShade([118, 98, 78], [0, 0.4, 0.9]), a));
+    poly([[-0.042, -0.012], [-0.018, -0.012], [-0.018, -0.005], [-0.042, -0.005]], aer(gShade([108, 90, 72], [0, 0.4, 0.9]), a));
+    c.fillStyle = rgb(log); c.fillRect(U(-0.066), V(0.052), 0.0035 * H, 0.043 * H); c.fillRect(U(0.0), V(0.052), 0.0035 * H, 0.043 * H);
+    poly([[-0.076, 0.048], [0.010, 0.048], [0.010, 0.058], [-0.076, 0.053]], roofTop);
+    c.fillStyle = rgb(log, 0.9); c.fillRect(U(-0.076), V(0.0485), 0.086 * H, 0.0022 * H);
+    poly([[0, va + 0.002], [fw + e, vw - 0.004], [fw + e + dx, vw - 0.004 + dy], [dx, va + 0.002 + dy]], roofTop);   // right roof slope (snow-laden)
+    poly([[fw + e, vw - 0.004], [fw + e + dx, vw - 0.004 + dy], [fw + e + dx, vw - 0.0075 + dy], [fw + e, vw - 0.0075]], log);
+    c.strokeStyle = rgb(log); c.lineWidth = Math.max(1, 0.0028 * H); c.lineJoin = 'round';                           // front rakes
+    c.beginPath(); c.moveTo(U(-fw - e), V(vw - 0.004)); c.lineTo(U(0), V(va + 0.002)); c.lineTo(U(fw + e), V(vw - 0.004)); c.stroke();
+    c.strokeStyle = rgb(roofEdge); c.lineWidth = Math.max(1, 0.0022 * H);
+    c.beginPath(); c.moveTo(U(-fw - e), V(vw - 0.0015)); c.lineTo(U(0), V(va + 0.0045)); c.lineTo(U(fw + e), V(vw - 0.0015)); c.stroke();
+    const cu = 0.109, cw = 0.016, c0 = dy * 0.8 - 0.002, c1 = 0.128;                                                 // stone chimney against the back of the right wall
+    c.fillStyle = rgb(stone); c.fillRect(U(cu), V(c1), cw * H, (c1 - c0) * H); c.fillStyle = rgb(stoneSide, 0.7); c.fillRect(U(cu + cw * 0.62), V(c1), cw * 0.38 * H, (c1 - c0) * H);
+    c.fillStyle = rgb(scl(stone, 0.78), 0.8); for (let k = 0; k < 11; k++) c.fillRect(U(cu), V(c0 + (k + 1) * (c1 - c0) / 12), cw * H, Math.max(1, 0.0012 * H));
+    c.fillStyle = rgb(roofTop); c.fillRect(U(cu - 0.002), V(c1 + 0.003), (cw + 0.004) * H, 0.0045 * H);
+    const wlog = aer(shade([72, 50, 36], [0, 0.9, 0.4]), a), glass = aer(scl(L.water, 0.85), a);
+    for (const w of G_WIN) { poly(w.q, glass); c.strokeStyle = rgb(wlog); c.lineWidth = Math.max(1, 0.0022 * H); c.beginPath(); w.q.forEach((p, i) => i ? c.lineTo(U(p[0]), V(p[1])) : c.moveTo(U(p[0]), V(p[1]))); c.closePath(); c.stroke();
+      c.lineWidth = lw; c.beginPath(); c.moveTo(U((w.q[0][0] + w.q[3][0]) / 2), V((w.q[0][1] + w.q[3][1]) / 2)); c.lineTo(U((w.q[1][0] + w.q[2][0]) / 2), V((w.q[1][1] + w.q[2][1]) / 2)); c.stroke(); }
+    const wp = shade([150, 116, 78], [0, 0.7, 0.6]), wpd = shade([96, 66, 44], [0, 0.7, 0.4]);                      // woodpile: stacked split-log ends under a snow cap
+    c.fillStyle = rgb(scl(wpd, 0.6)); c.fillRect(U(-0.113), V(0.027), 0.04 * H, 0.027 * H);
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 7; k++) { const x = U(-0.109 + k * 0.0056 + (r % 2) * 0.0028), y = V(0.0035 + r * 0.0056); c.fillStyle = rgb(mix(wpd, wp, 0.3 + R() * 0.6)); c.beginPath(); c.arc(x, y, 0.0028 * H, 0, TAU); c.fill(); }
+    c.fillStyle = rgb(gShade([118, 104, 82], [0, 0.3, 0.95]), 0.95); c.beginPath(); c.ellipse(U(-0.093), V(0.027), 0.021 * H, 0.0036 * H, 0, PI, TAU); c.fill();
+  },
+
+  dockSprite() {                                                       // weathered dock, snow on the boards, set on piles, with its own reflection; built once per light change
+    const D = DOCK, a = 0.02 + L.hazeAmt * 0.15, pad = 0.03, F = 0.36;
+    const xmin = Math.min(D.x0, D.x1) - pad, xmax = Math.max(D.x0, D.x1) + pad, ymin = Math.min(D.y0, D.y1) - 0.035, ymax = Math.max(D.y0, D.y1) + 0.08;
+    const c = mk((xmax - xmin) * H, (ymax - ymin) * H), m = c.getContext('2d');
+    const dxn = D.x1 - D.x0, dyn = D.y1 - D.y0, gl = Math.hypot(dxn, dyn / F), pxg = -(dyn / F) / gl, pyg = dxn / gl;
+    const edgeAt = (t, s) => { const hw = (D.w0 + (D.w1 - D.w0) * t) / 2; return [D.x0 + dxn * t + pxg * hw * s - xmin, D.y0 + dyn * t + pyg * F * hw * s - ymin]; };
+    const lowSide = edgeAt(0.5, 1)[1] > edgeAt(0.5, -1)[1] ? 1 : -1, th = 0.005, ph = 0.016;
+    const deck = aer(gShade([120, 100, 80], [0, 0.4, 0.95]), a), side = aer(shade([86, 66, 50], [0, 0.9, 0.3]), a), pile = aer(shade([60, 46, 38], [0, 0.8, 0.4]), a), plank = aer(shade([70, 54, 42], [0, 0.6, 0.6]), a);
+    const quad = (A, B2, C, D2, fill, al) => { m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.lineTo(C[0] * H, C[1] * H); m.lineTo(D2[0] * H, D2[1] * H); m.closePath(); m.fillStyle = rgb(fill, al); m.fill(); };
+    const L0 = edgeAt(0, 1), L1 = edgeAt(1, 1), R1 = edgeAt(1, -1), R0 = edgeAt(0, -1), dn = (p, k) => [p[0], p[1] + k];
+    const ts = [0.03, 0.36, 0.69, 0.98];
+    quad(dn(L0, 2 * (th + ph)), dn(L1, 2 * (th + ph)), dn(R1, 2 * (th + ph)), dn(R0, 2 * (th + ph)), scl(side, 0.5), 0.3);   // reflection of the deck and piles, mirrored about the waterline
+    for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(scl(pile, 0.55), 0.3); m.fillRect((p[0] - 0.0018) * H, (p[1] + th + ph) * H, 0.0036 * H, ph * 1.1 * H); }
+    for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(pile); m.fillRect((p[0] - 0.0018) * H, (p[1] + th * 0.5) * H, 0.0036 * H, (ph + th) * H); }
+    quad(L0, L1, R1, R0, deck);
+    m.strokeStyle = rgb(plank, 0.55); m.lineWidth = Math.max(1, 0.0012 * H);
+    for (let i = 1; i < 15; i++) { const t = i / 15, A = edgeAt(t, 1), B2 = edgeAt(t, -1); m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.stroke(); }
+    const e0 = lowSide === 1 ? L0 : R0, e1 = lowSide === 1 ? L1 : R1; quad(e0, e1, dn(e1, th), dn(e0, th), side);
+    const tp = edgeAt(1, -lowSide);                                                            // mooring post at the far end, snow-capped
+    m.fillStyle = rgb(pile); m.fillRect((tp[0] - 0.003) * H, (tp[1] - 0.02) * H, 0.006 * H, 0.024 * H);
+    m.fillStyle = rgb(gShade([118, 104, 82], [0, 0.3, 0.95]), 0.95); m.fillRect((tp[0] - 0.0036) * H, (tp[1] - 0.0225) * H, 0.0072 * H, 0.0035 * H);
+    return { c, x0: xmin, y0: ymin };
+  },
+
+  // ---------- per-frame: the headland (reflection, layer, dock) and the cabin's live light ----------
+  drawPoint(t, dt) {
+    const G = this.G, par = this.par.point, Ly = this.layers.stand, Lp = this.layers.point, sh = this.shift(par), dy = cam.dy * par, wind = clamp(S.wx.wind / 25), ice = S.ice;
+    const k = (1 - wind * 0.35) * (1 - ice * 0.8);
+    if (k > 0.05) {                                                    // mirror of the headland about the cabin's foot line, visible only where it falls on water (the land is drawn over the rest)
+      const ym = 0.70 * H + dy, st = Quality.ridge ? Math.max(3, Math.round(H / 300)) : Math.max(5, Math.round(H / 180)), yTop = 0.704 * H + dy, yBot = Math.min(0.83 * H + dy, 2 * ym - (Ly.y0 + dy) - st);
+      const sx0 = Math.max(0, G.X(-0.02)), sw = Math.min(G.LW, G.X(0.9)) - sx0;
+      ctx.save(); ctx.translate(0, 2 * ym); ctx.scale(1, -1);
+      for (let yd = yTop; yd < yBot; yd += st) {
+        const dist = (yd - ym) / H, ys = 2 * ym - yd - st, amp = HS * (0.4 + wind * 12) * (0.3 + dist * 9);
+        ctx.globalAlpha = 0.5 * k * (1 - smooth(0.04, 0.15, dist));
+        ctx.drawImage(Ly.cv, sx0, ys - dy - Ly.y0, sw, st, sx0 - G.M + sh + amp * Math.sin(dist * 90 / HS + t * 1.2), ys, sw, st);
+      }
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+    const sx0 = Math.max(0, G.X(-0.1)), sw = Math.min(G.LW, G.X(0.95)) - sx0;
+    ctx.drawImage(Lp.cv, sx0, 0, sw, Lp.cv.height, sx0 - G.M + sh, Lp.y0 + dy, sw, Lp.cv.height);
+    ctx.drawImage(Ly.cv, sx0, 0, sw, Ly.cv.height, sx0 - G.M + sh, Ly.y0 + dy, sw, Ly.cv.height);
+    const dk = this.sprites.dock; if (dk) ctx.drawImage(dk.c, Math.round(this.sx(dk.x0, par)), Math.round(dk.y0 * H + dy));
+    return this.drawCabinLive(t, dt, par);
+  },
+
+  occ(h) {                                                             // the unseen resident's evening, a little different each day: which windows are lit, and until when
+    const day = Math.floor(S.t.getTime() / 864e5);
+    if (!this._occ || this._occ.day !== day) { const R = mulberry32(day * 977 + 5); this._occ = { day, front: 21.4 + R() * 1.2, side: 18.8 + R() * 1.7, morn: 5.6 + R() * 0.9, loft: 19.6 + R() * 1.0, loftEnd: 21.8 + R() * 0.9, lant: 22.0 + R() * 0.8 }; }
+    const o = this._occ, dk = smooth(0.1, 0.4, L.darkness);
+    return { front: dk * ((h > 14 && h < o.front) || (h > 5 && h < 8.5) ? 1 : 0), side: dk * ((h > 14 && h < o.side) || (h > o.morn - 0.7 && h < 8.2) ? 1 : 0), loft: dk * (h > o.loft && h < o.loftEnd ? 1 : 0), lant: dk * ((h > 14 && h < o.lant) || (h > 5 && h < 6.6) ? 1 : 0) };
+  },
+
+  drawCabinLive(t, dt, par) {
+    const G = this.G, x = this.sx(G.cabinLx, par), by = G.cabinBase * H + cam.dy * par, o = this.occ(S.t.getHours() + S.t.getMinutes() / 60);
+    const U = u => x + u * H, V = v => by - v * H;
+    for (const w of G_WIN) {
+      const g = o[w.id]; if (g < 0.02) continue;
+      const q = w.q, cxw = U((q[0][0] + q[2][0]) / 2), cyw = V((q[0][1] + q[2][1]) / 2), r = 0.03 * H;
+      const gl = ctx.createRadialGradient(cxw, cyw, 0, cxw, cyw, r); gl.addColorStop(0, `rgba(255,190,110,${0.42 * g})`); gl.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = gl; ctx.fillRect(cxw - r, cyw - r, 2 * r, 2 * r);
+      ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(U(p[0]), V(p[1])) : ctx.moveTo(U(p[0]), V(p[1]))); ctx.closePath(); ctx.fillStyle = `rgba(255,208,134,${0.95 * g})`; ctx.fill();
+      ctx.strokeStyle = `rgba(110,60,30,${0.6 * g})`; ctx.lineWidth = Math.max(1, 0.0012 * H); ctx.beginPath(); ctx.moveTo(U((q[0][0] + q[3][0]) / 2), V((q[0][1] + q[3][1]) / 2)); ctx.lineTo(U((q[1][0] + q[2][0]) / 2), V((q[1][1] + q[2][1]) / 2)); ctx.stroke();
+    }
+    if (o.lant > 0.02) {                                               // porch lantern
+      const lx = U(0.0), ly = V(0.044), r = 0.018 * H, gl = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
+      gl.addColorStop(0, `rgba(255,196,120,${0.5 * o.lant})`); gl.addColorStop(1, 'rgba(255,170,90,0)'); ctx.fillStyle = gl; ctx.fillRect(lx - r, ly - r, 2 * r, 2 * r);
+      ctx.fillStyle = `rgba(255,214,150,${o.lant})`; ctx.fillRect(lx - 0.0018 * H, ly - 0.0025 * H, 0.0036 * H, 0.005 * H);
+    }
+    const lit = o.front > 0.3;
+    if (lit) {                                                         // warm light spilling onto the water below the bank
+      const sy = pointFront(G.cabinLx) * H + cam.dy * par, gr = ctx.createRadialGradient(x, sy + 0.03 * H, 0, x, sy + 0.03 * H, 0.09 * H);
+      gr.addColorStop(0, `rgba(255,180,100,${0.16 * o.front})`); gr.addColorStop(1, 'rgba(255,170,90,0)'); ctx.save(); ctx.translate(x, sy + 0.03 * H); ctx.scale(1, 0.4); ctx.translate(-x, -(sy + 0.03 * H)); ctx.fillStyle = gr; ctx.fillRect(x - 0.09 * H, sy - 0.06 * H, 0.18 * H, 0.18 * H); ctx.restore();
+    }
+    if (S.hol.has('winterLights')) {                                   // December lights along the gable rakes
+      const cols = [[255, 70, 60], [80, 220, 110], [255, 196, 70], [90, 150, 255]], on = S.sun.alt < 2, fw = 0.07, e = 0.011, vw = 0.064, va = 0.110;
+      for (let i = 0; i < 14; i++) {
+        const u = (i % 7) / 6, side = i < 7 ? -1 : 1, lx = side * (fw + e) * (1 - u), ly = (vw - 0.004) + (va + 0.002 - (vw - 0.004)) * u;
+        const col = cols[i % 4], tw = on ? 0.75 + 0.25 * Math.sin(t * 1.3 + i * 1.7) : 0.25, px = U(lx), py = V(ly) + 0.002 * H;
+        if (on) { ctx.fillStyle = rgb(col, 0.25 * tw); ctx.beginPath(); ctx.arc(px, py, 0.0062 * H, 0, TAU); ctx.fill(); }
+        ctx.fillStyle = rgb(on ? col : scl(col, 0.4), on ? tw : 0.8); ctx.beginPath(); ctx.arc(px, py, 0.0025 * H, 0, TAU); ctx.fill();
+      }
+    }
+    const cab = { chimX: U(0.109 + 0.008), chimY: V(0.13), lit };
+    Smoke.update(dt, cab); Smoke.draw(lit);
+    return cab;
   },
 
   coniferSprite(h, w, seed, aerial) {                              // Douglas / subalpine fir: tapered trunk, overlapping drooping boughs, irregular crown, varied snow load
@@ -1072,40 +1284,6 @@ const North = {
     const b = this.G.bands[i]; b.x += (b.sp + windX() * 0.0004 * H) * dt;
     if (b.x > 0) b.x -= b.tint.width - W; if (b.x < W - b.tint.width) b.x += b.tint.width - W;
     ctx.globalAlpha = alpha; ctx.drawImage(b.tint, b.x, b.y + cam.dy - b.tint.height / 2); ctx.globalAlpha = 1;
-  },
-
-  drawCabin(t) {
-    const G = this.G, x = this.sx(G.cabinLx, this.par.shore), base = G.yW - 0.005 * H + cam.dy * this.par.shore;
-    const a = 0.05 + L.hazeAmt * 0.3, w = 0.07 * H, hw = 0.03 * H, roofH = 0.028 * H;
-    const wall = aer(shade([104, 70, 50], [0, 0.9, 0.4]), a), roof = aer(gShade([78, 66, 58], [0, 0.3, 0.95]), a), trim = aer(shade([60, 40, 32], [0, 0.9, 0.4]), a);
-    ctx.fillStyle = rgb(aer(shade([90, 88, 92], [0, 0.8, 0.5]), a)); ctx.fillRect(x + w * 0.18, base - hw - roofH * 0.95, 0.008 * H, roofH * 0.7); // chimney
-    ctx.fillStyle = rgb(wall); ctx.fillRect(x - w / 2, base - hw, w, hw);
-    ctx.fillStyle = rgb(trim); ctx.fillRect(x - w / 2, base - hw, w, 0.003 * H);
-    ctx.fillStyle = rgb(roof); ctx.beginPath(); ctx.moveTo(x - w * 0.6, base - hw + 0.002 * H); ctx.lineTo(x, base - hw - roofH); ctx.lineTo(x + w * 0.6, base - hw + 0.002 * H);
-    ctx.lineTo(x + w * 0.6, base - hw + 0.006 * H); ctx.lineTo(x - w * 0.6, base - hw + 0.006 * H); ctx.closePath(); ctx.fill();
-    const h = S.t.getHours() + S.t.getMinutes() / 60, lit = S.sun.alt < -2 && (h > 15 || h < 9) && !(h >= 23.5 || h < 6);
-    const wins = [[-0.022, 0.012], [0.012, 0.012]];
-    for (const [ox, sz] of wins) {
-      const wx = x + ox * H, wy = base - hw * 0.72;
-      if (lit) {
-        const g = ctx.createRadialGradient(wx + sz * H / 2, wy + sz * H / 2, 0, wx + sz * H / 2, wy + sz * H / 2, sz * H * 3);
-        g.addColorStop(0, 'rgba(255,190,110,0.45)'); g.addColorStop(1, 'rgba(255,170,90,0)');
-        ctx.fillStyle = g; ctx.fillRect(wx - sz * H * 2.5, wy - sz * H * 2.5, sz * H * 6, sz * H * 6);
-        ctx.fillStyle = 'rgb(255,206,130)';
-      } else ctx.fillStyle = rgb(aer(scl(L.water, 0.9), a));
-      ctx.fillRect(wx, wy, sz * H, sz * H * 0.85);
-    }
-    ctx.fillStyle = rgb(trim); ctx.fillRect(x + 0.03 * H * 0.15 - 0.002 * H, base - hw * 0.8, 0.009 * H, hw * 0.8);   // door
-    if (S.hol.has('winterLights')) {                                    // December lights along the eaves
-      const cols = [[255, 70, 60], [80, 220, 110], [255, 196, 70], [90, 150, 255]], n = 12, on = S.sun.alt < 2;
-      for (let i = 0; i <= n; i++) {
-        const u = i / n, lx = x - w * 0.6 + u * w * 1.2, ly = base - hw + 0.008 * H + Math.sin(u * PI * 6) * 0.0015 * H;
-        const col = cols[i % 4], tw = on ? 0.75 + 0.25 * Math.sin(t * 1.3 + i * 1.7) : 0.25;
-        if (on) { ctx.fillStyle = rgb(col, 0.25 * tw); ctx.beginPath(); ctx.arc(lx, ly, 0.008 * H, 0, TAU); ctx.fill(); }
-        ctx.fillStyle = rgb(on ? col : scl(col, 0.4), on ? tw : 0.8); ctx.beginPath(); ctx.arc(lx, ly, 0.0032 * H, 0, TAU); ctx.fill();
-      }
-    }
-    return { chimX: x + w * 0.18 + 0.004 * H, chimY: base - hw - roofH * 0.95, lit };
   },
 };
 Director.views.north = North;
@@ -4116,6 +4294,11 @@ function drawIce() {
   ctx.stroke();
   const yWs = G.yW + cam.dy * N.par.shore;                       // far-shore ice rim
   ctx.fillStyle = rgb(mix(iceCol, L.haze, 0.3), 0.8); ctx.fillRect(0, yWs, W, (0.002 + ice * 0.012) * H);
+  { const parP = N.par.point, shP = N.shift(parP), dyP = cam.dy * parP;      // ice around the cabin headland
+    ctx.fillStyle = rgb(iceCol, 0.9); ctx.beginPath();
+    for (let lx = -0.02; lx <= 0.88; lx += 0.02) ctx.lineTo(cx + lx * H + shP, pointFront(lx) * H + dyP - 0.002 * H);
+    for (let lx = 0.88; lx >= -0.02; lx -= 0.02) ctx.lineTo(cx + lx * H + shP, pointFront(lx) * H + dyP + (0.004 + ice * 0.022 * (0.6 + 0.4 * noise1(lx * 9, 93))) * H);
+    ctx.closePath(); ctx.fill(); }
   const parS = N.par.spit, shS = N.shift(parS), dyS = cam.dy * parS;      // ice around the spit
   ctx.fillStyle = rgb(iceCol, 0.9); ctx.beginPath();
   const tip = SPIT_FRONT[SPIT_FRONT.length - 1][0];
@@ -4805,13 +4988,12 @@ function drawScene(t, dt) {
   N.layer('mid', N.par.mid);
   N.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + (L.darkness > 0.3 && L.darkness < 0.9 ? 0.1 : 0)), dt);
   N.layer('shore', N.par.shore);
-  const cab = N.drawCabin(t);
-  Smoke.update(dt, cab); Smoke.draw(cab.lit);
   for (const a of Actors.list) if (a.kind === 'eagle') a.draw(t);
   drawLake(t, dt);
   drawIce();
   for (const a of Actors.list) if (a.kind === 'swans') a.draw(t);
   N.drawBand(2, clamp(wx.fog * 0.55), dt);
+  N.drawPoint(t, dt);                                              // cabin headland: its reflection, the layer, dock, window light, smoke
   // spit: tree reflections, the spit, its trees, deer
   const G = N.G, parS = N.par.spit;
   for (const tr of G.spitTrees) {
