@@ -570,3 +570,9 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### Wildlife completion pass 1 (p1-09a-25)
 - Task A started: shared seasonal presence + persistent identities for all 13 species, lifecycle, gated day-plan events, Down attention and empty/young dens. Checklist and explicit exceptions are in `Phase2.md` ("Wildlife completion pass 1"). Headless smoke only (no errors; births/status verified by script); no real-device FPS, no offline re-run. Phase 2 wildlife is NOT complete.
+
+### Wildlife completion pass 2 (p1-09a-26)
+- Baby boom corrected, population continuity logic added, deer/pronghorn/swan/vole art and behaviour refinements; details and remaining exceptions in `Phase2.md`. Headless only. Phase 2 wildlife still not complete.
+
+### Wildlife completion pass 3 (p1-09a-27)
+- Surface appearances for bear, marmot, ground squirrel, chipmunk tied to the same registry individuals as the underground view; bird breeding, markings and eagle nest; deer trot; beaver kit swim. Details and exceptions in `Phase2.md`. Headless only. Phase 2 wildlife still not complete.
