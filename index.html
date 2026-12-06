@@ -516,7 +516,7 @@ function planDay(day0) {
     if (wd >= 1 && wd <= 5) { const nl = 6 + Math.floor(R() * 3); for (let i = 0; i < nl; i++) ev.push({ kind: 'logtruck', start: day0 + (5.6 + (i + R() * 0.7) * (10.8 / nl)) * 3600e3, dur: 150e3, seed: R() * 1e9 | 0 }); }   // log trucks to the mill on weekdays
     if (wd >= 1 && wd <= 5) ev.push({ kind: 'bus', start: day0 + (7.1 + R() * 0.4) * 3600e3, dur: 3.5 * m, seed: R() * 1e9 | 0 }); }   // school bus, weekday mornings
   ev.forEach((e, i) => e.id = key + ':' + i);
-  return ev;
+  return ev.filter(e => e.kind !== 'deer' && e.kind !== 'deerS');                        // (deer live in Wild now; the draws above are kept so other events keep their ids and times)
 }
 
 // ---------------------------------------------------------------- canvas, camera, projection
@@ -4604,57 +4604,6 @@ function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0,
   c.restore(); c.restore();
 }
 
-class DeerGroup {
-  constructor(seed, endMs, inPlace) {
-    const R = mulberry32(seed); this.kind = 'deer'; this.wild = true; this.endMs = endMs; this.leaving = false; this.done = false;
-    const n = 1 + Math.floor(R() * 3); this.deer = [];
-    for (let i = 0; i < n; i++) this.deer.push({ lx: -1.02 - i * 0.12 - R() * 0.05, target: -0.31 - i * 0.12 - R() * 0.04, face: 1, st: 'in',
-      head: 0, headT: 0, timer: 1 + R() * 3, ph: R() * TAU, R: mulberry32(seed + i * 77), size: i === 0 ? 1 : 0.84 + R() * 0.12, tail: 0, buck: i === 0 && R() < 0.4 && S.t.getMonth() >= 9 });
-  }
-  update(dt, ms) {
-    if (!this.leaving && ms > this.endMs) this.leaving = true;
-    let gone = true;
-    for (const d of this.deer) {
-      const sp = 0.05;
-      if (this.leaving) { d.face = -1; d.st = 'walk'; d.headT = 0.1; d.lx -= sp * dt; if (d.lx > -1.08) gone = false; }
-      else {
-        gone = false;
-        if (d.st === 'in' || d.st === 'walk') {
-          const dir = Math.sign(d.target - d.lx); d.face = dir || d.face; d.lx += dir * sp * (d.st === 'in' ? 1 : 0.5) * dt; d.headT = 0.1;
-          if (Math.abs(d.target - d.lx) < 0.004) { d.st = 'idle'; d.timer = 1; }
-        } else {
-          d.timer -= dt;
-          if (d.timer <= 0) {
-            const r = d.R(); d.headT = r < 0.45 ? 1 : r < 0.75 ? 0.62 : 0; d.timer = 3 + d.R() * 8;
-            if (d.R() < 0.12) { d.target = clamp(d.target + (d.R() - 0.5) * 0.1, -0.72, -0.26); d.st = 'walk'; }
-          }
-        }
-      }
-      if (d.st !== 'idle') d.ph += dt * 4.4;
-      d.head += (d.headT - d.head) * Math.min(1, dt * 1.5);
-      d.tail = Math.max(0, d.tail - dt * 2); if (d.R() < dt * 0.15) d.tail = 1;
-    }
-    if (this.leaving && gone) this.done = true;
-  }
-  placeNow() { for (const d of this.deer) { d.lx = d.target; d.st = 'idle'; } return this; }
-  attn(v) {                                                          // north view only: the group's middle, at body height
-    if (v.id !== 'north' || this.leaving) return null;
-    const N = v, par = N.par.spit; let x = 0, y = 0;
-    for (const d of this.deer) { x += N.sx(d.lx, par); y += lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), 0.72) * H + cam.dy * par - 0.04 * H; }
-    return { key: this.key || (this.key = 'deer:' + (++Attn.n)), x: x / this.deer.length, y: y / this.deer.length, interest: 0.6, expectedDuration: 40 };
-  }
-  draw() {
-    const N = VIEW, par = N.par.spit;
-    for (const d of [...this.deer].sort((a, b) => a.lx - b.lx)) {
-      const x = N.sx(d.lx, par), yF = lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), 0.72) * H + cam.dy * par, s = 0.054 * H * d.size;
-      const wy = Math.max(yF, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * par - 0.006 * H);   // reflection just below the hooves
-      ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1);
-      drawDeer(ctx, x, yF + (wy - yF) * 2, s, d.face, d.head, d.ph, d.st !== 'idle', d.buck, d.tail); ctx.restore();
-      drawDeer(ctx, x, yF, s, d.face, d.head, d.ph, d.st !== 'idle', d.buck, d.tail);
-    }
-  }
-}
-
 function drawOwl(c, x, y, s, turn, blink, flap) {
   const body = animalCol([112, 92, 72]), belly = animalCol([170, 150, 120]), face = animalCol([168, 120, 80]), dark = scl(body, 0.5);
   c.save(); c.translate(x, y); c.scale(s, s);
@@ -4838,38 +4787,6 @@ class HawkSoar extends Eagle {                                       // a hawk r
   constructor(seed, durMs) { super(seed, durMs); this.kind = 'hawk'; this.view = 'east'; this.y0 = 0.3 + (this.y0 - 0.24) * 1.1; this.dur = Math.min(this.dur, 70); }
   draw() { const [x, y, th] = this.pos(this.u), [x2, y2] = this.pos(this.u + 0.002); drawEaglePlan(ctx, x, y, 0.078 * H, Math.atan2(y2 - y, x2 - x), 0.42 + 0.4 * Math.abs(Math.sin(th)), this.flapT > 0 ? this.fph : 0); }
 }
-class FoothillDeer {                                                 // deer grazing the south foothills at dawn and dusk
-  constructor(seed, endMs) {
-    const R = mulberry32(seed), n = 1 + Math.floor(R() * 3), t0 = -0.45 + R() * 0.8; this.kind = 'deerS'; this.view = 'south'; this.endMs = endMs; this.done = false; this.leaving = false; this.from = R() < 0.5 ? -1 : 1; this.deer = [];
-    for (let i = 0; i < n; i++) this.deer.push({ lx: this.from * (1.04 + i * 0.1), target: clamp(t0 + i * 0.11 * -this.from, -0.7, 0.7), face: -this.from, st: 'in', head: 0, headT: 0.1, timer: 1 + R() * 3, ph: R() * TAU, R: mulberry32(seed + i * 71), size: i ? 0.84 + R() * 0.1 : 1, tail: 0, buck: i === 0 && R() < 0.35 });
-  }
-  update(dt, ms) {
-    if (!this.leaving && ms > this.endMs) this.leaving = true;
-    let gone = true;
-    for (const d of this.deer) {
-      const sp = 0.028;
-      if (this.leaving) { d.st = 'walk'; d.face = this.from; d.headT = 0.1; d.lx += this.from * sp * dt; if (Math.abs(d.lx) < 1.1) gone = false; }
-      else {
-        gone = false;
-        if (d.st === 'in') { const dir = Math.sign(d.target - d.lx); d.face = dir || d.face; d.lx += dir * sp * dt; d.headT = 0.1; if (Math.abs(d.target - d.lx) < 0.004) { d.st = 'idle'; d.timer = 2; } }
-        else { d.timer -= dt; if (d.timer <= 0) { const r = d.R(); d.headT = r < 0.6 ? 0 : r < 0.85 ? 0.62 : 1; d.timer = 4 + d.R() * 9; } }   // mostly grazing, now and then looking up
-      }
-      if (d.st !== 'idle') d.ph += dt * 3.2;
-      d.head += (d.headT - d.head) * Math.min(1, dt * 1.5); d.tail = Math.max(0, d.tail - dt * 2); if (d.R() < dt * 0.12) d.tail = 1;
-    }
-    if (this.leaving && gone) this.done = true;
-  }
-  attn(v) {
-    if (v.id !== 'south' || this.leaving) return null;
-    const par = South.par.slope; let x = 0, y = 0;
-    for (const d of this.deer) { x += South.sx(d.lx, par); y += (sSlopeY(d.lx) + 0.055) * H + cam.dy * par - 0.035 * H; }
-    return { key: this.key || (this.key = 'deerS:' + (++Attn.n)), x: x / this.deer.length, y: y / this.deer.length, interest: 0.6, expectedDuration: 40 };
-  }
-  draw() {
-    const V = South, par = V.par.slope;
-    for (const d of [...this.deer].sort((a, b) => a.lx - b.lx)) drawDeer(ctx, V.sx(d.lx, par), (sSlopeY(d.lx) + 0.055) * H + cam.dy * par, 0.05 * H * d.size, d.face, d.head, d.ph, d.st !== 'idle', d.buck, d.tail);
-  }
-}
 class DuskOwl extends Owl {                                          // an owl on a foothill pine in the west valley at dusk
   constructor(seed, endMs) { super(seed, endMs); this.kind = 'owlW'; this.view = 'west'; this.wild = false; const R = mulberry32(seed + 5); this.pick = R(); }
   tree() { const G = West.G, ok = G.lowTrees.filter(t => Math.abs(t.lx) < 0.65); return ok[Math.floor(this.pick * ok.length) % ok.length] || G.lowTrees[0]; }
@@ -4880,12 +4797,11 @@ class DuskOwl extends Owl {                                          // an owl o
     drawOwl(ctx, lerp(x0, x1, u), lerp(y0, y1, u) - Math.sin(u * PI) * 0.05 * H, s * 0.9, 0, false, t * 9); }
 }
 const Fauna = {
-  list: [], kinds: new Set(['raven', 'hawk', 'deerS', 'owlW']),
+  list: [], kinds: new Set(['raven', 'hawk', 'owlW']),
   quiet() { const w = S.wx; return w.intensity > 0.55 || w.thunder || w.fog > 0.6 || w.wind > 25; },   // storms keep everything home
   make(kind, seed, endMs, durMs) {
     if (kind === 'raven') return new RavenFly(seed, durMs);
     if (kind === 'hawk') return new HawkSoar(seed, durMs);
-    if (kind === 'deerS') return new FoothillDeer(seed, endMs);
     if (kind === 'owlW') return new DuskOwl(seed, endMs);
   },
   spawn(e) { if (this.list.filter(f => !f.done).length >= 2 || this.quiet()) return; const f = this.make(e.kind, e.seed, e.start + e.dur, e.dur); if (f) this.list.push(f); },
@@ -4901,9 +4817,9 @@ const Fauna = {
 // =====================================================================
 const Wild = {
   ring: ['north', 'west', 'south', 'east'],                         // walking left out of one view arrives in the next
-  deer: [], last: 0, stale: true, pin: null,
+  animals: [], last: 0, stale: true, pin: null,
   RANGE: { north: [-0.72, -0.26], west: [-0.55, 0.95], south: [-0.7, 0.7] }, REST: { north: -0.38, west: -0.78, south: 0.5 }, DRINK: -0.52,
-  KEY: 'lookout.wild.v1', VER: 1, GEN: 1, MAX: 64, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
+  KEY: 'lookout.wild.v1', VER: 2, GEN: 1, MAX: 64, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
   DEFS: [['deer-01', 'buck', 1.04, 'north'], ['deer-02', 'doe', 0.95, 'north'], ['deer-03', 'doe', 0.92, 'west'], ['deer-04', 'yearling', 0.8, 'south'], ['beaver-01', 'beaver', 1.0, 'pond']],
   trait(id, kind, size, home, i, ms) {                                 // a new individual: fixed id, build, coat, temperament, rhythm (seeded by its id: the same animal on every PC at first run, never re-rolled afterwards)
     const R = mulberry32(hashStr(id));
@@ -4915,15 +4831,16 @@ const Wild = {
   },
   valid(j) {                                                           // strict: wrong types, out-of-range numbers, duplicate ids, oversized rosters and unknown/newer versions are all refused
     const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, ZN = ['north', 'west', 'south', 'east', 'wood', 'pond'], AC = ['graze', 'drink', 'rest', 'walk', 'alert', 'away', 'swim'];
-    if (!j || typeof j !== 'object' || j.v !== this.VER || !num(j.t, 1, Date.now() + 36e5) || !num(j.rev, 0, 1e9) || !Array.isArray(j.deer) || j.deer.length > this.MAX) return null;
+    const list = j && (j.v === 2 ? j.animals : j.v === 1 ? j.deer : null);                    // v1 records (written before the rename) keep their `deer` field; v2 writes `animals`
+    if (!j || typeof j !== 'object' || !(j.v === 1 || j.v === 2) || !num(j.t, 1, Date.now() + 36e5) || !num(j.rev, 0, 1e9) || !Array.isArray(list) || list.length > this.MAX) return null;
     const ids = new Set(), out = [];
-    for (const d of j.deer) {
+    for (const d of list) {
       if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !/^[a-z]+-\d{2,4}$/.test(d.id) || ids.has(d.id) || typeof d.kind !== 'string' || d.kind.length > 12 || !ZN.includes(d.home) || !ZN.includes(d.zone) || !AC.includes(d.act)) return null;
       if (!num(d.size, 0.3, 2) || !num(d.tone, -0.5, 0.5) || !num(d.bold, 0, 1) || !num(d.cycle, 6e4, 36e5) || !num(d.off, 0, 1e9) || !num(d.speed, 0.005, 0.2) || !num(d.row, 0, 1) || !num(d.slot, 0, 99) || !num(d.born, 0, Date.now() + 36e5) || !num(d.fed, 0, 1) || !num(d.thirst, 0, 1) || !num(d.lx, -3, 3) || !num(d.lie, 0, 1)) return null;
       ids.add(d.id); out.push({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: Math.round(d.slot), born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act, lie: d.lie,
         tr: d.tr && ZN.includes(d.tr.to) && num(d.tr.until, 0, Date.now() + 864e5) && num(d.tr.edge, -2, 2) ? { to: d.tr.to, until: d.tr.until, edge: d.tr.edge } : null });
     }
-    return { t: j.t, rev: j.rev, deer: out };
+    return { t: j.t, rev: j.rev, animals: out };
   },
   load() {                                                             // the main record, else the previous good one; previews never read production state
     if (IS_PREVIEW) return null;
@@ -4931,27 +4848,29 @@ const Wild = {
     return null;
   },
   save(ms, force) {                                                    // lower frequency, single writer, never over a newer record, bounded, two slots so an interrupted write cannot lose the last good state
-    if (IS_PREVIEW || !Writer.own || this.readOnly || !this.deer.length) return;
+    if (IS_PREVIEW || !Writer.own || this.readOnly || !this.animals.length) return;
     if (!force && ms - this.savedT < 45000) return; if (ms - this.failT < 6e5) return;
     try {
-      const cur = JSON.parse(localStorage.getItem(this.KEY) || 'null'), ok = this.valid(cur);
+      let cur = null; try { cur = JSON.parse(localStorage.getItem(this.KEY) || 'null'); } catch (e) { cur = null; }              // a corrupt primary is not a storage failure: it is replaced below, and the backup is left alone
+      if (cur && typeof cur === 'object' && cur.v > this.VER) { this.readOnly = true; return; }                                  // another (newer) build wrote this: never overwrite it
+      const ok = this.valid(cur);
       if (ok && ok.rev > this.rev) { this.adopt(ok); this.savedT = ms; return; }                       // another writer got ahead: adopt it, never overwrite
-      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, deer: this.deer.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
+      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, animals: this.animals.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
       const str = JSON.stringify(rec); if (str.length > 24000) return;
       if (ok) localStorage.setItem(this.KEY + '.bak', JSON.stringify(cur));
       localStorage.setItem(this.KEY, str); this.rev = rec.rev; this.savedT = ms;
     } catch (e) { this.failT = ms; if (PERF) PERF.storeErr++; }                                       // quota/denied: stop trying for ten minutes, keep the old record
   },
-  adopt(ok) { this.deer = ok.deer.map(p => this.hydrate(p)); this.rev = ok.rev; this.last = ok.t; this.stale = false; },
+  adopt(ok) { this.animals = ok.animals.map(p => this.hydrate(p)); this.rev = ok.rev; this.last = ok.t; this.stale = false; },
   reconcile(d, gap) {                                                  // elapsed time, not replayed motion: needs drift toward their long-run balance, individuals age on their own clock
     const hrs = Math.min(gap, 7 * 864e5) / 36e5, k = 1 - Math.exp(-hrs / 6);
     d.fed = clamp(lerp(d.fed, 0.6, k)); d.thirst = clamp(lerp(d.thirst, 0.4, k));
   },
   init() {
     const now = SimClock.now(), saved = this.load();
-    const list = saved ? saved.deer.slice() : []; const have = new Set(list.map(d => d.id));
+    const list = saved ? saved.animals.slice() : []; const have = new Set(list.map(d => d.id));
     this.DEFS.forEach(([id, kind, size, home], i) => { if (!have.has(id)) list.push(this.trait(id, kind, size, home, i, now)); });           // new individuals appear only if their id is missing (updates add, never re-roll)
-    this.deer = list.map(p => this.hydrate(p));
+    this.animals = list.map(p => this.hydrate(p));
     if (saved) { this.rev = saved.rev; this.last = Math.min(saved.t, now); this.stale = false; }
     if (!IS_PREVIEW && !this.hooked) { this.hooked = true; const flush = () => { try { Wild.save(S.ms, true); } catch (e) { } }; document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); addEventListener('pagehide', flush); }
   },
@@ -4970,13 +4889,13 @@ const Wild = {
   },
   settle(d, it) { d.transit = null; d.alert = 0; d.zone = it.act === 'away' ? 'wood' : it.zone; d.lx = it.tgt; d.act = it.act; d.lie = it.act === 'rest' ? 1 : 0; d.headT = it.act === 'rest' ? 0.2 : 0; d.head = d.headT; d.alert = 0; d.fr = it.act === 'drink' ? 0.985 : it.act === 'rest' ? 0.6 : 0.72; },   // after a long gap: where the schedule says it is, with no catch-up walking
   update(dt, ms) {
-    if (!this.deer.length) this.init();
+    if (!this.animals.length) this.init();
     if (S.night.black > 0.995) { this.stale = true; return; }          // fully dark: nothing to see, nothing to do
     const gap = ms - this.last; this.last = ms; const jump = this.stale || gap > 20000 || gap < 0;
-    if (jump && gap > 0) for (const d of this.deer) this.reconcile(d, gap); this.stale = false;
+    if (jump && gap > 0) for (const d of this.animals) this.reconcile(d, gap); this.stale = false;
     const on = new Set(Director.active().map(v => v.id));            // only what is on screen (or about to be) gets a full-rate step; everyone else ticks about once a second
-    for (const d of this.deer) {
-      if (d.kind === 'beaver') { d.acc += dt; if (jump) { d.acc = 0; d.trip = null; } else if (on.has('down') || d.acc >= 1) { this.stepBeaver(d, d.acc, ms); d.acc = 0; } continue; }       // the beaver's routine is a pure function of the clock: it only tallies its needs, at full rate on screen and about once a second off it
+    for (const d of this.animals) {
+      if (d.kind === 'beaver') { d.acc += dt; if (jump) { d.acc = 0; d.trip = null; } else if ((on.has('down') && Math.abs(Down.camX + 3.3) < 1.5) || d.acc >= 1) { this.stepBeaver(d, d.acc, ms); d.acc = 0; } continue; }       // the beaver's routine is a pure function of the clock: it only tallies its needs, at full rate on screen and about once a second off it
       const vis = on.has(d.zone) || this.pin;
       if (jump) { this.settle(d, this.intent(d, ms)); d.acc = 0; continue; }
       if (vis) { d.acc = 0; this.step(d, this.intent(d, ms), Math.min(dt, 0.1), ms); }
@@ -4984,7 +4903,7 @@ const Wild = {
     }
     this.save(ms, false);
   },
-  beaver() { return this.deer.find(d => d.kind === 'beaver'); },
+  beaver() { return this.animals.find(d => d.kind === 'beaver'); },
   beaverPhase(d, ms) {                                                 // the beaver's routine: bouts of its own length; whether a bout includes a swim, when in the bout, and which loop it takes all come from the clock and the individual (crepuscular/nocturnal, hungrier means more trips, thick ice keeps it in)
     const T = d.cycle, n = Math.floor((ms + d.off) / T), f = ((ms + d.off) % T) / T, sun = S.sun.alt, dusk = smooth(-8, 2, sun) * (1 - smooth(8, 20, sun)), night = 1 - smooth(-6, 4, sun);
     const p = clamp(0.28 + 0.32 * dusk + 0.22 * night + (0.55 - d.fed) * 0.4), a = 0.06 + 0.3 * hash1(n, d.sd + 1), w = 0.3;
@@ -5006,7 +4925,7 @@ const Wild = {
     if (d.zone === 'wood' || d.zone === 'east') { if (d.zone === 'east' && !d.transit) d.zone = 'wood'; if (d.zone === 'wood' && want !== 'wood') d.transit = { to: want, until: ms + (20 + 40 * R()) * 1000, edge: R() < 0.5 ? -1.12 : 1.12 }; return; }
     const snow = 1 - 0.3 * S.snowpack;
     if (Sky.flash > 0.3 && d.alert <= 0) d.alert = 5;                  // lightning: heads up, frozen, then the storm sends them to cover
-    for (const o of this.deer) if (o !== d && o.zone === d.zone && o.alert > 0 && d.alert <= 0 && R() < dt * 0.6 * (1.1 - d.bold)) d.alert = 2.5;       // a herd takes alarm from its neighbours
+    for (const o of this.animals) if (o !== d && o.zone === d.zone && o.alert > 0 && d.alert <= 0 && R() < dt * 0.6 * (1.1 - d.bold)) d.alert = 2.5;       // a herd takes alarm from its neighbours
     if (d.alert > 0) { d.alert -= dt; d.act = 'alert'; d.headT = 1; d.lie = Math.max(0, d.lie - dt * 2); return; }
     let tgt = it.tgt;
     if (d.zone !== want) {                                             // go and leave by the near edge in the direction of the zone we want
@@ -5039,7 +4958,7 @@ const Wild = {
     const V = West, par = V.par.low, by = 0.8 + 0.1 * d.row; return [V.sx(d.lx, par), by * H + cam.dy * par, (0.04 + (by - 0.7) * 0.1) * H * d.size];
   },
   draw(view, t) {
-    let list = null; for (const d of this.deer) if (d.zone === view) (list || (list = [])).push(d); if (!list) return;
+    let list = null; for (const d of this.animals) if (d.zone === view) (list || (list = [])).push(d); if (!list) return;
     const m = S.t.getMonth(), antlers = m >= 8 || m <= 1; list.sort((a, b) => view === 'north' ? a.lx - b.lx : a.row - b.row);
     for (const d of list) {
       const [x, y, sz] = this.pos(view, d), buck = d.kind === 'buck' && antlers, walking = d.act === 'walk' || (d.act === 'graze' && d.headT === 0 && d.lie < 0.1);
@@ -5049,10 +4968,10 @@ const Wild = {
     }
   },
   attn(v) {                                                            // the camera may find a feeding or drinking group; never reacts to being seen
-    let n = 0, x = 0, y = 0, drink = false; for (const d of this.deer) if (d.zone === v.id && d.alert <= 0) { const p = this.pos(v.id, d); x += p[0]; y += p[1] - 0.04 * H; n++; drink = drink || d.act === 'drink'; }
-    return n ? [{ key: 'wild:' + v.id, x: x / n, y: y / n, interest: drink ? 0.7 : 0.55, expectedDuration: 40 }] : [];
+    let n = 0, x = 0, y = 0, drink = false, walk = false; for (const d of this.animals) if (d.zone === v.id && d.alert <= 0) { const p = this.pos(v.id, d); x += p[0]; y += p[1] - 0.04 * H; n++; drink = drink || d.act === 'drink'; walk = walk || d.act === 'walk'; }
+    return n ? [{ key: 'wild:' + v.id, x: x / n, y: y / n, interest: drink ? 0.7 : 0.5, expectedDuration: 40, moving: walk || drink }] : [];
   },
-  count(view) { let n = 0; for (const d of this.deer) if (d.zone === view && d.act !== 'rest') n++; return n; },
+  count(view) { let n = 0; for (const d of this.animals) if (d.zone === view && d.act !== 'rest') n++; return n; },
 };
 
 const Ambient = {
@@ -5500,15 +5419,22 @@ function lightRefresh(v, realT) {                                   // repaint a
 // States: idle -> orienting -> observing <-> following -> releasing -> returning -> idle
 const Attn = {
   state: 'idle', view: null, key: null, ox: 0, oy: 0, vx: 0, vy: 0, t0: 0, tEnd: 0, hold: 0, lost: 0, wx: null, wy: 0, speed: 0, fast: false, n: 0,
+  level: 1, z: 1, zt: 1, fx: 0, fy: 0, zamt: 0,                      // level 1: a glance (a few pixels, no zoom); level 2: focused observation (a slow 5-15% push-in)
   cool: new Map(), restUntil: 25, nextLook: 0,
-  MIN_INTEREST: 0.3, COOL_S: 600,                                  // below this a sight is not worth turning for; a watched subject is not watched again for ten minutes
+  MIN_INTEREST: 0.3, FOCUS_INTEREST: 0.65, COOL_S: 600, GLANCE_COOL_S: 150,                                  // below this a sight is not worth turning for; a watched subject is not watched again for ten minutes
   busy() { return this.state === 'orienting' || this.state === 'observing' || this.state === 'following'; },
-  reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; },
+  reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; this.level = 1; this.z = this.zt = 1; },
   amp() { return (0.5 + 0.5 * smooth(0.6, 1, S.night.dim)) * (1 - 0.5 * clamp(S.wx.intensity)); },    // gentler in the dim hours and in precipitation
-  maxX() { return 0.065 * H * this.amp(); },
-  maxY(v) { return (v.id === 'up' ? 0.03 : 0.012) * H * this.amp(); },    // side views: no more than the existing vertical drift, so the shared horizon stays where it is
+  maxX() { return 0.065 * H * this.amp() * (this.level === 1 ? 0.2 : 1); },                       // a glance moves the picture only a few pixels
+  maxY(v) { return (v.id === 'up' ? 0.03 : 0.012) * H * this.amp() * (this.level === 1 ? 0.3 : 1); },    // side views: no more than the existing vertical drift, so the shared horizon stays where it is
   apply(v) { if (v !== this.view || (!this.ox && !this.oy)) return; cam.heading += this.ox / pxPerDeg; cam.dy += this.oy; },
   applyUp(v) { if (v !== this.view || (!this.ox && !this.oy)) return 0; cam.heading += clamp(this.ox / pxPerDeg / clamp(Math.cos(cam.alt * RAD), 0.35, 1), -4, 4); return this.oy; },
+  zoomPass() {                                                      // a rare, brief push-in: the finished frame is copied once and drawn back a little larger about a point near the subject (only while zoomed; nothing is rebuilt)
+    if (this.z <= 1.002 || Director.state !== 'idle') return;
+    const sc = Director.scratch.ctx, z = this.z, fx = clamp(this.fx, 0.2 * W, 0.8 * W), fy = clamp(this.fy, 0.2 * H, 0.8 * H);
+    sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalCompositeOperation = 'copy'; sc.drawImage(screenCv, 0, 0); sc.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.translate(fx, fy); ctx.scale(z, z); ctx.translate(-fx, -fy); ctx.drawImage(Director.scratch.cv, 0, 0); ctx.restore();
+  },
   targets(v, ms) {
     const out = [], add = t => { if (t) out.push(t); };
     if (v.id === 'north' || v.id === 'up') for (const a of Actors.list) if (a.attn && !a.done) add(a.attn(v));
@@ -5522,13 +5448,14 @@ const Attn = {
     for (const t of this.targets(v, ms)) {
       if (t.interest < this.MIN_INTEREST || (this.cool.get(t.key) || 0) > realT) continue;
       if (t.p != null && hash1(hashStr(t.key), 11) >= t.p) continue;
+      if (t.interest < this.FOCUS_INTEREST && t.moving === false) continue;                   // a glance is for something that moves
       if (t.x < 0.08 * W || t.x > 0.92 * W || t.y < 0.05 * H || t.y > 0.95 * H) continue;
       if (!best || t.interest > best.interest) best = t;
     }
     return best;
   },
   release(realT, fast) {
-    this.state = 'releasing'; this.fast = fast; this.hold = realT + (fast ? 0 : 1.2); this.cool.set(this.key, realT + this.COOL_S);
+    this.state = 'releasing'; this.fast = fast; this.hold = realT + (fast ? 0 : 1.2); this.cool.set(this.key, realT + (this.level === 1 ? this.GLANCE_COOL_S : this.COOL_S)); this.zt = 1;
     if (this.cool.size > 60) for (const [k, u] of this.cool) if (u < realT) this.cool.delete(k);
   },
   update(dt, realT, ms) {                                           // once a frame, after the camera, with the main view set
@@ -5538,10 +5465,12 @@ const Attn = {
       if (!ok || realT < this.restUntil || realT < this.nextLook) return;
       this.nextLook = realT + 0.5;
       const b = this.pick(v, ms, realT); if (!b) return;
-      this.state = 'orienting'; this.view = v; this.key = b.key; this.t0 = realT; this.tEnd = realT + clamp(b.expectedDuration, 8, 75);
-      this.hold = realT + 0.8 + 1.4 * hash1(Math.floor(realT), 3); this.lost = 0; this.wx = null; this.speed = 0; this.fast = false;
+      this.level = b.focus || b.interest >= this.FOCUS_INTEREST ? 2 : 1; this.zamt = this.level === 2 ? clamp(0.05 + 0.1 * (b.interest - 0.6) / 0.4, 0.05, 0.15) : 0; this.fx = cx; this.fy = 0.5 * H;
+      this.state = 'orienting'; this.view = v; this.key = b.key; this.t0 = realT; this.tEnd = realT + (this.level === 1 ? clamp(b.expectedDuration * 0.25, 5, 12) : clamp(b.expectedDuration, 8, 75));
+      this.hold = realT + (this.level === 1 ? 0.4 + 0.8 * hash1(Math.floor(realT), 3) : 0.8 + 1.4 * hash1(Math.floor(realT), 3)); this.lost = 0; this.wx = null; this.speed = 0; this.fast = false;
       return;
     }
+    if (D.state !== 'idle' || !ok) { this.z = this.zt = 1; }                                  // a turn, a storm or the dark hours: no zoom at all
     if (this.busy() && (!ok || v !== this.view)) this.release(realT, true);
     let vdx = 0, vdy = 0;
     if (this.busy()) {
@@ -5554,14 +5483,16 @@ const Attn = {
         this.wx = wxp; this.wy = wyp;
         if (this.state === 'orienting' && realT > this.t0 + 4) this.state = 'observing';
         else if (this.state !== 'orienting') this.state = this.speed > 0.02 * H ? 'following' : this.speed < 0.01 * H ? 'observing' : this.state;
+        if (this.level === 2 && v.id !== 'down' && realT > this.t0 + 2.5 && this.state !== 'orienting') { this.zt = 1 + this.zamt; const kf = Math.min(1, dt / 3); this.fx += (0.8 * tg.x + 0.2 * cx - this.fx) * kf; this.fy += (0.8 * tg.y + 0.2 * 0.5 * H - this.fy) * kf; }     // focused observation: ease the push-in about a point near the subject
         const ex = tg.x - cx, ey = tg.y - (v.id === 'up' ? 0.4 : 0.45) * H;
         let sx = Math.sign(ex) * Math.max(0, Math.abs(ex) - 0.1 * H), sy = Math.sign(ey) * Math.max(0, Math.abs(ey) - 0.08 * H);      // dead zone: a subject near the middle moves nothing
         const vmx = 0.02 * H, vmy = (v.id === 'up' ? 0.01 : 0.004) * H;                                  // slow: a subject faster than this simply drifts off-frame
-        vdx = clamp(sx * 0.3, -vmx, vmx); vdy = clamp(-sy * 0.3, -vmy, vmy);
+        const lv = this.level === 1 ? 0.5 : 1; vdx = clamp(sx * 0.3, -vmx * lv, vmx * lv); vdy = clamp(-sy * 0.3, -vmy * lv, vmy * lv);
       }
     }
     if (this.state === 'releasing' && realT >= this.hold) this.state = 'returning';
     if (this.state === 'returning') { vdx = -this.ox * 0.35; vdy = -this.oy * 0.35; }
+    this.z += clamp((this.zt - this.z) * Math.min(1, dt / (this.zt > this.z ? 5 : 6)), -0.02 * dt, 0.012 * dt); if (this.z < 1.0005 && this.zt === 1) this.z = 1;      // slow, speed-limited easing both ways
     const k = Math.min(1, dt / (this.fast ? 1 : 2.5));              // damped: the velocity eases toward what is wanted, so there is no sudden start or stop
     this.vx += (vdx - this.vx) * k; this.vy += (vdy - this.vy) * k;
     this.ox += this.vx * dt; this.oy += this.vy * dt;
@@ -5569,7 +5500,7 @@ const Attn = {
     if (Math.abs(this.ox) > mx) { this.ox = Math.sign(this.ox) * mx; this.vx = 0; }
     if (Math.abs(this.oy) > my) { this.oy = Math.sign(this.oy) * my; this.vy = 0; }
     if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3) {
-      this.reset(); this.restUntil = realT + 40 + 50 * hash1(Math.floor(realT), 5);                // back at rest: stay idle for a good while
+      const h5 = hash1(Math.floor(realT), 5), rest = this.level === 1 ? 12 + 18 * h5 : 40 + 50 * h5; this.reset(); this.restUntil = realT + rest;                // back at rest: a glance is followed by a short pause, a focused look by a long one
     }
   },
 };
@@ -5627,7 +5558,7 @@ Object.assign(Director, {
     if (Actors.list.some(a => a.kind === 'santa' && !a.done)) { add('north', 8, 'Santa'); add('up', 9 * smooth(0.1, 0.4, L.starVis), 'Santa'); }
     const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
     if (wild || soon) add('north', wild ? 6 : 4, 'wildlife');
-    for (const f of Fauna.list) if (!f.done) add(f.view, f.kind === 'owlW' || f.kind === 'deerS' ? 5 : 3, 'wildlife');
+    for (const f of Fauna.list) if (!f.done) add(f.view, f.kind === 'owlW' ? 5 : 3, 'wildlife');
     for (const z of ['north', 'west', 'south']) { const n = Wild.count(z); if (n) add(z, Math.min(4, 1.6 * n), 'deer'); }
     if (S.events.some(e => e.kind === 'train' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 4, 'freight train');
     if (S.events.some(e => e.kind === 'bus' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 3, 'school bus');
@@ -5650,7 +5581,7 @@ Object.assign(Director, {
     }
     for (const e of S.events) {                                                                                    // a scheduled event about to begin: be there first
       const v = this.EV_VIEW[e.kind]; if (!v || !this.views[v] || ms >= e.start || ms < e.start - this.leadMs(e, this.cur ? this.cur.id : 'north')) continue;
-      if (['raven', 'hawk', 'deerS', 'owlW', 'deer', 'owl', 'eagle', 'swans'].includes(e.kind) && (wx.intensity > 0.55 || wx.thunder || wx.fog > 0.6 || wx.wind > 25)) continue;     // wildlife stays home in storms
+      if (['raven', 'hawk', 'owlW', 'owl', 'eagle', 'swans'].includes(e.kind) && (wx.intensity > 0.55 || wx.thunder || wx.fog > 0.6 || wx.wind > 25)) continue;     // wildlife stays home in storms
       if (e.kind === 'logtruck' && 0.5 > hash1(hashStr(e.id), 9)) continue;                                        // trucks are routine: only some are worth turning for
       add(v, e.kind === 'santa' ? 9 : e.kind === 'train' ? 7 : 6, 'about to begin: ' + e.kind);      // the sleigh is exceptional: arrive before it does (it crosses in ~32 s)
     }
@@ -5836,7 +5767,6 @@ function updateWorld(ms, realT, dt) {
   if (S.night.black <= 0.995) for (const e of S.events) {                  // nothing spawns while fully dark (invisible); ids are not spent, so dawn-time events still start
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
     if (e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') continue;        // east-view routines are drawn straight from the plan
-    if (e.kind === 'deer' || e.kind === 'deerS') { S.spawned.add(e.id); continue; }                                  // deer are individuals now (Wild), not scheduled visitors
     if (Fauna.kinds.has(e.kind)) { S.spawned.add(e.id); Fauna.spawn(e); continue; }
     if (e.kind === 'fireball') { if (L.starVis > 0.2) Sky.spawnMeteor(true); S.spawned.add(e.id); continue; }
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
@@ -5846,7 +5776,6 @@ function updateWorld(ms, realT, dt) {
   }
 }
 function makeActor(kind, seed, endMs, durMs) {
-  if (kind === 'deer') return new DeerGroup(seed, endMs);
   if (kind === 'owl') return new Owl(seed, endMs);
   if (kind === 'eagle') return new Eagle(seed, durMs);
   if (kind === 'swans') return new Swans(seed, endMs);
@@ -5920,7 +5849,7 @@ function frameBody(now) {
   SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms); Wild.update(dt, ms);
 
   const black = S.night.black;
-  if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); drawOverlay(); }
+  if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); Attn.zoomPass(); drawOverlay(); }
   if (S.night.dim < 1 || black > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(1 - S.night.dim * (1 - black))})`; ctx.fillRect(0, 0, W, H); }
   if (black > 0.05 && S.wx.cover < 0.7) main.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
   drawDebug();
