@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North composition implemented (headless-verified, owner visual acceptance pending); P1-07, P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North and P1-07 East recomposition implemented (headless-verified, owner visual acceptance pending); P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -99,7 +99,7 @@ Shared species silhouettes, irregular foliage, organic placement, appropriate sn
 | P1-05A | Implemented-unverified (real GitHub Pages + owner PCs pending) | see handoff |
 | P1-05B | Implemented-unverified (needs real weak-PC run) | see handoff |
 | P1-06 | Implemented-unverified (owner visual/TV) | see handoff |
-| P1-07 | Audited; 1 defect fixed; owner direction needed | see handoff |
+| P1-07 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-08 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-09 | West defect fixed; rest audited, owner direction needed | see handoff |
 | P1-09A | Audited; no change (owner acceptance needed) | see handoff |
@@ -356,4 +356,29 @@ Storage/migration/release safety: no storage keys, params or timers added. Relea
 Visual/device checks outstanding: owner approval at couch distance of cabin size/position, headland shape, dock proportions, reflection strength; transition at normal speed; real-PC timing; no wildlife was added at the headland (deer still use the left spit); no fish rise/mist/roof shed added; Phase 2 hooks only (geometry is seed-free constants, windows/occupancy are day-seeded, nothing persisted).
 Decision/trade-off/blocker: reflection mirrors only standing objects about the cabin foot line (physically a roof/chimney/tree-crown reflection, small by design because the cabin sits ~0.05 H inland). Footprints/cleared-path activity not implemented (needs ground history).
 Next authorized item: owner review of North; then P1-07/P1-09 art direction.
+```
+
+### Handoff — P1-09 West defect fix (2026-12-05, from owner screenshot)
+```text
+ID/subtask:   West mid-ridge "jagged pale shapes" in heavy snow.  Status: fixed, headless-verified; owner re-check pending.
+Cause: West.paint_mid snow chutes drew hard-edged pale triangles, and the gap logic `continue`d past tree placement, leaving a bare stretch of ridge with lone triangles (read as a toothed box in haze).
+Change: chutes are now narrow gradient streaks that fade at the tip; gap samples draw normal trees. index.html only (+ sw.js VERSION p1-08-2). Repro: ?view=west&hour=13&weather=heavysnow before/after stills; clear-weather still checked; north/west/east smoke render, no script errors.
+East "dark upright shape" check: bottom-left object is a small snow-capped conifer in front of a fence, not a figure (checked at 1894x953; owner window was a different size).
+Not done: P1-07 East B items, rest of P1-09, P1-09A, P1-10; owner visual acceptance; real-PC timing.
+Next authorized item: owner choice (East town density / West+South extras / headland wildlife).
+```
+
+### Handoff — P1-07 (2026-12-05)
+```text
+ID/subtask:   P1-07 East logging valley recomposition.  Status: implemented, headless-verified only; NOT accepted.
+Baseline/version + files/functions changed: index.html only (+ sw.js VERSION p1-07-1, offline-test literal). Pre-change copy kept outside the repo; git HEAD is the rollback.
+  Composition: EZ 1.5->1.0 and ETS/MS 1.4->1.0 (the town had been scaled up so it read from the couch; the brief wants it smaller); EAST_CAS Cascade peaks raised/widened (peaks reach ~0.12 H, was ~0.31) and G.far layer top lifted to 0.08 H (peaks were clipped); new East.paint_near (cached): diagonal hillside (eSlopeY: high at left, falling to the right), drift shadows, dry grass, red-osier/willow, half-buried rocks, fallen limb; paint_valley: conifer stands (8 stands, kept clear of hwy/rail/river/buildings); E_RIVER re-pointed to wind. Near trees: 4 (a left cluster 0.6/0.36/0.2 H + one 0.27 H at right) instead of two ~1.0 H framing giants.
+  Removed: drawNearProps (rail fence, woodpile, parked logging truck, hill-tree wall), foreground boulder loop, G.hillTrees.
+  Night (drawNight/drawSkiLife/drawSkiLights): residential windows light on per-house staggered evening/morning schedules, every other streetlight lit, sign/diner/yard/mill/burner/lodge/ski-light halos 40-60% smaller and dimmer, Bavarian glow halved. Reused unchanged: all buildings, mill, trains, traffic, plumes, wildlife hooks, river/road/rail renderers, ridge/forest layers.
+Tests (Edge headless 1894x953): stills at noon, sunrise-ish 7.3h, overcast/heavy snow, sunset 16.3h, dusk 18h, late 21.2h moonlit; north/west/south/up/down smoke render; West->East half-turn at 50%; no script errors.
+Performance (stepped harness, JS main thread only, NOT FPS; 3 runs each): East p50 old->new: noon 0.8-0.9 -> 0.4-0.6 ms; heavy snow 1.5-1.8 -> 1.1-1.4; dusk 1.6-1.8 -> 1.1-1.2; train moment 1.0-1.4 -> 0.8-1.0. Canvas creations in the run 194-206 -> 186-194 (fewer big tree sprites).
+Storage/migration/release safety: no storage keys, params or timers added; sw VERSION bumped; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner approval of town scale, hillside, forest density, river look at couch distance; normal-speed turns. KNOWN: mid-turn W->E (through South) shows a hard vertical seam between East snow and South dry grass; it existed before (the giant framing trees hid it) and is now exposed - needs a soft edge or a ground-colour hand-off if not acceptable. Not done: road/rail still gentle diagonals (not strongly curved), buildings keep their old layout (rows along Front Street), no new buildings/vehicles/wildlife, no plow/school-bus changes, forest stands are static (no sway), mountains are still large smooth faces (no forest-covered lower slopes).
+Decision/trade-off/blocker: town is now deliberately small (about 0.65x previous); if too small at couch distance, raise ETS/MS to ~1.15 before touching geometry.
+Next authorized item: owner review of East and North; then West/South (P1-09).
 ```
