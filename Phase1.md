@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North and P1-07 East recomposition implemented (headless-verified, owner visual acceptance pending); P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09, P1-09A, P1-10 audited only; device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -101,7 +101,7 @@ Shared species silhouettes, irregular foliage, organic placement, appropriate sn
 | P1-06 | Implemented-unverified (owner visual/TV) | see handoff |
 | P1-07 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
 | P1-08 | Implemented (headless-verified); owner visual + real-PC checks pending | see handoff |
-| P1-09 | West defect fixed; rest audited, owner direction needed | see handoff |
+| P1-09 | South recomposed (headless-verified); West half, owner visual + real-PC checks pending | see handoff |
 | P1-09A | Audited; no change (owner acceptance needed) | see handoff |
 | P1-10 | Audited; no change (owner acceptance needed) | see handoff |
 | P1-11 | NOT PASSED: engineering items done; owner/TV/24h gates pending | see handoff |
@@ -381,4 +381,19 @@ Storage/migration/release safety: no storage keys, params or timers added; sw VE
 Visual/device checks outstanding: owner approval of town scale, hillside, forest density, river look at couch distance; normal-speed turns. KNOWN: mid-turn W->E (through South) shows a hard vertical seam between East snow and South dry grass; it existed before (the giant framing trees hid it) and is now exposed - needs a soft edge or a ground-colour hand-off if not acceptable. Not done: road/rail still gentle diagonals (not strongly curved), buildings keep their old layout (rows along Front Street), no new buildings/vehicles/wildlife, no plow/school-bus changes, forest stands are static (no sway), mountains are still large smooth faces (no forest-covered lower slopes).
 Decision/trade-off/blocker: town is now deliberately small (about 0.65x previous); if too small at couch distance, raise ETS/MS to ~1.15 before touching geometry.
 Next authorized item: owner review of East and North; then West/South (P1-09).
+```
+
+### Handoff — P1-09 (2026-12-05)
+```text
+ID/subtask:   P1-09 South winter rebuild ("The Open Country").  Status: South implemented, headless-verified only; NOT accepted. West half of P1-09 still audit-only (except the earlier chute fix).
+Baseline/version + files/functions changed: index.html only (+ sw.js VERSION p1-09-1, offline-test literal). Pre-change copy kept outside the repo; git HEAD is the rollback.
+  Terrain: sTerr (stepped mesa/escarpment profile), sFarY0/sFar2Y rebuilt (buttes), sMidY0 rolled more. paint_far: strata bands as short segments + erosion streaks + lee snow. paint_mid: dry draws (soft fading folds), ponderosa/juniper only in shelter (130 vs ~1100 triangles), sage, swells; paintRanch (ONE abandoned barn with caved roof, lean-to, broken corral and gate, old track, drifts; never lit). paint_slope: swells, wash, paintOutcrop (blocky strata mesa), fence traces, weathered limb, bunchgrass thinner on windward swells, sage + rabbitbrush, snow only in lee (lee() field) and scaled by groundCover; tufts take the tone of the ground.
+  Near trees: 4 symmetric giants -> one lone ponderosa off-centre + a young one + one at the left edge. Removed: far ranch lights (drawLights, Ambient.cabins call) because the ranch is abandoned.
+  Live: shadowMask (one cached 288x72 soft field) + drawShadows (2 drifting copies, wind-scaled, cover-gated); drawWind (3 gust bands, ~120 live tufts bending in a travelling wave, blowing snow); drawHerds/herd()/herdAnimal (deer every ~11 min, pronghorn every ~17, computed from S.ms alone: no stored state, no events, no ids, nothing to catch up; hidden in fog/storm/night). Reused unchanged: pineSprite, ribbonFill, S_TRAIL trail/cairn/sign, FoothillDeer close encounter, Fauna, Ground/groundCover, sky/cloud/squall systems.
+Tests (Edge headless 1894x953): stills at noon, golden hour, overcast, night (moon), wind weather, snow=0 and snow=1 pins, moment=deers close encounter, herd anatomy crop, East->South and South->West half-turns at 50%, smoke render of all six views: no script errors.
+Performance (stepped harness, JS main thread only, NOT FPS; 3 runs each): p50 old->new: clear noon 0.2-0.3 -> 0.5 ms (+~0.2: herd + shadow field), wind 0.2-0.4 -> 0.2-0.3, heavy snow 1.0 -> 0.9-1.1, night 0.3-0.6 -> 0.2-0.4. Canvas creations/MB per run slightly lower (182 vs 184, 223 vs 235 MB: fewer/lighter tree sprites).
+Storage/migration/release safety: no storage keys, params or timers added; herd() is stateless; sw VERSION bumped; offline test literal updated, not re-run.
+Visual/device checks outstanding: owner approval at couch distance of terrain variety, the mesa outcrop (still a bit banded/geometric), ranch size/readability, herd size, wind and shadow subtlety at real frame rate. East->South seam is now a soft feather (snow fading into dry grass) but still a visible colour change. Not done: coyotes, hawks/ravens/quail/jackrabbits in South, juniper variety beyond blobs, dust, frost on vegetation, distant precipitation, strata on the near wash banks, the far ridges are still very hazy/low-contrast, ponderosa clusters are static (no sway), no seasonal variants.
+Decision/trade-off/blocker: snow at snow=1 is patchy by design (never a blanket); if that reads too bare, raise the patch cap (22*cover) in paint_slope.
+Next authorized item: owner review of South/North/East; then the West half of P1-09, P1-09A, P1-10.
 ```
