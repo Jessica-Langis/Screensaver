@@ -483,3 +483,12 @@ Visual/device checks outstanding: night/rain/frost states of the new cave and mo
 Decision/trade-off/blocker: none.
 Next authorized item: owner review.
 ```
+
+```text
+ID/subtask:   P1-09 South refinement (owner brief)   Status: implemented-unverified (one headless still; extensive testing deferred at owner request)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-10), South only. New helpers South.ribbonIrr, snowPatch, rockBlock; paint_slope (narrow road with ragged edges, wheel ruts, grassy crown, clods; rolling contour swells; five shallow gullies G.gullies with lit lip and rills; terrain-following snow patches; faceted rocks with seat shadow; lobed sagebrush/rabbitbrush with woody stems and soil seat; seed heads in tufts; cairn and trail sign removed), paint_mid (rolling fold shading, snow patches that follow the folds, tufted ponderosa), paint_far (ridge-following snow), paintOutcrop (ledged contour, tilted sedimentary beds with seams, joints, spalls, talus, ledge snow), paintRanch (board texture, corrugated roof ribs, grime, seat shadow), pineSprite (plated bark, limbs that droop then sweep up, ragged tufts of long needles, broken snow clumps).
+Tests (environment, exact preview/fixture, actual result): Edge headless still view=south noon snow=0.6 only; no script errors. Perf: see summary.
+Storage/migration/release safety: none touched. Offline test literal updated, not re-run.
+Visual/device checks outstanding: night/dusk/storm; herds and wind overlay unchanged but not re-checked; pine tufts read slightly angular close up.
+Next authorized item: owner review.
+```
