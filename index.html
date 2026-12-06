@@ -562,8 +562,8 @@ const SKYK = [
   [90, { z: [38, 92, 178], u: [98, 148, 216], h: [178, 200, 226], g: [255, 246, 232], gs: 0.25, a: [0, 0, 0], as: 0 }],
 ];
 const AMBK = [[-90, [0.11, 0.13, 0.21]], [-18, [0.115, 0.135, 0.215]], [-12, [0.14, 0.16, 0.25]], [-6, [0.22, 0.24, 0.35]],
-  [-2, [0.38, 0.37, 0.47]], [2, [0.47, 0.46, 0.53]], [8, [0.53, 0.55, 0.62]], [20, [0.58, 0.62, 0.70]], [90, [0.62, 0.66, 0.74]]];
-const KEYK = [[-90, [0, 0, 0]], [-1.5, [0, 0, 0]], [0, [0.55, 0.22, 0.12]], [3, [0.62, 0.40, 0.25]], [8, [0.62, 0.52, 0.42]],
+  [-2, [0.36, 0.35, 0.48]], [2, [0.45, 0.44, 0.54]], [8, [0.53, 0.55, 0.62]], [20, [0.58, 0.62, 0.70]], [90, [0.62, 0.66, 0.74]]];
+const KEYK = [[-90, [0, 0, 0]], [-1.5, [0, 0, 0]], [0, [0.6, 0.2, 0.09]], [3, [0.66, 0.38, 0.19]], [8, [0.64, 0.52, 0.4]],
   [20, [0.62, 0.59, 0.54]], [90, [0.66, 0.64, 0.6]]];
 let L = null;
 function computeLight() {
@@ -579,11 +579,13 @@ function computeLight() {
   const fogCol = gray(h, 1.06);
   h = mix(h, fogCol, wx.fog * 0.75); u = mix(u, fogCol, wx.fog * 0.55); z = mix(z, fogCol, wx.fog * 0.3);
   let amb = addc(keyed(AMBK, alt), scl([0.07, 0.085, 0.13], moonUp * (1 - oc * 0.6)));
-  amb = scl(mix(amb, gray(amb, 1), oc * 0.6), 1 - 0.12 * oc - 0.1 * wx.intensity);
-  const keyDim = clamp(1 - 0.92 * oc - wx.fog * 0.5);
-  const key = scl(keyed(KEYK, alt), keyDim), keyHi = scl(keyed(KEYK, alt + 2.5), keyDim);
+  amb = scl(mix(amb, gray(amb, 1), oc * 0.4), 1 - 0.12 * oc - 0.1 * wx.intensity);            // cloud softens and cools the light but keeps some of its colour
+  const keyDim = clamp(1 - 0.86 * oc - wx.fog * 0.5), mk = smooth(-1, -6, alt) * smooth(0.05, 0.35, moonUp);
+  let key = scl(keyed(KEYK, alt), keyDim), keyHi = scl(keyed(KEYK, alt + 2.5), keyDim);
+  if (mk > 0.01) { const mc = scl([0.1, 0.125, 0.19], mk * (1 - oc)); key = addc(key, mc); keyHi = addc(keyHi, mc); }       // moonlit: a weak cool key, from the moon's own direction
   const rel = wrap180(S.sun.az - VIEW.heading) * RAD, ca = Math.cos(Math.max(alt, -3) * RAD);
-  const sunDir = [Math.sin(rel) * ca, -Math.cos(rel) * ca, Math.sin(Math.max(alt, 0) * RAD)];
+  let sunDir = [Math.sin(rel) * ca, -Math.cos(rel) * ca, Math.sin(Math.max(alt, 0) * RAD)];
+  if (mk > 0.01) { const rm = wrap180(S.moon.az - VIEW.heading) * RAD, cm = Math.cos(Math.max(S.moon.alt, 0) * RAD), md = [Math.sin(rm) * cm, -Math.cos(rm) * cm, Math.sin(Math.max(S.moon.alt, 3) * RAD)]; sunDir = sunDir.map((v, i) => lerp(v, md[i], mk)); }
   const hazeAmt = clamp(wx.cover * 0.2 + wx.fog * 0.9 + wx.intensity * 0.85);
   const haze = mix(h, gray(h, 1), 0.3);
   const glowStr = sk.gs * (1 - oc * 0.9), antiStr = sk.as * (1 - oc * 0.9);
@@ -613,12 +615,18 @@ const gShade = (bare, n, hi) => shade(gAlb(bare), n, hi);
 function shade(alb, n, hi) {
   const k = hi ? L.keyHi : L.key, s = L.sunDir;
   const d = Math.max(0, n[0] * s[0] + n[1] * s[1] + n[2] * Math.max(0.18, s[2]));
-  const sky = 0.6 + 0.4 * n[2];
+  const sky = 0.55 + (0.4 + 0.25 * L.oc) * n[2];                  // the sky dome lights tops more than sides, more so under cloud (form without a sun)
   const c = [alb[0] * (L.amb[0] * sky + k[0] * d), alb[1] * (L.amb[1] * sky + k[1] * d), alb[2] * (L.amb[2] * sky + k[2] * d)];
   const m = Math.max(c[0], c[1], c[2]);
   return m > 236 ? scl(c, 236 / m) : c;
 }
 const aer = (c, a) => mix(c, L.haze, clamp(a));
+function castShadow(c, x, y, w, h, a) {                              // a grounded shadow for something w wide and h tall standing at (x, y): thrown away from the sun (longer when it is low), soft and weaker under cloud, a tight dark seat underneath
+  const alt = Math.max(S.sun.alt, L.moonUp > 0.1 ? 8 : 0), len = h * clamp(0.45 / Math.tan(Math.max(alt, 6) * RAD), 0.25, 1.8), k = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.7 * L.oc), dx = -L.sunDir[0] * len, dy = -L.sunDir[1] * len * 0.22;
+  const al = a * (0.38 + 0.62 * k);
+  c.fillStyle = `rgba(14,20,34,${(al * 0.5).toFixed(3)})`; c.beginPath(); c.ellipse(x + dx * 0.5, y + dy * 0.5, w * 0.55 + Math.abs(dx) * 0.5, h * 0.05 + Math.abs(dy) * 0.5 + w * 0.04, 0, 0, TAU); c.fill();
+  c.fillStyle = `rgba(10,14,24,${al.toFixed(3)})`; c.beginPath(); c.ellipse(x, y, w * 0.5, w * 0.07, 0, 0, TAU); c.fill();
+}
 
 // ---------------------------------------------------------------- director (state and scoring live in the DIRECTOR section below)
 const Director = {
@@ -670,28 +678,27 @@ const nearEdge0 = lx => 0.888 + 0.014 * (fbm(lx * 2.3 + 5, 21, 3) - 0.5) * 2 - 0
 const nearEdge = lx => edgeBlend(lx, nearEdge0(lx), EDGE_NEAR, EDGE_NEAR);
 
 // ---- shared foliage: one drooping, scalloped bough mass (irregular silhouette, lit side, underside shade, partial snow load); every conifer sprite is built from these
-function boughMass(m, cx, cy, rw, rh, R, dark, lit, snow, s, load) {
-  const n = clamp(Math.round(rw * 2 / (rh * 0.8)), 3, 8), tips = [];
-  m.fillStyle = rgb(dark); m.beginPath(); m.moveTo(cx - rw, cy + rh * 0.2);
-  m.quadraticCurveTo(cx - rw * 0.5, cy - rh * (0.8 + R() * 0.35), cx + (R() - 0.5) * rw * 0.25, cy - rh * (1 + R() * 0.25));
-  m.quadraticCurveTo(cx + rw * 0.5, cy - rh * (0.8 + R() * 0.35), cx + rw, cy + rh * 0.2);
-  for (let k = 1; k <= n; k++) {                                       // drooping, uneven boughs: pointed tips with curved valleys between (not scallops)
-    const x1 = cx + rw - 2 * rw * k / n, xm = cx + rw - 2 * rw * (k - 0.5) / n + (R() - 0.5) * rw * 0.14, ty = cy + rh * (0.5 + R() * 0.95);
-    m.quadraticCurveTo(xm + (R() - 0.5) * rw * 0.08, cy + rh * (0.1 + R() * 0.25), xm, ty); tips.push([xm, ty]);
-    m.quadraticCurveTo(xm - rw / n * 0.1, cy + rh * (0.2 + R() * 0.3), x1, cy + rh * (0.02 + R() * 0.3));
+function boughMass(m, cx, cy, rw, rh, R, dark, lit, snow, s, load) {       // a limb group, not a lump: drooping branchlets from the middle, layered sprays of needles along them (lit on the sunward side), snow lying in broken runs on their upper sides
+  const det = clamp(rw / 40, 0.45, 1), nb = clamp(Math.round(rw * 2 / (rh * 1.2)) + ((R() * 2) | 0) - 1, 3, 7), cap = Math.max(1, rh * 0.05 * (0.6 + det * 0.5));
+  m.lineCap = 'round';
+  for (let k = 0; k < 3; k++) { m.fillStyle = rgb(dark, 0.5); m.beginPath(); m.ellipse(cx + (R() - 0.5) * rw * 0.7, cy + rh * (0.05 + 0.3 * R()), rw * (0.38 + 0.25 * R()), rh * (0.22 + 0.2 * R()), (R() - 0.5) * 0.3, 0, TAU); m.fill(); }       // the deep, shaded body of the limb group
+  const lim = [];
+  for (let b = 0; b < nb; b++) {
+    const u = (b + 0.3 + 0.4 * R()) / nb * 2 - 1, au = Math.abs(u), ex = cx + u * rw * (0.85 + 0.25 * R()), ey = cy + rh * (0.0 + 0.85 * Math.pow(au, 1.1) + 0.35 * R()) - rh * 0.15 * (1 - au), sx = cx + (R() - 0.5) * rw * 0.2, sy = cy - rh * (0.25 + 0.3 * R()), qx = (sx + ex) / 2 + (R() - 0.5) * rw * 0.1, qy = Math.min(sy, ey) - rh * (0.1 + 0.2 * R());
+    lim.push([sx, sy, qx, qy, ex, ey]);
+    m.strokeStyle = rgb(dark, 0.85); m.lineWidth = cap * 1.4; m.beginPath(); m.moveTo(sx, sy); m.quadraticCurveTo(qx, qy, ex, ey); m.stroke();
+    for (const t of [0.5, 0.78, 1]) {                                                         // sprays of needles along the branchlet, fanning out and drooping
+      const px = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * qx + t * t * ex, py = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * qy + t * t * ey, len = rh * (0.55 + 0.45 * R()) * (t === 1 ? 1.15 : 0.9), n = Math.round((6 + 7 * R()) * clamp(rw / 60, 0.45, 2.8)), face = u >= 0 ? 1 : -1;
+      for (let q = 0; q < n; q++) { const a = PI / 2 + face * (0.15 + 0.9 * R()) + (R() - 0.5) * 0.7, l = len * (0.55 + 0.6 * R()), sunny = (face * s > 0) !== (R() < 0.3);
+        m.strokeStyle = rgb(sunny ? lit : dark, 0.45 + 0.4 * R()); m.lineWidth = cap * (1 + det * 0.4); m.beginPath(); m.moveTo(px, py); m.lineTo(px + Math.cos(a) * l * 1.1, py + Math.sin(a) * l * 0.9); m.stroke(); }
+    }
   }
-  m.closePath(); m.fill(); m.save(); m.clip();
-  m.fillStyle = rgb(lit, 0.5); m.beginPath(); m.ellipse(cx + s * rw * 0.25, cy - rh * 0.3, rw * 0.6, rh * 0.5, 0, 0, TAU); m.fill();
-  m.fillStyle = 'rgba(8,16,20,0.22)'; m.fillRect(cx - rw, cy + rh * 0.25, rw * 2, rh * 1.2);
-  m.lineCap = 'round'; m.lineWidth = Math.max(1, rh * 0.05);                // needle sprays fanning down and out
-  for (let q = 0; q < 14; q++) { const px = cx + (R() - 0.5) * rw * 1.8, py = cy - rh * 0.4 + R() * rh * 1.2, a = Math.PI / 2 + (px - cx) / rw * 0.7 + (R() - 0.5) * 0.5; m.strokeStyle = rgb(R() < 0.45 ? lit : dark, 0.5); m.beginPath(); m.moveTo(px, py); m.lineTo(px + Math.cos(a) * rh * 0.55, py + Math.sin(a) * rh * 0.55); m.stroke(); }
-  if (snow && load > 0.05) {                                              // snow lies in broken clumps on the upper boughs, heavier toward the middle, dripping off a few tips
-    m.fillStyle = rgb(snow, 0.93); const sx = cx + (R() - 0.5) * rw * 0.3, sw = rw * (0.45 + 0.5 * load), N = 8, up = [], dn = [];
-    for (let q = 0; q <= N; q++) { const u = q / N, x = sx - sw + 2 * sw * u, tp = cy - rh * 0.92 * (1 - Math.pow((x - cx) / rw, 2) * 0.85); up.push([x, tp]); dn.push([x, tp + rh * (0.12 + 0.34 * load) * Math.pow(Math.sin(u * PI), 0.6) * (0.4 + R() * 0.9)]); }
-    m.beginPath(); up.forEach((p, q) => q ? m.lineTo(p[0], p[1]) : m.moveTo(p[0], p[1])); for (let q = N; q >= 0; q--) m.lineTo(dn[q][0], dn[q][1]); m.closePath(); m.fill();
-    for (const t of tips) if (R() < 0.45 * load) { m.beginPath(); m.ellipse(t[0], t[1] - rh * 0.08, rw / n * 0.22, rh * 0.1, 0, 0, TAU); m.fill(); }
+  if (snow && load > 0.05) {                                                                   // snow rides the upper side of the limbs in runs and clumps, thicker toward the trunk, dripping off a few tips
+    m.strokeStyle = rgb(snow, 0.94); m.lineCap = 'round';
+    for (const [sx, sy, qx, qy, ex, ey] of lim) { if (R() > 0.35 + load * 0.7) continue; const t0 = 0.05 + 0.3 * R(), t1 = Math.min(1, t0 + 0.35 + 0.5 * R() * load);
+      for (let t = t0; t < t1; t += 0.11 + 0.08 * R()) { const px = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * qx + t * t * ex, py = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * qy + t * t * ey; m.lineWidth = Math.max(1, rh * (0.1 + 0.16 * load * R()) * (1 - t * 0.5)); m.beginPath(); m.moveTo(px - rw * 0.04, py - rh * 0.1); m.lineTo(px + rw * 0.05 * (R() + 0.4), py - rh * 0.1 + (R() - 0.3) * rh * 0.05); m.stroke(); }
+      if (R() < 0.4 * load) { m.fillStyle = rgb(snow, 0.9); m.beginPath(); m.ellipse(ex, ey - rh * 0.05, rw * 0.06, rh * 0.09, 0, 0, TAU); m.fill(); } }
   }
-  m.restore();
 }
 
 // ---- shared scene builders (used by the north and west views)
@@ -912,6 +919,7 @@ const North = {
     const G = this.G, f = G.far, a = 0.22 + L.hazeAmt * 0.75;
     let fL = aer(shade(SNOW, [-0.8, 0.25, 0.55], true), a), fR = aer(shade(SNOW, [0.8, 0.25, 0.55], true), a);
     if (relLum(fL) < relLum(fR)) fL = mix(fL, aer(scl(mulc(fL, [0.9, 0.94, 1.06]), 0.9), a), 0.6); else fR = mix(fR, aer(scl(mulc(fR, [0.9, 0.94, 1.06]), 0.9), a), 0.6);
+    fR = mix(fR, fL, 0.3);                                                                       // the shaded planes sit closer to the lit ones: softer edges between them
     const rock = aer(shade([62, 66, 78], [0, 0.6, 0.8], true), a * 0.9 + 0.05), forest = aer(shade([34, 50, 54], [0, 0.6, 0.8]), a + 0.08);
     c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath();
     c.fillStyle = rgb(fL); c.fill();
@@ -921,7 +929,8 @@ const North = {
     f.faces.forEach(poly);
     { const pts = f.pts, top = Math.min(...pts.map(q => q[1]));                                // exposed rock below a ragged snowline; snow tongues run down the gullies, ribs follow the spurs
       c.beginPath(); c.moveTo(pts[0][0], G.yW + 8);
-      for (const q of pts) { const lx = (q[0] - G.LW / 2) / H, rid = 1 - Math.abs(2 * fbm(lx * 13 + 3, 77, 4) - 1); c.lineTo(q[0], q[1] + (0.035 + 0.17 * Math.pow(rid, 2.4) + 0.05 * fbm(lx * 5, 78, 3)) * H); }
+      const sl0 = pts.map(q => { const lx = (q[0] - G.LW / 2) / H, rid = 1 - Math.abs(2 * fbm(lx * 13 + 3, 77, 4) - 1); return q[1] + (0.04 + 0.11 * Math.pow(rid, 1.5) + 0.05 * fbm(lx * 5, 78, 3)) * H; });        // the snowline wanders with the ground and is smoothed, so no ragged vertical strips
+      pts.forEach((q, i) => { let a = 0, k = 0; for (let j = Math.max(0, i - 6); j <= Math.min(pts.length - 1, i + 6); j++) { a += sl0[j]; k++; } c.lineTo(q[0], a / k); });
       c.lineTo(G.LW, G.yW + 8); c.closePath(); const rg = c.createLinearGradient(0, top, 0, 0.58 * H); rg.addColorStop(0, rgb(mix(rock, fL, 0.35), 0.62)); rg.addColorStop(1, rgb(rock, 0.3)); c.fillStyle = rg; c.fill();
       const Rb = mulberry32(77), yAt = x => pts[clamp(Math.round((x + G.step) / G.step), 0, pts.length - 1)][1];       // connected buttresses and couloirs: tapered wedges running diagonally down from the ridge, shaded on one side and lit on the other
       for (const si of f.summits) { const sx = pts[si][0];
@@ -1230,12 +1239,12 @@ const North = {
   coniferSprite(h, w, seed, aerial) {                              // Douglas / subalpine fir: tapered trunk, overlapping drooping boughs, irregular crown, varied snow load
     const pad = w * 0.15, c = mk(w + pad * 2, h + pad), m = c.getContext('2d'), R = mulberry32(seed * 7919 + 1), x = c.width / 2, base = h + pad * 0.6;
     const needle = aer(shade([24, 42, 34], [0, 0.7, 0.7]), aerial), needleLit = aer(shade([40, 66, 50], [0.6, 0.6, 0.5]), aerial);
-    const snow = S.look.snowTrees ? aer(gShade([24, 42, 34], [0, 0.4, 0.92]), aerial) : null, s = L.sunDir[0] >= 0 ? 1 : -1, load = 0.25 + R() * 0.75, lean = (R() - 0.5) * w * 0.08;
-    m.fillStyle = 'rgba(14,22,34,0.26)'; m.beginPath(); m.ellipse(x + s * -w * 0.1, base + w * 0.01, w * 0.3, w * 0.045, 0, 0, TAU); m.fill();      // contact shadow
+    const snow = S.look.snowTrees ? aer(gShade([24, 42, 34], [0, 0.4, 0.92]), aerial) : null, s = L.sunDir[0] >= 0 ? 1 : -1, load = 0.25 + R() * 0.75, lean = (R() - 0.5) * w * 0.08, bias = (R() - 0.5) * 0.9;
+    { const sl = 1 - smooth(4, 40, S.sun.alt), kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc); m.fillStyle = `rgba(14,22,34,${(0.16 + 0.2 * kk).toFixed(2)})`; m.beginPath(); m.ellipse(x - s * w * (0.1 + 0.4 * sl * kk), base + w * 0.012, w * (0.3 + 0.3 * sl * kk), w * 0.045, 0, 0, TAU); m.fill(); }      // contact shadow, thrown away from the sun
     m.fillStyle = rgb(shade([58, 44, 36], [0, 0.8, 0.5])); m.beginPath(); m.moveTo(x - w * 0.05, base); m.lineTo(x - w * 0.016 + lean, base - h * 0.4); m.lineTo(x + w * 0.016 + lean, base - h * 0.4); m.lineTo(x + w * 0.05, base); m.closePath(); m.fill();
     const tiers = clamp(Math.round(clamp(h / H / 0.07, 6, 12)) + ((R() * 3) | 0) - 1, 6, 13);
     for (let i = 0; i < tiers; i++) {
-      const f = i / tiers, yb = base - h * 0.06 - h * 0.9 * f, th = h * 0.9 / tiers * 1.9, hw = w * 0.5 * Math.pow(1 - f, 0.85) * (0.8 + R() * 0.35) + w * 0.04, cx0 = x + lean * f + (R() - 0.5) * hw * 0.12;
+      const f = i / tiers, yb = base - h * 0.06 - h * 0.9 * f + (R() - 0.5) * h * 0.02, th = h * 0.9 / tiers * (1.7 + 0.5 * R()), hw = w * 0.5 * Math.pow(1 - f, 0.85) * (0.7 + R() * 0.5) + w * 0.04, cx0 = x + lean * f + bias * hw * 0.4 + (R() - 0.5) * hw * 0.3;
       boughMass(m, cx0, yb - th * 0.42, hw, th * 0.55, R, needle, needleLit, snow, s, load * (0.6 + R() * 0.6));
       if (i < tiers - 1 && R() < 0.75) { const sd = R() < 0.5 ? -1 : 1; boughMass(m, cx0 + sd * hw * 0.62, yb - th * 0.28, hw * 0.5, th * 0.34, R, needle, needleLit, snow, s, load * 0.7); }
     }
@@ -1815,7 +1824,7 @@ Object.assign(Up, {
 
   // ---------------------------------------------------------------- layered clouds
   FORMS: [['cell', 5, 448, 280, 2.0, 0.55, -14], ['deck', 6, 448, 262, 2.6, 1, 0], ['scud', 5, 288, 124, 1.1, 2.6, 6]],
-  FORM_A: { cell: 0.9, deck: 0.7, scud: 0.72 },
+  FORM_A: { cell: 0.9, deck: 0.38, scud: 0.72 },
   noiseTex() {                                                       // one shared 256x256 tileable fractal noise; every cloud formation samples it differently
     if (this._nz) return this._nz; const N = 256, T = new Float32Array(N * N), R = mulberry32(8675309);
     for (let o = 0, n = 6, amp = 0.5, tot = 0; o < 5; o++, n *= 2, amp *= 0.5) {
@@ -1847,10 +1856,10 @@ Object.assign(Up, {
     let lo, hi, puffs = null; const y0 = 0.66 * h;
     if (kind === 'cell') { puffs = []; for (let i = 0; i < 9; i++) { const px = (0.5 + (R() + R() - 1) * 0.4) * w, cen = 1 - Math.abs(px / w - 0.5) * 2, r = h * (0.05 + 0.2 * cen * (0.3 + 0.7 * R()) + 0.03 * R()); puffs.push([px, y0 - r * (0.3 + 0.55 * R()) - h * 0.12 * cen * R() * R(), r]); }
       for (let i = 0; i < 30; i++) { const b = puffs[(R() * 9) | 0], a = -PI * (0.05 + 0.9 * R()), r = b[2] * (0.22 + 0.3 * R()); puffs.push([b[0] + Math.cos(a) * b[2] * 0.88, b[1] + Math.sin(a) * b[2] * 0.82, r]); } }   // a cumulus: heaped billows, tallest at the middle, a flattened base
-    if (kind === 'deck') { lo = 0.34; hi = 0.62; } else if (kind === 'cell') { lo = 0.1; hi = 0.3; } else { lo = 0.5; hi = 0.72; }
+    if (kind === 'deck') { lo = 0.38; hi = 0.58; } else if (kind === 'cell') { lo = 0.1; hi = 0.3; } else { lo = 0.5; hi = 0.72; }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const u = x / w, v = y / h; let d;
-      if (kind === 'deck') d = 0.62 * nz(u * 38, v * 66, o[0], o[1]) + 0.38 * nz(u * 120, v * 200, o[2], o[3]) + 0.06;       // streaky along the wind
+      if (kind === 'deck') d = 0.4 * nz(u * 34, v * 40, o[0], o[1]) + 0.3 * nz(u * 80, v * 90, o[2], o[3]) + 0.2 * nz(u * 160, v * 120, o[4], o[5]) + 0.1 * nz(u * 38, v * 70, o[1], o[3]) + 0.04;       // billowy, with a little streaking along the wind (not a smear)
       else if (kind === 'cell') { const X = x + (nz(u * 36, v * 36, o[0], o[1]) - 0.5) * h * 0.1, Y = y + (nz(u * 36, v * 36, o[2], o[3]) - 0.5) * h * 0.1; d = 0; for (const q of puffs) { const t = Math.max(0, 1 - Math.pow(Math.hypot(X - q[0], Y - q[1]) / (q[2] * 1.25), 2)); d += t * t; } d = d / (1 + 0.35 * d) + (nz(u * 90, v * 90, o[4], o[5]) - 0.5) * 0.3 + (nz(u * 220, v * 220, o[0], o[3]) - 0.5) * 0.14; d *= sm(y0 + 0.05 * h - y, 0, 0.07 * h); }
       else if (kind === 'cell_old') { const a = (u * cols + (nz(u * 50, v * 50, o[0], o[1]) - 0.5) * 2.2) * TAU, b = (v * rows + (nz(u * 50, v * 50, o[2], o[3]) - 0.5) * 2.2) * TAU; d = 0.3 * Math.pow((Math.sin(a) + 1) * (Math.sin(b) + 1) / 4, 0.8) + 0.55 * nz(u * 58, v * 46, o[4], o[5]) + 0.2 * nz(u * 170, v * 150, o[0], o[3]) - 0.06; }
       else d = 0.55 * nz(u * 70, v * 160, o[0], o[1]) + 0.45 * nz(u * 190, v * 400, o[2], o[3]);
@@ -1874,34 +1883,41 @@ Object.assign(Up, {
     s.drawImage(f.core, 0, 0); s.globalCompositeOperation = 'source-in'; s.fillStyle = rgb(dark); s.fillRect(0, 0, f.w, f.h); s.globalCompositeOperation = 'source-over';
     t.globalCompositeOperation = 'source-atop'; t.drawImage(this.scr2, 0, 0, f.w, f.h, 0, 0, f.w, f.h); t.globalCompositeOperation = 'source-over';
   },
-  buildSheet() { this.shW = 176; this.shH = Math.max(2, Math.round(176 * H / W)); this.sheet = mk(this.shW, this.shH); this.shC = this.sheet.getContext('2d'); this.shD = new Float32Array(this.shW * this.shH); this.shV = new Float32Array(this.shW * this.shH); this.shT = new Float32Array(this.shW * this.shH); this.shI = this.shC.createImageData(this.shW, this.shH); this.shOx = this.shOy = 0; this.shPsi = 0; this.shN = 0; },
+  buildSheet() { this.shW = 320; this.shH = Math.max(2, Math.round(320 * H / W)); this.sheet = mk(this.shW, this.shH); this.shC = this.sheet.getContext('2d'); this.shD = new Float32Array(this.shW * this.shH); this.shV = new Float32Array(this.shW * this.shH); this.shT = new Float32Array(this.shW * this.shH); this.shS = new Float32Array(this.shW * this.shH); this.shB = new Float32Array(this.shW * this.shH); this.shI = this.shC.createImageData(this.shW, this.shH); this.shOx = this.shOy = 0; this.shPsi = 0; this.shN = 0; this.shInit = false; },
   sheetA() { return smooth(0.3, 0.55, S.wx.cover); },
-  updateSheet() {                                                    // the base layer, at low resolution: every pixel is unprojected through the real camera onto a cloud plane, so the sheet runs to the horizon in true perspective
+  updateSheet(step) {                                                    // the base layer, at low resolution: every pixel is unprojected through the real camera onto a cloud plane, so the sheet runs to the horizon in true perspective
     const w = this.shW, h = this.shH, T = this.noiseTex(), B = BASIS, R2 = 2 * RSKY, kx = W / w, ky = H / h, c = S.wx.cover, oc = L.oc, D = this.shD, id = this.shI.data;
     const thr = lerp(0.74, 0.3, smooth(0.3, 0.95, c)), lo = thr, hi = thr + 0.2, streets = smooth(0.22, 0.5, c) * (1 - smooth(0.68, 0.9, c)) * 0.75, ox = this.shOx, oy = this.shOy, ps = this.shPsi, cs = Math.cos(ps), sn = Math.sin(ps);
     const lift = q => mix(q, [240, 242, 250], 0.18 * oc), lit = lift(mix(L.cloudLit, L.cloudShade, 0.22)), dark = scl(mix(L.cloudShade, scl(L.cloudShade, 0.5), clamp(oc * 1.2)), 1);
     const sm = (x, a, b) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
     const nz = (x, y) => { x = x % 256; if (x < 0) x += 256; y = y % 256; if (y < 0) y += 256; const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, x1 = (x0 + 1) & 255, y1 = (y0 + 1) & 255;
       return (T[y0 * 256 + x0] * (1 - fx) + T[y0 * 256 + x1] * fx) * (1 - fy) + (T[y1 * 256 + x0] * (1 - fx) + T[y1 * 256 + x1] * fx) * fy; };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ev = S.ms / 1000, sv = S.sun.v, veilA = smooth(0.28, 0.6, c) * 0.5;                                  // ev: the fine detail slowly evolves while the broad masses drift
+    const rows = Math.ceil(h / 6), full = step === undefined, a0 = full ? 0 : step < 6 ? step * rows : 0, a1 = full ? h : step < 6 ? Math.min(h, (step + 1) * rows) : 0, b0 = full ? 0 : step >= 6 ? (step - 6) * rows : 0, b1 = full ? h : step >= 6 ? Math.min(h, (step - 5) * rows) : 0;       // the work is spread over twelve frames: six slices of the field, six of the shading
+    for (let y = a0; y < a1; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, X = ((x + 0.5) * kx - cx) / R2, Y = (SKY_CY - (y + 0.5) * ky) / R2, q = X * X + Y * Y, dd = (1 - q) / (1 + q), s = 2 / (1 + q), a = X * s, b = Y * s;
       const vz = b * B.u[2] + dd * B.f[2];
       if (vz < 0.12) { D[i] = -1; continue; }
-      const px = (a * B.r[0] + b * B.u[0] + dd * B.f[0]) / vz - ox, py = (a * B.r[1] + b * B.u[1] + dd * B.f[1]) / vz - oy;
-      const hf = sm(vz, 0.2, 0.55), w2 = 0.32 * hf, w3 = 0.18 * hf;                                    // fine detail only where the cloud plane is not compressed to nothing
-      let d = (0.5 + 0.5 * (1 - hf)) * nz(px * 26 + 31, py * 26 + 77) + w2 * nz(px * 70 + 5, py * 70 + 140) + w3 * nz(px * 170 + 90, py * 170 + 20);
+      const vx = a * B.r[0] + b * B.u[0] + dd * B.f[0], vy = a * B.r[1] + b * B.u[1] + dd * B.f[1], kz = 1.28 / (vz + 0.28), px = vx * kz - ox, py = vy * kz - oy;          // a gently flattened dome: texture stays readable toward the horizon instead of averaging to a flat grey ring
+      const hf = sm(vz, 0.08, 0.4), w2 = 0.32 * hf, w3 = 0.18 * hf;                                    // fine detail only where the cloud plane is not compressed to nothing
+      let d = (0.5 + 0.5 * (1 - hf)) * nz(px * 26 + 31, py * 26 + 77) + w2 * nz(px * 70 + 5 + ev * 0.05, py * 70 + 140 - ev * 0.035) + w3 * nz(px * 170 + 90 - ev * 0.04, py * 170 + 20 + ev * 0.03);
       const tl = nz(px * 4.5 + 200, py * 4.5 + 50) * 0.65 + nz(px * 11 + 20, py * 11 + 90) * 0.35; this.shT[i] = tl; d += (tl - 0.5) * 0.3 * hf;          // broad swells of thicker and thinner cloud
       if (streets > 0) { const wy = -px * sn + py * cs, n1 = nz(px * 40, py * 40), lane = Math.pow(0.5 + 0.5 * Math.sin((wy * 2.1 + (n1 - 0.5) * 1.6) * TAU), 0.8); d = lerp(d, lane * 0.6 + 0.4 * d, streets); }
       D[i] = d; this.shV[i] = sm(vz, 0.12, 0.85);
+      const dt0 = vx * sv[0] + vy * sv[1] + vz * sv[2], dt2 = dt0 > 0 ? dt0 * dt0 : 0; this.shS[i] = dt2 * dt2 * dt2;                         // how directly this part of the sky faces the sun
+      if (veilA > 0.01) { const qx = vx * kz * 0.62 - ox * 1.9, qy = vy * kz * 0.62 - oy * 1.9, dB = 0.65 * nz(qx * 20 + 11 + ev * 0.02, qy * 20 + 211) + 0.35 * nz(qx * 55 + 40, qy * 55 + 80 - ev * 0.03); this.shB[i] = sm(dB, 0.5, 0.78) * veilA * hf; } else this.shB[i] = 0;       // a thinner, higher veil on its own plane: slower perspective, faster drift
     }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    for (let y = b0; y < b1; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, j = i * 4, d = D[i];
       if (d < 0) { id[j + 3] = 0; continue; }
-      const vzk = this.shV[i], al = sm(d, lo, hi), dl = D[Math.max(0, y - 1) * w + Math.max(0, x - 1)], emb = dl < 0 ? 0 : (d - dl) * 5, dens = sm(d, lo + (hi - lo) * 0.7, hi + 0.25), sh = clamp(dens * 0.6 + emb * 0.6 - 0.05 + (this.shT[i] - 0.5) * 1.1 * vzk);
-      const ek = vzk, r0 = lit[0] + (dark[0] - lit[0]) * sh, r1 = lit[1] + (dark[1] - lit[1]) * sh, r2 = lit[2] + (dark[2] - lit[2]) * sh;
-      id[j] = L.h[0] + (r0 - L.h[0]) * ek; id[j + 1] = L.h[1] + (r1 - L.h[1]) * ek; id[j + 2] = L.h[2] + (r2 - L.h[2]) * ek; id[j + 3] = al * 235 * (0.5 + 0.5 * vzk) * Math.min(1, vzk * 2.5);
+      const vzk = this.shV[i], al = sm(d, lo, hi), dl = D[Math.max(0, y - 1) * w + Math.max(0, x - 1)], emb = dl < 0 ? 0 : (d - dl) * 5, dens = sm(d, lo + (hi - lo) * 0.7, hi + 0.25), sh = clamp(dens * 0.6 + emb * 0.95 - 0.05 + (this.shT[i] - 0.5) * 1.6 * vzk);
+      const ek = vzk, sk = this.shS[i] * (0.3 + 0.7 * (1 - dens)) * (1 - 0.5 * oc), bl = this.shB[i], wB = bl * (1 - al), alT = 1 - (1 - al) * (1 - bl);           // silver lining: thin edges and thin cloud glow toward the sun; the veil adds translucency
+      let r0 = lit[0] + (dark[0] - lit[0]) * sh, r1 = lit[1] + (dark[1] - lit[1]) * sh, r2 = lit[2] + (dark[2] - lit[2]) * sh;
+      r0 += (255 - r0) * sk * 0.6; r1 += (240 - r1) * sk * 0.55; r2 += (210 - r2) * sk * 0.45;
+      const mB = wB / (al + wB + 1e-3); r0 += (Math.min(255, lit[0] + 14) - r0) * mB; r1 += (Math.min(255, lit[1] + 14) - r1) * mB; r2 += (Math.min(255, lit[2] + 18) - r2) * mB;
+      id[j] = L.h[0] + (r0 - L.h[0]) * ek; id[j + 1] = L.h[1] + (r1 - L.h[1]) * ek; id[j + 2] = L.h[2] + (r2 - L.h[2]) * ek; id[j + 3] = alT * 235 * (0.5 + 0.5 * vzk) * Math.min(1, vzk * 2.5);
     }
-    this.shC.putImageData(this.shI, 0, 0);
+    if (full || step === 11) this.shC.putImageData(this.shI, 0, 0);
   },
   updateForms(dt) {
     const wx = S.wx, c = wx.cover, toward = (wx.windDir + 180) * RAD, spd0 = 0.0022 + 0.00085 * wx.wind;
@@ -1918,7 +1934,7 @@ Object.assign(Up, {
     if (this.sheetA() < 0.02 && sb < 0.03 && !this.forms.some(f => f.a > 0.01)) return;        // clear sky: nothing to composite
     cb.setTransform(1, 0, 0, 1, 0, 0); cb.globalCompositeOperation = 'source-over'; cb.globalAlpha = 1; cb.clearRect(0, 0, W, H);
     let n = 0; const shA = this.sheetA();
-    if (shA > 0.02) { if ((this.shN++ % 3) === 0) this.updateSheet(); cb.globalAlpha = shA * 0.85; cb.imageSmoothingEnabled = true; cb.drawImage(this.sheet, 0, 0, W, H); cb.globalAlpha = 1; n++; }
+    if (shA > 0.02) { if (!this.shInit) { this.updateSheet(); this.shInit = true; this.shN = 0; } else { this.updateSheet(this.shN); this.shN = (this.shN + 1) % 12; } cb.globalAlpha = shA * 0.85; cb.imageSmoothingEnabled = true; cb.drawImage(this.sheet, 0, 0, W, H); cb.globalAlpha = 1; n++; }
     for (const f of this.forms) {
       if (f.a < 0.01 || !f.ready) continue;
       const r = Math.hypot(f.x, f.y), a = f.a * f.k * (1 - smooth(2.2, 3.2, r)) * this.FORM_A[f.kind]; if (a < 0.01) continue;
@@ -2277,8 +2293,11 @@ const West = {
   camera: North.camera, coniferSprite: North.coniferSprite, refreshSome: North.refreshSome,
   refreshAll: North.refreshAll,
 
-  markDirty() { this.dirtyQueue = ['sky', 'far', 'mid', 'low', 'clouds', 'fore', 'trees']; },
-  refresh(name) { return name === 'trees' ? this.paintTrees() : North.refresh.call(this, name); },
+  markDirty() { this.nti = 0; this.dirtyQueue = ['sky', 'far', 'mid', 'low', 'clouds', 'fore', 'trees', 'ntrees']; },
+  refresh(name) {
+    if (name === 'ntrees') { const T = this.G.nearTrees; if (this.nti < T.length) { const t = T[this.nti++]; this.sprites['n' + t.s] = this.trunkSprite(t); } if (this.nti < T.length) this.dirtyQueue.unshift('ntrees'); return; }       // the big foreground trees are rich, so one per frame; the old ones stay on screen until each is replaced
+    return name === 'trees' ? this.paintTrees() : North.refresh.call(this, name);
+  },
 
   // A quiet trail in Cascade woodland: foreground trunks, roots, boulders and a trail; a wooded meadow slope; overlapping forested ridges in haze;
   // and one continuous granite range. Everything static is painted once into cached layers (seeded: no flicker); only tree sway is per-frame.
@@ -2309,19 +2328,22 @@ const West = {
       c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(lerp(x0, ex, 0.4), lerp(y0, ey, 0.5), ex - w * 0.5, ey); c.lineTo(ex + w * 0.5, ey); c.quadraticCurveTo(lerp(x0, ex, 0.55) + dir * w * 0.2, lerp(y0, ey, 0.45), x0, y0); c.closePath();
       const wg = c.createLinearGradient(x0, y0, ex, ey), wc = dir > 0 ? sh : snowL; wg.addColorStop(0, rgb(wc, dir > 0 ? 0.3 : 0.26)); wg.addColorStop(1, rgb(wc, 0)); c.fillStyle = wg; c.fill();
     }
-    for (let i = 0; i < n - 4; i += 2) {                            // faces turned away from the sun, in stepped facets
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 3], s = (y1 - y0) / (x1 - x0 || 1);
-      if (s > 0.3) { const d = (0.05 + 0.15 * noise1(i * 0.37, 9)) * H * Math.min(1, s / 1.4), dr = d * 0.28; poly([[x0, y0], [x1, y1], [x1 + dr, y1 + d], [x0 + dr * 0.6, y0 + d]], sh, 0.2); }
-    }
-    for (let i = 0; i < n - 3; i += 3) {                            // snow lying where the rock is gentle, just under the crest
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 3], s = (y1 - y0) / (x1 - x0 || 1);
-      if (Math.abs(s) < 1.3 && y0 < 0.5 * H) { const d = (0.012 + 0.04 * noise1(i * 0.21, 13)) * H; poly([[x0, y0], [x1, y1], [x1, y1 + d], [x0, y0 + d * 1.1]], s > 0 ? snowS : snowL, 0.95); }
+    {                                                                                          // snow: one mantle that follows the crest, thick on gentle ground and thin on steep rock, in unbroken runs lit or shaded with the slope
+      const av = (arr, i, r) => { let a = 0, k = 0; for (let q = Math.max(0, i - r); q <= Math.min(n - 1, i + r); q++) { a += arr[q]; k++; } return a / k; }, ys = pts.map(p => p[1]);
+      const sy = ys.map((_, i) => av(ys, i, 3)), sl = sy.map((_, i) => { const a = Math.max(0, i - 4), b = Math.min(n - 1, i + 4); return (sy[b] - sy[a]) / ((pts[b][0] - pts[a][0]) || 1); });
+      const th0 = sl.map((v, i) => sy[i] > 0.5 * H ? 0 : (0.008 + 0.06 * (1 - smooth(0.35, 1.5, Math.abs(v))) * (0.6 + 0.8 * noise1(i * 0.04, 13))) * H), th = th0.map((_, i) => av(th0, i, 8));
+      const mantle = (a, b, col, al, taper) => { if (b - a < 2) return; const wgt = k => taper ? smooth(0, 7, k - a) * smooth(0, 7, b - k) : 1;
+        const g = c.createLinearGradient(0, Math.min(...sy.slice(a, b + 1)), 0, Math.max(...sy.slice(a, b + 1).map((y, k) => y + th[a + k])) + 1); g.addColorStop(0, rgb(col, al)); g.addColorStop(0.65, rgb(col, al * 0.92)); g.addColorStop(1, rgb(col, 0));
+        c.fillStyle = g; c.beginPath(); c.moveTo(pts[a][0], pts[a][1]); for (let k = a; k <= b; k++) c.lineTo(pts[k][0], pts[k][1]); for (let k = b; k >= a; k--) c.lineTo(pts[k][0], sy[k] + th[k] * wgt(k) * (0.7 + 0.5 * noise1(k * 0.11, 17))); c.closePath(); c.fill(); };
+      mantle(0, n - 1, snowL, 0.97, false);                                                  // the lit mantle along the whole crest
+      let i0 = 0, sgn = sl[0] > 0 ? 1 : -1;
+      for (let i = 1; i < n; i++) { const d = sl[i] > 0.04 ? 1 : sl[i] < -0.04 ? -1 : sgn; if (d !== sgn || i === n - 1) { if (sgn > 0) mantle(i0, i, snowS, 0.8, true); i0 = i - 1; sgn = d; } }       // shaded where the ground faces away, fading out at each end (no vertical edges)
     }
     for (let k = 0; k < 26; k++) {                                  // snow-filled gullies running down the faces
       const i = 4 + Math.floor(R() * (n - 8)), [sx, sy] = pts[i]; if (sy > 0.5 * H) continue;
-      const len = (0.03 + R() * 0.06) * H, w0 = (0.003 + R() * 0.005) * H, bend = (R() - 0.5) * 0.03 * H, Lp = [], Rp = [], right = pts[Math.min(n - 1, i + 3)][1] > sy;
+      const len = (0.025 + R() * 0.045) * H, w0 = (0.003 + R() * 0.004) * H, bend = (R() - 0.5) * 0.03 * H, Lp = [], Rp = [], right = pts[Math.min(n - 1, i + 3)][1] > sy;
       for (let j = 0; j <= 8; j++) { const t = j / 8, x = sx + bend * Math.sin(t * PI) + t * 0.01 * H, y = sy + 0.008 * H + len * t, w = w0 * Math.sin(Math.min(1, t * 3 + 0.15) * PI / 2) * (1 - t * 0.5); Lp.push([x - w, y]); Rp.unshift([x + w, y]); }
-      poly(Lp.concat(Rp), right ? snowS : snowL, 0.9);
+      poly(Lp.concat(Rp), right ? snowS : snowL, 0.55);
     }
     const gr = c.createLinearGradient(0, 0.5 * H, 0, G.yW);          // forest and haze at the foot of the range
     gr.addColorStop(0, rgb(forest, 0)); gr.addColorStop(0.5, rgb(forest, 0.6)); gr.addColorStop(1, rgb(mix(forest, L.haze, 0.45), 0.95));
@@ -2390,12 +2412,11 @@ const West = {
 
   // ---------- sprites ----------
   paintTrees() {
-    const G = this.G; this.sprites = {};
+    const G = this.G, keep = {}; for (const k in this.sprites) if (k[0] === 'n') keep[k] = this.sprites[k]; this.sprites = keep;
     for (const v of G.spitTrees) {
       const h = v.h * H, w = v.w * H, seed = v.s * 7 + v.look * 101, ae = [0.08, 0.04, 0][v.cls];
       this.sprites['s' + v.s] = v.kind === 'pine' ? South.pineSprite.call(this, h, w, seed) : v.kind === 'larch' ? this.larchSprite(h, w, seed, ae) : v.kind === 'snag' ? this.deadSprite(h, w, seed, ae) : this.coniferSprite(h, w, seed, ae);
     }
-    for (const t of G.nearTrees) this.sprites['n' + t.s] = this.trunkSprite(t);
   },
   larchSprite(h, w, seed, ae) {                                    // western larch: a conifer with warm, tawny winter needles
     const sp = this.coniferSprite(h, w * 1.1, seed + 5, ae), m = sp.c.getContext('2d'); m.globalCompositeOperation = 'source-atop'; m.fillStyle = 'rgba(168,134,72,0.3)'; m.fillRect(0, 0, sp.c.width, sp.c.height); m.globalCompositeOperation = 'source-over'; return sp;
@@ -2425,15 +2446,16 @@ const West = {
     m.fillStyle = rgb(snow); m.beginPath(); m.ellipse(x - tw * 0.1, base + tw * 0.12, tw * 1.35, tw * 0.22, 0, PI, TAU); m.fill();          // drift around the foot
     const clump = (cx0, cy0, sz) => { for (let k = 0; k < 6; k++) { m.fillStyle = rgb(needle); m.beginPath(); m.ellipse(cx0 + (R() - 0.5) * sz * 1.5, cy0 + (R() - 0.5) * sz * 0.5, sz * (0.4 + R() * 0.3), sz * 0.22, 0, 0, TAU); m.fill(); }
       m.fillStyle = rgb(needleL, 0.45); m.beginPath(); m.ellipse(cx0 + sz * 0.2, cy0 - sz * 0.12, sz * 0.55, sz * 0.13, 0, 0, TAU); m.fill(); m.fillStyle = rgb(snow, 0.85); m.beginPath(); m.ellipse(cx0 - sz * 0.1, cy0 - sz * 0.24, sz * 0.5, sz * 0.09, 0, 0, TAU); m.fill(); };
-    const nb = pine ? 15 : 20, u0 = pine ? 0.34 : 0.14, sunS = L.sunDir[0] >= 0 ? 1 : -1;
+    const nb = pine ? 30 : 26, u0 = pine ? 0.2 : 0.12, sunS = L.sunDir[0] >= 0 ? 1 : -1;       // evergreens in winter: a full, lush crown, tapering to a leader, no bare upper trunk
     for (let i = 0; i < nb; i++) {                                   // limbs: curved, drooping (fir) or upswept (pine), each ending in a dense bough mass; lower limbs are shorter and sparser
-      const u = u0 + (0.97 - u0) * i / (nb - 1), side = i % 2 ? 1 : -1, reach = w * 0.5 * Math.pow(1 - (u - u0) / (1 - u0 + 0.05), 0.8) * (0.7 + 0.5 * R()), by = base - u * h, bx = xc(u) + side * reach;
+      const u = u0 + (0.985 - u0) * i / (nb - 1), side = i % 2 ? 1 : -1, reach = w * 0.52 * Math.pow(1 - (u - u0) / (1 - u0 + 0.04), 0.75) * (0.75 + 0.45 * R()), by = base - u * h, bx = xc(u) + side * reach;
       m.strokeStyle = rgb(barkD); m.lineCap = 'round'; m.lineWidth = Math.max(1.5, wd(u) * 0.45); m.beginPath(); m.moveTo(xc(u), by); m.quadraticCurveTo(xc(u) + side * reach * 0.5, by + (pine ? -h * 0.012 : h * 0.016), bx, by + (pine ? -h * 0.02 : h * 0.03)); m.stroke();
       const rw = Math.max(w * 0.07, reach * 0.8), rh = rw * (pine ? 0.42 : 0.5);
       boughMass(m, (xc(u) + bx) / 2 + side * rw * 0.2, by + (pine ? -h * 0.02 : h * 0.022), rw, rh, R, needle, needleL, snow, sunS, 0.3 + R() * 0.6);
-      if (R() < 0.5) boughMass(m, xc(u) + side * reach * 0.25, by + h * 0.012, rw * 0.7, rh * 0.8, R, needle, needleL, snow, sunS, 0.3 + R() * 0.5);
+      boughMass(m, xc(u) + side * reach * 0.22, by + h * 0.012, rw * 0.75, rh * 0.85, R, needle, needleL, snow, sunS, 0.3 + R() * 0.5);
+      boughMass(m, xc(u) - side * reach * 0.12, by + h * 0.006, rw * 0.6, rh * 0.8, R, needle, needleL, snow, sunS, 0.3 + R() * 0.5);          // fill on the far side and at the trunk so the crown is solid
     }
-    boughMass(m, xc(0.97), base - 0.98 * h, w * 0.12, w * 0.07, R, needle, needleL, snow, sunS, 0.5);
+    boughMass(m, xc(0.97), base - 0.97 * h, w * 0.14, w * 0.08, R, needle, needleL, snow, sunS, 0.5); boughMass(m, xc(0.93), base - 0.92 * h, w * 0.2, w * 0.1, R, needle, needleL, snow, sunS, 0.5); boughMass(m, xc(0.985), base - 0.99 * h, w * 0.08, w * 0.07, R, needle, needleL, snow, sunS, 0.4);
     return { c, ax: x, ay: base };
   },
 
@@ -2594,7 +2616,7 @@ function drawSceneWest(t, dt) {
     for (const tr of G.lowTrees) { const sp = V.sprites['s' + tr.v.s]; if (!sp) continue;
       if (tr.v.cls < 2) { ctx.drawImage(sp.c, Math.round(V.sx(tr.lx, pl) - sp.ax), Math.round(tr.base * H + cam.dy * pl - sp.ay)); continue; }         // far and middle trees stand still: a plain blit
       ctx.save(); ctx.translate(V.sx(tr.lx, pl), tr.base * H + cam.dy * pl); ctx.transform(1, 0, Math.sin(t * 0.6 + tr.ph) * sw * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); } }
-  Fauna.draw('west', t);
+  Fauna.draw('west', t); Wild.draw('west', t);
   V.drawBand(2, clamp(wx.fog * 0.55), dt);
   V.layer('fore', par.near);                                                               // the near bank: trail, boulders, a fallen log
   const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
@@ -3395,7 +3417,7 @@ const South = {
     for (let i = n; i >= 1; i--) c.quadraticCurveTo(bot[i][0] + w * 0.02, bot[i][1] + h * 0.15, (bot[i][0] + bot[i - 1][0]) / 2, (bot[i][1] + bot[i - 1][1]) / 2); c.closePath(); c.fill();
   },
   rockBlock(c, x, y, rx, ry, R, col, snowStyle, cover) {             // a faceted, weathered stone sitting in the ground: lit left, shaded right, a dark seat, a few cracks, snow only in its lee
-    c.fillStyle = 'rgba(20,16,10,0.3)'; c.beginPath(); c.ellipse(x + rx * 0.2, y + ry * 0.12, rx * 1.25, ry * 0.3, 0, 0, TAU); c.fill();
+    { const sgn = L.sunDir[0] >= 0 ? -1 : 1, sl = 1 - smooth(4, 40, S.sun.alt); c.fillStyle = 'rgba(20,16,10,0.32)'; c.beginPath(); c.ellipse(x + sgn * rx * (0.15 + 0.5 * sl), y + ry * 0.12, rx * (1.2 + 0.5 * sl), ry * 0.3, 0, 0, TAU); c.fill(); }
     const pts = [[x - rx * 1.05, y]]; for (let i = 1; i < 7; i++) { const a = PI + i / 7 * PI, k = 0.78 + 0.4 * R(); pts.push([x + Math.cos(a) * rx * k, y + Math.sin(a) * ry * 1.7 * k]); } pts.push([x + rx * 1.05, y]);
     c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fillStyle = rgb(col); c.fill();
     c.save(); c.clip(); c.fillStyle = 'rgba(255,240,215,0.16)'; c.fillRect(x - rx * 1.1, y - ry * 2, rx * 0.9, ry * 2.1); c.fillStyle = 'rgba(14,12,20,0.32)'; c.beginPath(); c.moveTo(x + rx * 0.15, y - ry * 1.8); c.lineTo(x + rx * 1.2, y - ry * 0.3); c.lineTo(x + rx * 1.2, y + ry * 0.2); c.lineTo(x - rx * 0.1, y + ry * 0.2); c.closePath(); c.fill();
@@ -3437,9 +3459,7 @@ const South = {
     c.beginPath(); c.moveTo(0, G.mid.y1); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.mid.y1); c.closePath();
     const gr = c.createLinearGradient(0, 0.55 * H, 0, 0.76 * H); gr.addColorStop(0, rgb(gold)); gr.addColorStop(0.55, rgb(mix(gold, olive, 0.6))); gr.addColorStop(1, rgb(olive));
     c.fillStyle = gr; c.fill(); c.save(); c.clip();
-    for (let b = 0; b < 5; b++) { const dpt = (0.025 + b * 0.02) * H;                                              // rolling folds: a sinuous lit crest over a cool shaded flank, layered down the slope
-      c.beginPath(); for (let px = 0; px <= G.LW; px += G.step * 3) { const y = topAt(px) + dpt + (fbm(px / H * 2.4 + b * 7, 520 + b, 3) - 0.5) * 0.05 * H; px ? c.lineTo(px, y) : c.moveTo(px, y); } for (let px = G.LW; px >= 0; px -= G.step * 3) c.lineTo(px, topAt(px) + dpt + (fbm(px / H * 2.4 + b * 7, 520 + b, 3) - 0.5) * 0.05 * H + 0.03 * H); c.closePath(); c.fillStyle = rgb(mix(olive, [40, 32, 22], 0.3), 0.14); c.fill();
-      c.strokeStyle = rgb(mix(gold, [255, 236, 190], 0.3), 0.18); c.lineWidth = 0.0025 * H; c.beginPath(); for (let px = 0; px <= G.LW; px += G.step * 3) { const y = topAt(px) + dpt + (fbm(px / H * 2.4 + b * 7, 520 + b, 3) - 0.5) * 0.05 * H; px ? c.lineTo(px, y) : c.moveTo(px, y); } c.stroke(); }
+    for (let i = 0; i < 16; i++) { const px = R() * G.LW, y = topAt(px) + (0.02 + R() * 0.1) * H, rx = (0.1 + R() * 0.22) * H, ry = rx * (0.1 + R() * 0.1), col = R() < 0.5 ? mix(olive, [40, 32, 22], 0.3) : mix(gold, [255, 236, 190], 0.3), g = c.createRadialGradient(px, y, 0, px, y, rx); g.addColorStop(0, rgb(col, 0.16)); g.addColorStop(1, rgb(col, 0)); c.save(); c.translate(px, y); c.scale(1, ry / rx); c.translate(-px, -y); c.fillStyle = g; c.fillRect(px - rx, y - rx, rx * 2, rx * 2); c.restore(); }       // variations in earth colour and shade, not contour lines
     for (let i = 0; i < 10; i++) { const px = R() * G.LW, y = topAt(px) + (0.02 + R() * 0.08) * H; c.fillStyle = rgb(R() < 0.5 ? olive : gold, 0.2); c.beginPath(); c.ellipse(px, y, (0.05 + R() * 0.12) * H, (0.006 + R() * 0.012) * H, 0, 0, TAU); c.fill(); }   // broad swells of light and shade
     for (const d of G.draws) {                                                                 // dry draws: a dark cut with a lit lip, a ribbon of snow in the lee bank
       const sp = smoothPath(d, 6), wd = p => 0.004 + (p[1] - d[0][1]) * 0.55, fg = c.createLinearGradient(0, d[0][1] * H, 0, d[4][1] * H);
@@ -3537,10 +3557,14 @@ const South = {
     const gr = c.createLinearGradient(0, 0.68 * H, 0, H); gr.addColorStop(0, rgb(mix(gold, L.haze, 0.18))); gr.addColorStop(0.4, rgb(gold)); gr.addColorStop(1, rgb(mix(g2, [60, 46, 30], 0.35)));
     c.fillStyle = gr; c.fill(); c.save(); c.clip();
     const R = rngFor('slopepaint'), edge = px => pts[Math.min(pts.length - 1, Math.max(0, Math.round((px + G.step) / G.step)))][1], kf = y => 0.55 + (y / H - 0.68) * 2.4;
-    for (let b = 0; b < 9; b++) {                                                                  // rolling ground: sinuous swells, a warm lit crest over a cool shaded flank, layered toward the viewer
-      const base = 0.03 + b * 0.037, yy = px => edge(px) + (base + (fbm(px / H * 2.1 + b * 5, 540 + b, 3) - 0.5) * 0.07) * H, dd = 0.05 * kf(0.68 + base) * H;
-      c.beginPath(); for (let px = 0; px <= G.LW; px += G.step * 3) px ? c.lineTo(px, yy(px)) : c.moveTo(px, yy(px)); for (let px = G.LW; px >= 0; px -= G.step * 3) c.lineTo(px, yy(px) + dd); c.closePath(); c.fillStyle = rgb(mix(g2, [70, 52, 32], 0.3), 0.13); c.fill();
-      c.strokeStyle = rgb(mix(gold, [255, 238, 196], 0.35), 0.22); c.lineWidth = 0.003 * H * kf(0.68 + base); c.lineJoin = 'round'; c.beginPath(); for (let px = 0; px <= G.LW; px += G.step * 3) px ? c.lineTo(px, yy(px)) : c.moveTo(px, yy(px)); c.stroke(); }
+    for (let i = 0; i < 52; i++) {                                                                 // the ground changes colour and shade in broad, soft patches: warm straw, cool olive, pale dust, darker loam (no contour lines)
+      const px = R() * G.LW, y = edge(px) + (0.02 + Math.pow(R(), 0.9) * 0.37) * H, k = kf(y), rx = (0.06 + R() * 0.17) * H * k, ry = rx * (0.12 + R() * 0.12), tn = R(), col = tn < 0.28 ? mix(g2, [70, 52, 32], 0.3) : tn < 0.55 ? mix(gold, [255, 238, 196], 0.28) : tn < 0.8 ? mix(soil, gold, 0.45) : mix(g2, [112, 118, 74], 0.3), gg = c.createRadialGradient(px, y, 0, px, y, rx);
+      gg.addColorStop(0, rgb(col, 0.17)); gg.addColorStop(1, rgb(col, 0)); c.save(); c.translate(px, y); c.scale(1, ry / rx); c.translate(-px, -y); c.fillStyle = gg; c.fillRect(px - rx, y - rx, rx * 2, rx * 2); c.restore(); }
+    for (let i = 0; i < 26; i++) {                                                                 // exposed soil and gravel: ragged bare patches where the wind has stripped the grass
+      const px = R() * G.LW, y = edge(px) + (0.04 + R() * 0.33) * H, k = kf(y); if (fbm(px / H * 3 + 9, 520, 3) < 0.46) continue;
+      const w = (0.012 + R() * 0.035) * H * k, h = (0.003 + R() * 0.006) * H * k, tl = (edge(px + 0.03 * H) - edge(px - 0.03 * H)) / (0.06 * H) * 0.5;
+      this.snowPatch(c, px, y, w, h * 1.5, tl, R, rgb(mix(soil, gold, 0.25), 0.78)); this.snowPatch(c, px + w * 0.1, y + h * 0.2, w * 0.7, h * 0.9, tl, R, rgb(mix(soil, [54, 40, 28], 0.35), 0.5));
+      for (let q = 0; q < 14; q++) { const gx = px + (R() - 0.5) * w * 1.7, gy = y + (R() - 0.35) * h * 1.2, gs = (0.0012 + R() * 0.0024) * H * k; c.fillStyle = rgb(R() < 0.5 ? mix(rock, [170, 156, 132], 0.4) : mix(soil, [200, 184, 150], 0.4), 0.85); c.beginPath(); c.moveTo(gx, gy - gs); c.lineTo(gx + gs, gy); c.lineTo(gx, gy + gs * 0.7); c.lineTo(gx - gs, gy); c.closePath(); c.fill(); } }
     for (const gp of G.gullies) {                                                                  // shallow erosion gullies: a soft dark floor, a lit lip on one bank, bare soil spilling out
       const sp = smoothPath(gp, 8), gw = p => 0.005 + (p[1] - gp[0][1]) * 0.12;
       this.ribbonIrr(c, X, sp, p => gw(p) * 2.6, rgb(mix(soil, gold, 0.5), 0.2), 11, 0.5, 0.15); this.ribbonIrr(c, X, sp, gw, rgb(mix(soil, [44, 34, 24], 0.3), 0.34), 13, 0.35, 0); this.ribbonIrr(c, X, sp, p => gw(p) * 0.28, rgb(mix(gold, [255, 236, 190], 0.3), 0.3), 17, 0.4, -0.62);
@@ -3552,10 +3576,18 @@ const South = {
     c.fillStyle = rgb(snow, 0.72);
     for (let i = 0, nD = Math.ceil(22 * cover); i < 100 && nD > 0; i++) { const px = R() * G.LW, y = edge(px) + (0.015 + R() * 0.3) * H; if (lee(px, y) < 0.62) continue; if (--nD < 0) break; const k = kf(y), wd = (0.025 + R() * 0.06) * H * k, ht = (0.005 + R() * 0.008) * H * k, w2 = (0.04 + R() * 0.05) * H * k, tl = (edge(px + 0.03 * H) - edge(px - 0.03 * H)) / (0.06 * H) * 0.6;       // drifts lie on the ground: tilted with the slope, a shadowed lee edge
       c.fillStyle = rgb(shadow, 0.4); this.snowPatch(c, px + wd * 0.2, y + 0.004 * H * k, w2 * 0.9, 0.004 * H * k, tl, R, rgb(shadow, 0.4)); for (let q = 0; q < 3; q++) this.snowPatch(c, px + (q - 1) * wd * 0.7, y + (R() - 0.5) * ht, wd * (0.5 + R() * 0.5), ht * (0.9 + R() * 0.7), tl, R, rgb(snow, 0.74)); }
-    const tuft = (px, y, k) => { const n = 3 + (R() * 3 | 0), tn = clamp((y / H - 0.68) / 0.32), gd = scl(mix(gold, mix(g2, [60, 46, 30], 0.3), tn * 0.6), 0.9); c.lineWidth = 0.0017 * H * k; c.lineCap = 'round';
-      for (let j = 0; j < n; j++) { const dx = (j - n / 2) * 0.004 * H * k, len = (0.012 + R() * 0.014) * H * k * (j === 1 && n > 3 ? 1.5 : 1), lean = (R() - 0.5) * 0.012 * H * k; c.strokeStyle = rgb(j % 2 ? gd : mix(scl(g2, 0.9), gd, 0.4)); c.beginPath(); c.moveTo(px + dx, y); c.quadraticCurveTo(px + dx + lean * 0.3, y - len * 0.6, px + dx + lean, y - len); c.stroke();
-        if (j === 1 && n > 3) { c.fillStyle = rgb(mix(gold, [240, 214, 150], 0.4)); c.beginPath(); c.ellipse(px + dx + lean, y - len, 0.0016 * H * k, 0.005 * H * k, lean * 0.1, 0, TAU); c.fill(); } } };
-    for (let i = 0; i < 1000; i++) { const px = R() * G.LW, y = edge(px) + (0.01 + Math.pow(R(), 1.4) * 0.34) * H; if (fbm(px / H * 3 + 1, 397, 3) < 0.34 && R() < 0.6) continue; tuft(px, y, kf(y)); }   // bunchgrass: thinner on the bare windward swells
+    const straw = [[206, 170, 96], [184, 146, 78], [222, 196, 130], [150, 122, 68], [168, 134, 74], [132, 118, 70]].map(q => aer(shade(q, [0, 0.15, 0.95]), a));
+    const tuft = (px, y, k, hm, pal) => {                              // a bunchgrass tuft: a dense fan of fine curved blades, taller in the middle, leaning with the wind, a few older blades dried or bleached
+      const n = 8 + (R() * 9 | 0), tn = clamp((y / H - 0.68) / 0.32), ca = straw[pal], cb = straw[(pal + 2 + (R() * 3 | 0)) % 6], cd = scl(mix(ca, g2, tn * 0.5), 0.88), wind = (R() - 0.4) * 0.5;
+      c.lineCap = 'round'; c.lineWidth = Math.max(0.8, 0.0011 * H * k);
+      for (let pass = 0; pass < 3; pass++) { c.strokeStyle = rgb(pass === 0 ? cd : pass === 1 ? ca : cb, pass === 2 ? 0.8 : 0.95); c.beginPath();
+        for (let j = pass; j < n; j += 3) { const u = (j / (n - 1)) * 2 - 1, len = (0.012 + R() * 0.012 + 0.016 * (1 - Math.abs(u))) * H * k * hm, ang = u * 0.7 + wind + (R() - 0.5) * 0.25, bx = px + u * 0.004 * H * k;
+          c.moveTo(bx, y); c.quadraticCurveTo(bx + Math.sin(ang) * len * 0.5, y - len * 0.62, bx + Math.sin(ang) * len * 0.95 + (R() - 0.5) * 0.004 * H * k, y - len * Math.cos(ang * 0.6)); }
+        c.stroke(); } };
+    const clump = (px, y, k) => { const pal = (R() * 6) | 0, nT = 2 + (R() * 4 | 0), hm = 0.55 + R() * 0.9; for (let q = 0; q < nT; q++) tuft(px + (R() - 0.5) * 0.03 * H * k, y + (R() - 0.5) * 0.008 * H * k, k * (0.7 + R() * 0.5), hm * (0.6 + R() * 0.8), R() < 0.8 ? pal : (R() * 6 | 0)); };       // tufts grouped irregularly, one family of colour with the odd stray
+    for (let i = 0; i < 300; i++) { const px = R() * G.LW, y = edge(px) + (0.01 + Math.pow(R(), 1.4) * 0.34) * H; if (fbm(px / H * 3 + 1, 397, 3) < 0.34 && R() < 0.65) continue; clump(px, y, kf(y)); }       // thinner on the bare windward swells
+    for (let i = 0; i < 110; i++) { const px = R() * G.LW, y = edge(px) + (0.03 + R() * 0.34) * H, k = kf(y), w = (0.007 + R() * 0.012) * H * k;               // low sagebrush: flat, silvery mats close to the ground
+      c.fillStyle = 'rgba(20,16,10,0.22)'; c.beginPath(); c.ellipse(px + w * 0.15, y + w * 0.12, w * 1.2, w * 0.2, 0, 0, TAU); c.fill(); c.fillStyle = rgb(mix(sage, [176, 180, 150], 0.25 + R() * 0.2)); c.beginPath(); c.ellipse(px, y - w * 0.1, w, w * 0.24, 0, 0, TAU); c.fill(); c.fillStyle = rgb(scl(sage, 0.85), 0.5); for (let q = 0; q < 5; q++) { c.beginPath(); c.arc(px + (R() - 0.5) * w * 1.5, y - w * (0.08 + R() * 0.12), Math.max(0.6, w * 0.07), 0, TAU); c.fill(); } }
     for (let i = 0; i < 64; i++) { const px = R() * G.LW, y = edge(px) + (0.03 + R() * 0.3) * H, k = kf(y), r = (0.01 + R() * 0.012) * H * k, rb = R() < 0.3, body = rb ? mix(rabbit, sage, 0.35) : sage;       // sagebrush and rabbitbrush: lobed mounds of silvery foliage on woody stems
       c.fillStyle = rgb(shadow, 0.5); c.beginPath(); c.ellipse(px + r * 0.25, y + r * 0.2, r * 1.4, r * 0.3, 0, 0, TAU); c.fill(); c.fillStyle = rgb(soil, 0.35); c.beginPath(); c.ellipse(px, y + r * 0.1, r * 1.1, r * 0.2, 0, 0, TAU); c.fill();      // bare soil and a cast shadow round the base
       c.strokeStyle = rgb(scl(soil, 0.7)); c.lineWidth = Math.max(1, r * 0.1); c.lineCap = 'round'; for (let q = -1; q <= 1; q++) { c.beginPath(); c.moveTo(px + q * r * 0.3, y); c.lineTo(px + q * r * 0.5, y - r * 0.4); c.stroke(); }
@@ -3598,14 +3630,14 @@ const South = {
       m.fillStyle = rgb(needle, 0.95); m.beginPath(); for (let j = 0; j < 10; j++) { const an = j / 10 * TAU, rr = (0.7 + 0.5 * R()) * (j % 2 ? 0.8 : 1); const px = tx + Math.cos(an) * rw * rr, py = ty + Math.sin(an) * rw * 0.5 * rr; j ? m.lineTo(px, py) : m.moveTo(px, py); } m.closePath(); m.fill();
       m.lineWidth = Math.max(1, w * 0.006); for (let q = 0; q < 34; q++) { const an = PI * (1 + R()) + (R() - 0.5) * 0.3 + (q % 5 === 0 ? PI : 0) * 0.2, l = rw * (0.7 + 0.6 * R()), sx = tx + (R() - 0.5) * rw * 0.7, sy = ty + (R() - 0.3) * rw * 0.2; m.strokeStyle = rgb(R() < 0.5 ? needle : needleL, 0.35 + 0.4 * R()); m.beginPath(); m.moveTo(sx, sy); m.lineTo(sx + Math.cos(an) * l, sy + Math.sin(an) * l * 0.7); m.stroke(); }
       if (snow && sn > 0.06) { m.fillStyle = rgb(snow, 0.92); for (let q = 0; q < 2 + (R() * 2 | 0); q++) { const qx = tx + (R() - 0.5) * rw * 1.1, qy = ty - rw * (0.1 + R() * 0.28), qw = rw * (0.18 + 0.22 * sn * R()); m.beginPath(); m.moveTo(qx - qw, qy + qw * 0.3); m.quadraticCurveTo(qx - qw * 0.4, qy - qw * 0.55, qx + qw * 0.1, qy - qw * 0.4); m.quadraticCurveTo(qx + qw * 0.8, qy - qw * 0.2, qx + qw, qy + qw * 0.3); m.closePath(); m.fill(); } } };
-    for (let i = 0; i < 17; i++) {                                    // limbs: a bare-ish lower trunk, then longer, fuller limbs up into an open, uneven crown
-      const t = 0.3 + 0.64 * (i / 16), side = i % 2 ? 1 : -1, reach = w * (0.16 + R() * 0.24) * (1 - (t - 0.3) * 0.8) * (t < 0.5 ? 0.7 : 1), by = base - h * t, bx = x + side * reach, tipY = by - h * (0.018 + R() * 0.02);
+    for (let i = 0; i < 30; i++) {                                    // limbs: a short bare lower trunk, then long, full limbs all the way up into a tapering crown (evergreen in winter)
+      const t = 0.24 + 0.72 * (i / 29), side = i % 2 ? 1 : -1, reach = w * (0.16 + R() * 0.24) * (1 - (t - 0.3) * 0.8) * (t < 0.5 ? 0.7 : 1), by = base - h * t, bx = x + side * reach, tipY = by - h * (0.018 + R() * 0.02);
       m.strokeStyle = rgb(barkD); m.lineWidth = w * 0.022 * (1.15 - t * 0.55); m.beginPath(); m.moveTo(x, by + h * 0.018); m.bezierCurveTo(x + side * reach * 0.4, by + h * 0.014, x + side * reach * 0.75, by + h * 0.004, bx, tipY); m.stroke();                  // droops, then sweeps up
       if (R() < 0.7) { m.lineWidth = w * 0.01; m.beginPath(); m.moveTo(x + side * reach * 0.5, by + h * 0.01); m.lineTo(x + side * reach * 0.62, by - h * (0.02 + R() * 0.02)); m.stroke(); }
       const rw = w * (0.12 + R() * 0.07) * (t < 0.5 ? 0.8 : 1.12), ld = load * (0.5 + R() * 0.6);
-      tuft(bx, tipY - rw * 0.15, rw, ld); if (t > 0.45 && R() < 0.8) tuft(x + side * reach * 0.62, by - h * 0.004, rw * 0.7, ld * 0.8);
+      tuft(bx, tipY - rw * 0.15, rw, ld); tuft(x + side * reach * 0.62, by - h * 0.004, rw * 0.75, ld * 0.8); if (R() < 0.7) tuft(x - side * reach * 0.15, by - h * 0.002, rw * 0.6, ld * 0.7);
     }
-    tuft(x, base - h * 0.95, w * 0.17, load); tuft(x + (R() - 0.5) * w * 0.08, base - h * 0.89, w * 0.22, load); tuft(x - w * 0.1, base - h * 0.84, w * 0.15, load * 0.8);
+    tuft(x, base - h * 0.96, w * 0.15, load); tuft(x + (R() - 0.5) * w * 0.08, base - h * 0.9, w * 0.22, load); tuft(x - w * 0.1, base - h * 0.85, w * 0.17, load * 0.8); tuft(x + w * 0.09, base - h * 0.82, w * 0.17, load * 0.8); tuft(x, base - h * 0.74, w * 0.24, load * 0.9);
     return { c, ax: x, ay: base };
   },
 
@@ -3640,12 +3672,12 @@ const South = {
       g.addColorStop(0, `rgba(255,236,190,${(0.12 * w * gu * 0.7).toFixed(3)})`); g.addColorStop(1, 'rgba(255,236,190,0)'); ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
     }
     const sx0 = this.shift(par) - G.M;                                                           // live grass: a travelling wave (phase follows x, so the bend moves with the wind, not all at once)
-    ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, 0.0017 * H);
+    ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, 0.0012 * H);
     for (let pass = 0; pass < 2; pass++) {
       ctx.strokeStyle = rgb(scl(pass ? shade(GRASS2, [0, 0.15, 0.95]) : shade(GRASS, [0, 0.15, 0.95]), 0.85), 0.92); ctx.beginPath();
       for (const g of G.liveTufts) { if ((g.c & 1) !== pass) continue;
         const x = sx0 + G.X(g.lx), y = g.y * H + cam.dy * par, k = g.k, ph = g.lx * 5.2 * dir - t * (0.9 + 1.4 * w), bend = (Math.sin(ph) * 0.6 + 0.4) * w * gu * 0.014 * H * k * dir;
-        for (let j = 0; j < 3; j++) { const dx = (j - 1) * 0.0036 * H * k, len = (0.016 + j * 0.003) * H * k; ctx.moveTo(x + dx, y); ctx.quadraticCurveTo(x + dx + bend * 0.4, y - len * 0.6, x + dx + bend + g.lean * 0.01 * H, y - len); } }
+        for (let j = 0; j < 7; j++) { const u = j / 6 * 2 - 1, dx = u * 0.0034 * H * k, len = (0.014 + 0.012 * (1 - Math.abs(u)) + (j % 2) * 0.003) * H * k; ctx.moveTo(x + dx, y); ctx.quadraticCurveTo(x + dx + bend * 0.4 + u * 0.003 * H * k, y - len * 0.6, x + dx + bend * (0.8 + 0.2 * (1 - Math.abs(u))) + u * 0.006 * H * k + g.lean * 0.008 * H, y - len); } }
       ctx.stroke();
     }
     const snow = groundCover().snow * smooth(8, 18, wx.wind) * (wx.precip === 'none' ? 1 : 0.4);   // blowing snow along the ground
@@ -3700,7 +3732,7 @@ function drawSceneSouth(t, dt) {
   V.drawSquall(t);
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.1 * smooth(8, -2, S.sun.alt) * (1 - wx.cover)), dt);
   V.drawShadows(t);
-  V.layer('slope', par.slope); V.drawWind(t); Fauna.draw('south', t);
+  V.layer('slope', par.slope); V.drawWind(t); Fauna.draw('south', t); Wild.draw('south', t);
   V.drawBand(2, clamp(wx.fog * 0.45), dt);
   const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
@@ -3837,6 +3869,7 @@ function drawSleeper(kind, x, y, s, br, k, tw) {
     ctx.restore(); };
   const seed = (sx, sy) => { ctx.fillStyle = C([214, 184, 112]); ctx.beginPath(); ctx.ellipse(sx * s, sy * s, 0.07 * s, 0.042 * s, -0.4, 0, TAU); ctx.fill(); ctx.strokeStyle = C([120, 90, 50]); ctx.lineWidth = Math.max(1, 0.012 * s); ctx.stroke(); };
   const lerpn = (a, b, t) => a + (b - a) * t;
+  const ground = (gx, rxx) => { ctx.save(); ctx.scale(1, 0.2); const gy = 0.03 * s / 0.2, g = ctx.createRadialGradient(gx * s, gy, 0, gx * s, gy, rxx * s); g.addColorStop(0, 'rgba(6,4,3,0.6)'); g.addColorStop(0.6, 'rgba(6,4,3,0.3)'); g.addColorStop(1, 'rgba(6,4,3,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(gx * s, gy, rxx * s, 0, TAU); ctx.fill(); ctx.restore(); };       // a soft, dark contact shadow where the body meets the floor
   const taper = (cl, w0, w1, col, tipCol, seedN, rimCol) => {         // a tapered, flattened, bushy tail: a polygon along a centreline, hair along both edges, a dark tip with a pale rim
     const n = cl.length, A = [], B = [], Rn = mulberry32(seedN);
     for (let i = 0; i < n; i++) { const a = cl[Math.max(0, i - 1)], d = cl[Math.min(n - 1, i + 1)], tx = d[0] - a[0], ty = d[1] - a[1], m = Math.hypot(tx, ty) || 1, nx = -ty / m, ny = tx / m, u = i / (n - 1), w = lerpn(w0, w1, Math.pow(u, 0.8)) * (1 + 0.1 * Math.sin(u * 11 + seedN)) * (u > 0.88 ? 0.7 : 1);
@@ -3857,21 +3890,22 @@ function drawSleeper(kind, x, y, s, br, k, tw) {
   const stripes = (body, paths) => { ctx.save(); blobPath(ctx, P(body)); ctx.clip(); ctx.lineCap = 'round'; for (const [pts, w, col, a] of paths) { ctx.strokeStyle = rgb(scl(col, k), a); ctx.lineWidth = w * s; ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0] * s, q[1] * s) : ctx.moveTo(q[0] * s, q[1] * s)); ctx.stroke(); } ctx.restore(); };
   const arc = (f, x0, x1, hx, n) => { const o = []; for (let i = 0; i <= n; i++) { const xx = lerpn(x0, x1, i / n); o.push([xx, -f * 0.98 * Math.sqrt(Math.max(0, 1 - Math.pow(xx / hx, 2)))]); } return o; };
   ctx.save(); ctx.translate(x, y); ctx.scale(1, br);
-  if (kind === 'marmot') {                                            // stocky, thick-furred loaf, blunt head tucked on the paws, short bushy tail
-    const fur = [128, 104, 80], dark = [88, 70, 54], pale = [190, 166, 134];
-    blob([[-1.2, -0.12], [-1.28, -0.32], [-1.12, -0.5], [-0.98, -0.34]], dark);                                  // short tail
-    const body = [[-1.1, 0], [-1.15, -0.5], [-0.75, -1.0], [-0.1, -1.18], [0.55, -1.02], [0.95, -0.6], [1.0, -0.15], [0.8, 0.02]];
-    blob(body, fur); blob([[-0.9, -0.6], [-0.4, -1.05], [0.3, -1.1], [0.7, -0.85], [0.2, -0.78], [-0.45, -0.62]], dark, 0.55); blob([[-0.6, -0.1], [0.2, -0.28], [0.8, -0.2], [0.8, 0], [-0.6, 0]], pale, 0.55);
-    furc(body, 300, (x, y) => 0.25 - y * 0.3, [0.07, 0.17], [[168, 140, 108], [92, 72, 56], [126, 100, 78]], 31);
-    tuft(body, [150, 124, 96], 26, 0.16, 3);
-    blob([[0.55, -0.66], [0.82, -0.8], [1.12, -0.62], [1.26, -0.36], [1.16, -0.14], [0.84, -0.08], [0.56, -0.26]], [138, 112, 86]);   // broad blunt head
-    furc([[0.55, -0.66], [0.82, -0.8], [1.12, -0.62], [1.26, -0.36], [1.16, -0.14], [0.84, -0.08], [0.56, -0.26]], 70, () => 0.2, [0.05, 0.1], [[170, 142, 110], [90, 70, 54]], 33);
-    blob([[0.95, -0.3], [1.22, -0.34], [1.18, -0.14], [0.95, -0.12]], pale, 0.8); ctx.fillStyle = C([40, 30, 28]); ctx.beginPath(); ctx.ellipse(1.24 * s, -0.3 * s, 0.05 * s, 0.04 * s, 0, 0, TAU); ctx.fill();
-    ear(0.7, -0.74, 0.1, dark, [150, 110, 96]); eye(0.98, -0.5, 0.07);
-    blob([[0.78, -0.12], [0.98, -0.16], [1.06, -0.04], [0.8, 0]], [112, 90, 70]);                              // folded paws
+  if (kind === 'marmot') {                                            // a loaf: heavy shoulders, silvery-grizzled back over a tawny belly, a bushy dark tail, a broad blunt head laid on the forepaws
+    const body = [[-1.1, 0], [-1.16, -0.5], [-0.76, -1.0], [-0.1, -1.2], [0.55, -1.04], [0.96, -0.6], [1.02, -0.15], [0.8, 0.02]];
+    ground(0, 1.6);
+    taper([[-1.02, -0.18], [-1.32, -0.24], [-1.58, -0.16], [-1.8, -0.04]], 0.34, 0.2, [104, 84, 66], [48, 38, 32], 71, [150, 126, 100]);
+    const gb = ctx.createLinearGradient(0, -1.2 * s, 0, 0); gb.addColorStop(0, C([118, 98, 80])); gb.addColorStop(0.55, C([132, 106, 80])); gb.addColorStop(1, C([180, 144, 100])); blobPath(ctx, P(body)); ctx.fillStyle = gb; ctx.fill();
+    furc(body, 360, (x, y) => 0.22 - y * 0.32 + (x > 0.3 ? 0.25 : 0), [0.07, 0.18], [[176, 156, 128], [90, 72, 56], [130, 106, 82], [200, 184, 156]], 31);       // directional fur, laid back along the body and down the flank, frosted at the tips
+    blob([[-0.8, -0.1], [-0.1, -0.3], [0.7, -0.22], [0.82, 0], [-0.8, 0]], [188, 152, 108], 0.5);
+    blob([[0.5, -0.7], [0.82, -0.84], [1.14, -0.66], [1.3, -0.4], [1.2, -0.14], [0.86, -0.08], [0.54, -0.28]], [98, 78, 62]);
+    furc([[0.5, -0.7], [0.82, -0.84], [1.14, -0.66], [1.3, -0.4], [1.2, -0.14], [0.86, -0.08], [0.54, -0.28]], 90, () => 0.15, [0.05, 0.11], [[130, 104, 80], [60, 46, 38]], 33);
+    blob([[0.98, -0.34], [1.26, -0.38], [1.22, -0.14], [0.96, -0.12]], [226, 214, 194], 0.9); ctx.fillStyle = C([36, 28, 26]); ctx.beginPath(); ctx.ellipse(1.28 * s, -0.33 * s, 0.05 * s, 0.04 * s, 0, 0, TAU); ctx.fill(); whisk(1.16, -0.25, 1);
+    ear(0.72, -0.78, 0.09, [84, 66, 54], [150, 112, 98]); eye(1.0, -0.52, 0.065);
+    blob([[0.2, -0.04], [0.5, -0.14], [0.76, -0.1], [0.78, 0.0], [0.3, 0.02]], [104, 82, 64]); paw(0.74, -0.04, 1, 1.35); paw(0.98, -0.03, 1, 1.3);                    // both forepaws under the chin, toes and claws showing
+    blob([[-0.55, -0.06], [-0.3, -0.16], [0.0, -0.12], [0.05, 0], [-0.5, 0.01]], [110, 88, 68]); paw(0.05, -0.02, 1, 1.1);                                       // a hind foot, long and flat
   } else if (kind === 'chipmunk') {                                   // asleep, curled: reddish flanks, grey rump, five dark stripes between cream ones, a tapered tail laid over the back
     const cream = [230, 210, 172], dark = [36, 26, 20], body = [[-0.72, 0], [-0.8, -0.4], [-0.44, -0.86], [0.1, -0.97], [0.56, -0.74], [0.78, -0.36], [0.72, 0]];
-    taper([[-0.66, -0.16], [-0.96, -0.32], [-1.02, -0.68], [-0.84, -1.02], [-0.5, -1.17], [-0.08, -1.18], [0.34, -1.09], [0.62, -0.93]], 0.24, 0.1, [150, 104, 66], [44, 32, 26], 61, [226, 196, 150]);
+    ground(0, 1.15); taper([[-0.66, -0.16], [-0.96, -0.32], [-1.02, -0.68], [-0.84, -1.02], [-0.5, -1.17], [-0.08, -1.18], [0.34, -1.09], [0.62, -0.93]], 0.24, 0.1, [150, 104, 66], [44, 32, 26], 61, [226, 196, 150]);
     const gb = ctx.createLinearGradient(0, -0.97 * s, 0, 0); gb.addColorStop(0, C([128, 88, 56])); gb.addColorStop(0.45, C([176, 116, 66])); gb.addColorStop(1, C([208, 176, 132])); blobPath(ctx, P(body)); ctx.fillStyle = gb; ctx.fill();
     ctx.save(); blobPath(ctx, P(body)); ctx.clip(); const rg = ctx.createLinearGradient(-0.8 * s, 0, -0.3 * s, 0); rg.addColorStop(0, rgb(scl([140, 122, 108], k), 0.55)); rg.addColorStop(1, rgb(scl([140, 122, 108], k), 0)); ctx.fillStyle = rg; ctx.fillRect(-0.9 * s, -1.0 * s, 0.7 * s, s); ctx.restore();       // greyer rump
     stripes(body, [[arc(0.3, -0.7, 0.62, 0.8, 12), 0.075, dark, 0.95], [arc(0.4, -0.66, 0.6, 0.8, 12), 0.035, cream, 0.95], [arc(0.5, -0.62, 0.58, 0.8, 12), 0.07, dark, 0.95], [arc(0.62, -0.56, 0.52, 0.8, 12), 0.035, cream, 0.95], [arc(0.74, -0.46, 0.4, 0.8, 12), 0.06, dark, 0.9], [arc(0.84, -0.3, 0.24, 0.8, 12), 0.03, cream, 0.8]]);
@@ -3880,19 +3914,22 @@ function drawSleeper(kind, x, y, s, br, k, tw) {
     stripes([[0.46, -0.52], [0.7, -0.72], [1.0, -0.46], [1.08, -0.3], [0.8, -0.16], [0.5, -0.26]], [[[[0.52, -0.6], [0.78, -0.58], [1.02, -0.4]], 0.045, dark, 0.9], [[[0.5, -0.5], [0.8, -0.44], [1.04, -0.32]], 0.03, cream, 0.9], [[[0.52, -0.4], [0.8, -0.32], [0.98, -0.24]], 0.04, dark, 0.7]]);
     blob([[0.6, -0.28], [0.98, -0.34], [0.84, -0.17], [0.62, -0.2]], cream, 0.85); ctx.fillStyle = C([30, 22, 20]); ctx.beginPath(); ctx.ellipse(1.07 * s, -0.31 * s, 0.035 * s, 0.028 * s, 0, 0, TAU); ctx.fill(); whisk(1.0, -0.27, 1);
     ear(0.6, -0.7, 0.09, [126, 86, 56], [200, 164, 140]); eye(0.84, -0.47, 0.055); paw(0.7, -0.1, 1, 0.9); paw(0.9, -0.08, 1, 0.8);
-  } else if (kind === 'squirrel') {                                   // slender, mottled, long tail laid along the front
-    const fur = [150, 126, 100];
-    ctx.strokeStyle = C([138, 114, 90]); ctx.lineWidth = 0.28 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.95 * s, -0.2 * s); ctx.bezierCurveTo(-1.75 * s, -0.25 * s, -1.5 * s, 0.1 * s, -0.5 * s, 0.02 * s); ctx.bezierCurveTo(0.1 * s, -0.02 * s, 0.5 * s, 0.04 * s, 0.7 * s, 0.0); ctx.stroke();
-    ctx.strokeStyle = C([196, 178, 150]); ctx.lineWidth = 0.05 * s; ctx.stroke();
+  } else if (kind === 'squirrel') {                                   // a ground squirrel: slender, speckled grey-brown back, pale eye ring, a long tapered tail curved over the hip
     const body = [[-1.0, -0.05], [-1.08, -0.4], [-0.6, -0.72], [0.1, -0.8], [0.72, -0.62], [0.96, -0.3], [0.9, -0.02]];
-    blob(body, fur); furc(body, 220, (x, y) => 0.2 - y * 0.3, [0.05, 0.13], [[196, 176, 146], [104, 84, 66], [150, 126, 100]], 37); ctx.save(); blobPath(ctx, P(body)); ctx.clip(); const R = mulberry32(17);
-    for (let i = 0; i < 34; i++) { ctx.fillStyle = C(R() < 0.5 ? [196, 176, 146] : [104, 84, 66]); ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.ellipse((-1 + R() * 2) * s, -R() * 0.8 * s, (0.04 + R() * 0.07) * s, (0.03 + R() * 0.04) * s, R() * PI, 0, TAU); ctx.fill(); }
-    ctx.globalAlpha = 1; ctx.restore();
-    blob([[0.6, -0.5], [0.86, -0.64], [1.16, -0.4], [1.22, -0.3], [0.96, -0.16], [0.6, -0.24]], [158, 134, 108]); ctx.strokeStyle = C([226, 214, 190]); ctx.lineWidth = 0.035 * s; ctx.beginPath(); ctx.arc(0.92 * s, -0.42 * s, 0.1 * s, 0.1 * PI, 0.9 * PI); ctx.stroke();
-    ear(0.7, -0.62, 0.08, [120, 98, 78], [190, 160, 140]); eye(0.92, -0.42, 0.045);
+    ground(0, 1.4);
+    taper([[-0.9, -0.2], [-1.34, -0.3], [-1.4, -0.74], [-1.05, -1.0], [-0.55, -0.98]], 0.3, 0.13, [136, 112, 88], [52, 42, 36], 73, [208, 192, 164]);
+    const gb = ctx.createLinearGradient(0, -0.8 * s, 0, 0); gb.addColorStop(0, C([120, 98, 78])); gb.addColorStop(0.55, C([152, 126, 98])); gb.addColorStop(1, C([198, 172, 138])); blobPath(ctx, P(body)); ctx.fillStyle = gb; ctx.fill();
+    ctx.save(); blobPath(ctx, P(body)); ctx.clip(); const R = mulberry32(17); for (let i = 0; i < 70; i++) { ctx.fillStyle = C(R() < 0.5 ? [214, 196, 168] : [92, 74, 58]); ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.ellipse((-1.05 + R() * 2) * s, -R() * 0.78 * s, (0.025 + R() * 0.05) * s, (0.02 + R() * 0.03) * s, R() * PI, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; ctx.restore();       // the speckling
+    furc(body, 240, (x, y) => 0.2 - y * 0.3, [0.05, 0.13], [[206, 188, 158], [96, 78, 62], [150, 126, 100]], 37);
+    blob([[-0.6, -0.08], [0.1, -0.24], [0.8, -0.14], [0.82, 0], [-0.6, 0]], [206, 186, 154], 0.55);
+    blob([[0.6, -0.5], [0.86, -0.64], [1.16, -0.4], [1.22, -0.3], [0.96, -0.16], [0.6, -0.24]], [150, 126, 100]);
+    ctx.strokeStyle = C([228, 216, 194]); ctx.lineWidth = Math.max(1, 0.035 * s); ctx.beginPath(); ctx.arc(0.92 * s, -0.42 * s, 0.1 * s, 0.1 * PI, 0.9 * PI); ctx.stroke();       // the pale ring round the eye
+    blob([[0.96, -0.3], [1.2, -0.32], [1.16, -0.18], [0.94, -0.18]], [214, 196, 168], 0.7); ctx.fillStyle = C([32, 24, 22]); ctx.beginPath(); ctx.ellipse(1.22 * s, -0.3 * s, 0.04 * s, 0.032 * s, 0, 0, TAU); ctx.fill(); whisk(1.14, -0.24, 1);
+    ear(0.7, -0.62, 0.075, [112, 90, 72], [190, 160, 140]); eye(0.92, -0.42, 0.045);
+    paw(0.62, -0.03, 1, 1.0); paw(0.86, -0.02, 1, 0.95); blob([[-0.5, -0.04], [-0.3, -0.12], [-0.05, -0.1], [0.0, 0], [-0.4, 0.01]], [120, 98, 78]); paw(-0.02, -0.01, 1, 1.0);
   } else if (kind === 'chipup') {                                     // awake, sitting up on its haunches, a seed in both hands
     const cream = [230, 210, 172], dark = [36, 26, 20], body = [[-0.42, 0], [-0.52, -0.4], [-0.4, -0.82], [0.0, -0.98], [0.34, -0.78], [0.44, -0.36], [0.36, 0]];
-    taper([[-0.34, -0.1], [-0.66, -0.16], [-0.84, -0.46], [-0.82, -0.84], [-0.66, -1.12], [-0.54, -1.36]], 0.22, 0.08, [150, 104, 66], [44, 32, 26], 63, [226, 196, 150]);
+    ground(-0.05, 0.95); taper([[-0.34, -0.1], [-0.66, -0.16], [-0.84, -0.46], [-0.82, -0.84], [-0.66, -1.12], [-0.54, -1.36]], 0.22, 0.08, [150, 104, 66], [44, 32, 26], 63, [226, 196, 150]);
     const gb = ctx.createLinearGradient(-0.5 * s, 0, 0.4 * s, 0); gb.addColorStop(0, C([132, 92, 58])); gb.addColorStop(0.6, C([176, 116, 66])); gb.addColorStop(1, C([214, 184, 140])); blobPath(ctx, P(body)); ctx.fillStyle = gb; ctx.fill();
     stripes(body, [[[[-0.34, -0.9], [-0.46, -0.45], [-0.36, -0.06]], 0.08, dark, 0.95], [[[-0.25, -0.92], [-0.37, -0.45], [-0.28, -0.06]], 0.035, cream, 0.95], [[[-0.17, -0.94], [-0.28, -0.46], [-0.2, -0.06]], 0.07, dark, 0.95], [[[-0.09, -0.95], [-0.19, -0.47], [-0.12, -0.06]], 0.032, cream, 0.9], [[[-0.02, -0.95], [-0.1, -0.5], [-0.03, -0.08]], 0.06, dark, 0.85]]);
     blob([[0.04, -0.06], [0.3, -0.26], [0.34, -0.66], [0.14, -0.8], [0.02, -0.4]], cream, 0.88);                                         // pale belly and chest
@@ -3905,7 +3942,7 @@ function drawSleeper(kind, x, y, s, br, k, tw) {
     paw(0.46, -0.58, 1, 1.0); paw(0.56, -0.54, 1, 1.0); seed(0.62, -0.6);
   } else if (kind === 'chiprun' || kind === 'chipcarry') {            // on the move low to the floor, tail up; carrying a seed home
     const cream = [230, 210, 172], dark = [36, 26, 20], body = [[-0.56, -0.12], [-0.62, -0.34], [-0.32, -0.58], [0.2, -0.63], [0.56, -0.46], [0.62, -0.2], [0.4, -0.08]];
-    taper([[-0.5, -0.32], [-0.84, -0.42], [-0.98, -0.72], [-0.82, -1.0], [-0.64, -1.06]], 0.2, 0.08, [150, 104, 66], [44, 32, 26], 65, [226, 196, 150]);
+    ground(0, 1.0); taper([[-0.5, -0.32], [-0.84, -0.42], [-0.98, -0.72], [-0.82, -1.0], [-0.64, -1.06]], 0.2, 0.08, [150, 104, 66], [44, 32, 26], 65, [226, 196, 150]);
     for (const [x0, x1, dk] of [[-0.3, -0.5, 0.7], [0.3, 0.58, 1]]) { ctx.strokeStyle = C(dk < 1 ? [112, 80, 54] : [128, 92, 62]); ctx.lineWidth = 0.1 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0 * s, -0.22 * s); ctx.lineTo((x0 + x1) / 2 * s, -0.1 * s); ctx.lineTo(x1 * s, -0.02 * s); ctx.stroke(); paw(x1 + 0.06, -0.02, 1, 0.8); }    // the legs: a thigh and a long flat foot
     const gb = ctx.createLinearGradient(0, -0.63 * s, 0, -0.08 * s); gb.addColorStop(0, C([128, 88, 56])); gb.addColorStop(0.5, C([176, 116, 66])); gb.addColorStop(1, C([210, 180, 136])); blobPath(ctx, P(body)); ctx.fillStyle = gb; ctx.fill();
     stripes(body, [[[[-0.58, -0.28], [-0.1, -0.5], [0.5, -0.36]], 0.06, dark, 0.95], [[[-0.58, -0.35], [-0.1, -0.56], [0.5, -0.42]], 0.03, cream, 0.95], [[[-0.56, -0.42], [-0.1, -0.61], [0.46, -0.47]], 0.055, dark, 0.95], [[[-0.5, -0.2], [-0.1, -0.38], [0.5, -0.24]], 0.03, cream, 0.85]]);
@@ -3939,6 +3976,8 @@ function drawVole(x, y, s, dir, bob) {                                // awake i
   blobPath(ctx, [[-0.25, -0.38], [0.1, -0.44], [0.4, -0.34], [0.1, -0.3]]); ctx.fillStyle = C([82, 68, 58]); ctx.fill();
   ctx.fillStyle = C([76, 62, 54]); ctx.beginPath(); ctx.arc(0.3, -0.4, 0.07, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0.62, -0.18, 0.12, 0, TAU); ctx.fill();   // round ear, blunt nose
   ctx.fillStyle = C([30, 24, 22]); ctx.beginPath(); ctx.arc(0.5, -0.22, 0.035, 0, TAU); ctx.fill();
+  ctx.strokeStyle = C([210, 200, 186]); ctx.lineWidth = 0.012; for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(0.72, -0.14); ctx.lineTo(0.95, -0.14 + i * 0.07); ctx.stroke(); }
+  ctx.fillStyle = C([150, 120, 104]); ctx.beginPath(); ctx.ellipse(0.4, -0.02, 0.1, 0.05, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = C([120, 92, 80]); ctx.lineWidth = 0.02; for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(0.46, -0.02 + i * 0.02); ctx.lineTo(0.55, -0.02 + i * 0.025); ctx.stroke(); }
   ctx.restore();
 }
 
@@ -3984,7 +4023,7 @@ const Down = {
     ];
     { const bb = G.hab.find(h => h.id === 'bear'), Rc = mulberry32(1701), N = 48, floorY = bb.cy + bb.ry * 0.8; bb.cave = [];                // the den: blocky ceiling, ragged walls, a rough flat-ish floor
       for (let i = 0; i < N; i++) { const a = i / N * TAU, sn = Math.sin(a), cs = Math.cos(a), k = 0.88 + 0.26 * fbm(a * 1.7 + 3, 1703, 3) + 0.06 * (Rc() - 0.5);
-        let x = bb.cx + cs * bb.rx * k * (sn < 0 && i % 2 ? 0.96 : 1), y = bb.cy + sn * bb.ry * (sn < 0 ? (i % 2 ? 0.9 + 0.1 * Rc() : 1.02 + 0.1 * Rc()) : 0.8);
+        let x = bb.cx + (sn > 0.05 ? Math.sign(cs) * Math.pow(Math.abs(cs), 0.6) : cs) * bb.rx * k * (sn < 0 && i % 2 ? 0.96 : 1), y = bb.cy + sn * bb.ry * (sn < 0 ? (i % 2 ? 0.9 + 0.1 * Rc() : 1.02 + 0.1 * Rc()) : 0.8);
         if (sn > 0.05) y = Math.min(floorY + 0.006, y) + (Rc() - 0.5) * 0.016; bb.cave.push([x, y]); } }
     for (const b of G.hab) { const Rb = mulberry32(hashStr(b.id)); b.shape = (b.kind === 'chipmunk' || b.kind === 'cache') ? Array.from({ length: 28 }, (_, i) => 0.88 + 0.2 * noise1(i * 0.55 + hashStr(b.id) % 17, 9) + 0.04 * (Rb() - 0.5)) : Array.from({ length: 16 }, () => 0.92 + 0.16 * Rb()); }       // (the chipmunk's rooms get a longer, lumpier outline)
     for (const b of G.hab) b.tunnels = b.ents.map(xe => { if (b.kind === 'bear') { const y0 = dBase(xe); return smoothPath([[xe, y0 - 0.008], [xe - 0.04, y0 + 0.06], [xe - 0.1, y0 + 0.16], [xe - 0.2, y0 + 0.25], [xe - 0.31, y0 + 0.31], [xe - 0.43, y0 + 0.34], [xe - 0.55, y0 + 0.37]], 8); }
@@ -4184,6 +4223,8 @@ const Down = {
         if (b.kind === 'beaver') {                                                                      // sticks and shavings on the dry floor, and the plunge pool where the underwater way comes up
           for (let i = 0; i < 26; i++) { const x = b.cx * H + (0.1 + Rb() * 0.5) * b.rx * H, y = (b.cy + b.ry * (0.5 + Rb() * 0.3)) * H, a = -0.2 + Rb() * 0.4, l = (0.05 + Rb() * 0.08) * H; c.strokeStyle = rgb(mix([96, 70, 50], [160, 126, 90], Rb())); c.lineWidth = (0.003 + Rb() * 0.004) * H; c.beginPath(); c.moveTo(x - l / 2, y - Math.sin(a) * l / 2); c.lineTo(x + l / 2, y + Math.sin(a) * l / 2); c.stroke(); }
           const pg = c.createLinearGradient(0, (b.cy + b.ry * 0.55) * H, 0, (b.cy + b.ry) * H); pg.addColorStop(0, 'rgba(70,120,160,0.9)'); pg.addColorStop(1, 'rgba(24,52,82,0.95)'); c.fillStyle = pg; c.beginPath(); c.ellipse((b.cx - b.rx * 0.5) * H, (b.cy + b.ry * 0.92) * H, b.rx * 0.32 * H, b.ry * 0.38 * H, 0, 0, TAU); c.fill(); }
+        if (b.tunnels.length && !b.wet) { const tp = b.tunnels[0], q = tp[tp.length - 1], lg = c.createRadialGradient(q[0] * H, q[1] * H, 0, q[0] * H, q[1] * H, Math.max(b.rx, b.ry) * H * 1.3); lg.addColorStop(0, 'rgba(214,190,150,0.16)'); lg.addColorStop(0.5, 'rgba(190,160,120,0.06)'); lg.addColorStop(1, 'rgba(190,160,120,0)'); c.fillStyle = lg; c.fillRect(b.cx * H - b.rx * H * 1.4, (b.cy - b.ry * 1.6) * H, b.rx * H * 2.8, b.ry * H * 3.2);          // daylight coming down the passage and warming the nearer wall and floor
+          const fl = c.createLinearGradient(0, (b.cy + b.ry * 0.3) * H, 0, (b.cy + b.ry) * H); fl.addColorStop(0, 'rgba(150,118,84,0)'); fl.addColorStop(1, 'rgba(150,118,84,0.12)'); c.fillStyle = fl; c.fillRect(b.cx * H - b.rx * H * 1.2, (b.cy + b.ry * 0.3) * H, b.rx * H * 2.4, b.ry * 0.8 * H); }       // light bounced up off the floor
         { const vg2 = c.createRadialGradient(b.cx * H, b.cy * H, Math.min(b.rx, b.ry) * H * 0.3, b.cx * H, b.cy * H, Math.max(b.rx, b.ry) * H * 1.05); vg2.addColorStop(0, 'rgba(0,0,0,0)'); vg2.addColorStop(1, 'rgba(0,0,0,0.36)'); c.fillStyle = vg2; c.fillRect(b.cx * H - b.rx * H * 1.2, (b.cy - b.ry * 1.3) * H, b.rx * H * 2.4, b.ry * H * 2.6); }
         c.restore();
       }
@@ -4227,7 +4268,9 @@ const Down = {
     const poly = (A, B) => { c.beginPath(); A.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = B.length - 1; i >= 0; i--) c.lineTo(B[i][0], B[i][1]); c.closePath(); };
     const x0 = Math.min(tp[0][0], tp[n - 1][0]) - 0.3, x1 = Math.max(tp[0][0], tp[n - 1][0]) + 0.3;
     c.save(); c.beginPath(); c.moveTo(x0 * H, 1.3 * H); for (let lx = x0; lx <= x1; lx += 0.02) c.lineTo(lx * H, dBase(lx) * H - 1); c.lineTo(x1 * H, 1.3 * H); c.closePath(); c.clip();       // it opens at the ground and goes no higher
-    poly(L2, R2); c.fillStyle = rgb(rim); c.fill(); poly(L, Rt); c.fillStyle = rgb(hole); c.fill();
+    poly(L2, R2); c.fillStyle = rgb(rim); c.fill(); poly(L, Rt);
+    if (tp.link) c.fillStyle = rgb(hole); else { const g = c.createLinearGradient(tp[0][0] * H, tp[0][1] * H, tp[n - 1][0] * H, tp[n - 1][1] * H); g.addColorStop(0, rgb(mix(hole, [96, 74, 56], 0.5))); g.addColorStop(0.3, rgb(mix(hole, [70, 52, 40], 0.3))); g.addColorStop(1, rgb(hole)); c.fillStyle = g; }       // lit near the mouth, deepening inward
+    c.fill();
     if (b.w > 0.1) { c.save(); poly(L, Rt); c.clip(); const Rs = mulberry32(1721); for (let i = 1; i < n - 1; i += 2) for (const E of [L, Rt]) { const p = E[i], r = (0.012 + Rs() * 0.03) * H, a0 = Rs() * TAU; c.fillStyle = Rs() < 0.5 ? 'rgba(6,5,5,0.4)' : 'rgba(150,132,116,0.22)'; c.beginPath(); for (let j = 0; j < 5; j++) { const an = a0 + j / 5 * TAU, rr = r * (0.6 + 0.6 * Rs()); j ? c.lineTo(p[0] + Math.cos(an) * rr * 1.3, p[1] + Math.sin(an) * rr) : c.moveTo(p[0] + Math.cos(an) * rr * 1.3, p[1] + Math.sin(an) * rr); } c.closePath(); c.fill(); } c.restore(); }          // a rocky passage: slabs and fallen blocks along its walls
     c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 0.005 * H; c.lineJoin = 'round'; c.beginPath(); L.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
     c.strokeStyle = 'rgba(150,118,86,0.3)'; c.lineWidth = 0.0022 * H; c.beginPath(); Rt.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
@@ -4252,7 +4295,7 @@ const Down = {
     { const vg = c.createRadialGradient(b.cx * H, b.cy * H, b.ry * H * 0.4, b.cx * H, b.cy * H, b.rx * H * 1.05); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.4)'); c.fillStyle = vg; c.fillRect((b.cx - b.rx * 1.2) * H, (b.cy - b.ry * 1.3) * H, b.rx * 2.4 * H, b.ry * 2.6 * H); }
     c.restore();
   },
-  boulderAt(c, x, y, r, seed, snowT, snowCol) {                       // an irregular, faceted boulder, lit from the left, with snow on the top; (x, y) is the middle of its base, in pixels
+  boulderAt(c, x, y, r, seed, snowT, snowCol, soil) {                       // an irregular, faceted boulder, lit from the left, with snow on the top; (x, y) is the middle of its base, in pixels
     const R = mulberry32(seed), n = 9, pts = [];
     for (let i = 0; i < n; i++) { const a = PI + i / (n - 1) * PI, k = 0.8 + 0.4 * R(); pts.push([x + Math.cos(a) * r * 1.25 * k, y + Math.sin(a) * r * 0.95 * k]); }
     pts.push([x + r * 1.15, y + r * 0.08], [x - r * 1.15, y + r * 0.08]);
@@ -4262,18 +4305,34 @@ const Down = {
     c.strokeStyle = 'rgba(18,20,30,0.4)'; c.lineWidth = Math.max(1, r * 0.03); for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(x - r * 1.1 + R() * r * 1.4, y - r * (0.2 + R() * 0.6)); c.lineTo(x + (R() - 0.3) * r, y - r * (0.1 + R() * 0.4)); c.lineTo(x + r * (0.2 + R() * 0.9), y + r * 0.1); c.stroke(); }
     c.fillStyle = 'rgba(255,255,255,0.14)'; c.beginPath(); c.moveTo(x - r * 1.0, y - r * 0.3); c.lineTo(x - r * 0.3, y - r * 0.9); c.lineTo(x + r * 0.2, y - r * 0.8); c.lineTo(x - r * 0.4, y - r * 0.25); c.closePath(); c.fill(); c.restore();
     c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = Math.max(1, r * 0.03); c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.stroke();
+    if (soil) { c.fillStyle = rgb(soil, 0.96); c.beginPath(); c.moveTo(x - r * 1.45, y + r * 0.14); c.quadraticCurveTo(x - r * 0.7, y - r * (0.1 + 0.2 * R()), x, y - r * 0.06); c.quadraticCurveTo(x + r * 0.7, y - r * (0.1 + 0.22 * R()), x + r * 1.45, y + r * 0.14); c.lineTo(x + r * 1.45, y + r * 0.34); c.lineTo(x - r * 1.45, y + r * 0.34); c.closePath(); c.fill();
+      c.strokeStyle = rgb([176, 146, 88], 0.8); c.lineWidth = Math.max(1, r * 0.04); c.lineCap = 'round'; for (let q = 0; q < 3; q++) { const gx = x + (R() - 0.5) * r * 2.2; c.beginPath(); c.moveTo(gx, y + r * 0.1); c.quadraticCurveTo(gx + (R() - 0.5) * r * 0.2, y - r * 0.15, gx + (R() - 0.5) * r * 0.3, y - r * (0.2 + 0.2 * R())); c.stroke(); } }      // earth heaped against its foot, grass at the join
     if (snowT > 0.004) { const th = Math.min(1, snowT * 9) * r * 0.32; c.fillStyle = rgb(snowCol, 0.94); c.beginPath(); c.moveTo(pts[1][0], pts[1][1] + r * 0.14); for (let i = 1; i < n - 1; i++) c.lineTo(pts[i][0], pts[i][1] - th * (0.5 + R() * 0.7)); c.lineTo(pts[n - 2][0], pts[n - 2][1] + r * 0.16); for (let i = n - 2; i >= 1; i--) c.lineTo(pts[i][0] + (R() - 0.5) * r * 0.1, pts[i][1] + r * (0.12 + R() * 0.2)); c.closePath(); c.fill(); }
   },
-  paintMouths(c, wx0, wx1, snowT, snowCol) {                          // each entrance set into its own ground: bare earth, a dark opening, and rock or shrubs round it: nothing grows out of it
-    const G = this.G;
+  paintMouths(c, wx0, wx1, snowT, snowCol) {                          // each entrance set into its own ground: scuffed bare earth, an opening that darkens inward, rocks bedded in soil, roots, and wear that suits who uses it
+    const G = this.G, soilC = [76, 58, 44];
     for (const b of G.hab) {
       if (!b.ents.length || b.kind === 'nest' || b.kind === 'beaver') continue; const xe = b.ents[0]; if (xe < wx0 - 0.5 || xe > wx1 + 0.5) continue;
-      const ys = dBase(xe), s = b.w, X = xe * H, Y = ys * H, R = mulberry32(hashStr('mouth' + b.id)), big = b.kind === 'bear', hw = s * (big ? 0.6 : 0.52) * H, ah = s * (big ? 0.58 : 0.56) * H;
-      c.fillStyle = rgb([78, 60, 46], 0.95); c.beginPath(); c.ellipse(X, Y - 0.002 * H, s * (big ? 1.5 : 2.0) * H, 0.016 * H, 0, PI, TAU); c.fill(); c.fillStyle = rgb([56, 42, 32], 0.8); c.beginPath(); c.ellipse(X, Y - 0.002 * H, s * 1.1 * H, 0.009 * H, 0, PI, TAU); c.fill();     // bare earth
-      c.fillStyle = rgb([12, 9, 8]); c.beginPath(); c.moveTo(X - hw, Y + 0.006 * H); c.quadraticCurveTo(X - hw * 0.95, Y - ah, X, Y - ah * 1.06); c.quadraticCurveTo(X + hw * 0.95, Y - ah, X + hw, Y + 0.006 * H); c.closePath(); c.fill();                    // the opening
+      const ys = dBase(xe), s = b.w, X = xe * H, Y = ys * H, R = mulberry32(hashStr('mouth' + b.id)), big = b.kind === 'bear', hw = s * (big ? 0.6 : 0.52) * H, ah = s * (big ? 0.58 : 0.56) * H, rxE = s * (big ? 1.7 : 2.2) * H;
+      { const pts = [], n = 12; for (let q = 0; q <= n; q++) { const u = q / n, e = Math.pow(Math.sin(u * PI), 0.7); pts.push([X - rxE + 2 * rxE * u, Y - 0.002 * H - 0.016 * H * e * (0.5 + 0.8 * R())]); }                          // bare earth: a ragged scuff on the snow
+        c.fillStyle = rgb(soilC, 0.95); c.beginPath(); c.moveTo(pts[0][0], Y + 0.003 * H); pts.forEach(p => c.lineTo(p[0], p[1])); c.lineTo(pts[n][0], Y + 0.003 * H); c.closePath(); c.fill(); c.fillStyle = rgb([56, 42, 32], 0.7); c.beginPath(); c.ellipse(X, Y - 0.002 * H, rxE * 0.55, 0.008 * H, 0, PI, TAU); c.fill();
+        c.fillStyle = rgb([120, 100, 82], 0.8); for (let q = 0; q < 8; q++) { c.beginPath(); c.ellipse(X + (R() - 0.5) * rxE * 1.9, Y - 0.002 * H - R() * 0.006 * H, 0.0018 * H, 0.0012 * H, 0, 0, TAU); c.fill(); } }
+      const arch = (k, dy) => { c.beginPath(); const m = 11; for (let q = 0; q <= m; q++) { const u = q / m, a = PI + u * PI, rr = 1 + (R() - 0.5) * 0.14, px = X + Math.cos(a) * hw * k * rr, py = Y + 0.006 * H + dy + Math.sin(a) * ah * k * 1.1 * rr; q ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); };     // an irregular arch, never a clean curve
+      const og = c.createLinearGradient(0, Y - ah * 1.1, 0, Y + 0.006 * H); og.addColorStop(0, rgb([30, 22, 18])); og.addColorStop(0.55, rgb([52, 40, 32])); og.addColorStop(1, rgb([92, 72, 56]));
+      arch(1, 0); c.fillStyle = og; c.fill();                                                                                                                                         // lit soil at the lip, darker toward the roof
+      arch(0.74, 0.004 * H); c.fillStyle = 'rgba(14,10,8,0.7)'; c.fill(); arch(0.5, 0.008 * H); c.fillStyle = 'rgba(6,4,3,0.7)'; c.fill();                                                       // the passage going away: layers of deeper shade
+      c.strokeStyle = 'rgba(176,146,110,0.35)'; c.lineWidth = 0.0018 * H; c.beginPath(); c.moveTo(X - hw * 0.8, Y + 0.004 * H); c.quadraticCurveTo(X, Y - 0.002 * H, X + hw * 0.8, Y + 0.004 * H); c.stroke();                    // the worn lip of the floor
       const rocks = big ? [[-0.17, -0.135, 0.05], [0.19, -0.12, 0.045], [0, -0.15, 0.05], [-0.06, -0.105, 0.075], [0.09, -0.1, 0.07], [-0.17, -0.035, 0.065], [0.17, -0.03, 0.07], [-0.3, 0, 0.05], [0.31, 0.005, 0.045], [-0.4, 0.005, 0.035], [0.43, 0, 0.035]]
         : b.kind === 'marmot' ? [[-0.05, -0.07, 0.03], [0.04, -0.075, 0.028], [-0.075, -0.015, 0.032], [0.08, -0.012, 0.034], [-0.15, 0, 0.025], [0.17, 0.003, 0.022]] : [[-0.02, -0.03, 0.02], [-0.045, -0.006, 0.016], [0.05, -0.004, 0.017], [-0.09, 0.002, 0.012]];
-      rocks.forEach((q, i) => this.boulderAt(c, X + q[0] * H, Y + q[1] * H + q[2] * H * 0.55, q[2] * H, 7001 + i * 13 + hashStr(b.id) % 97, snowT, snowCol));
+      rocks.forEach((q, i) => this.boulderAt(c, X + q[0] * H, Y + q[1] * H + q[2] * H * 0.55, q[2] * H, 7001 + i * 13 + hashStr(b.id) % 97, snowT, snowCol, q[1] > -0.05 ? soilC : null));
+      c.lineCap = 'round'; c.strokeStyle = rgb(scl(D_ROOT, 0.8), 0.9);                                                                                                                       // roots: one crossing the roof of the opening, two running down the bank beside it
+      c.lineWidth = 0.0022 * H; c.beginPath(); c.moveTo(X - hw * 0.85, Y - ah * 0.5); c.quadraticCurveTo(X - hw * 0.4, Y - ah * 0.95, X + hw * 0.1, Y - ah * 0.7); c.stroke();
+      for (let q = 0; q < 2; q++) { const d = q ? 1 : -1, x0 = X + d * hw * (1.05 + 0.2 * R()); c.lineWidth = (0.0016 + 0.0012 * R()) * H; c.beginPath(); c.moveTo(x0, Y + 0.002 * H); c.quadraticCurveTo(x0 + d * 0.008 * H, Y + 0.025 * H, x0 + d * (0.003 + 0.01 * R()) * H, Y + (0.04 + 0.03 * R()) * H); c.stroke(); }
+      if (big) { c.strokeStyle = 'rgba(40,30,24,0.55)'; c.lineWidth = 0.0016 * H; for (let q = 0; q < 4; q++) { c.beginPath(); c.moveTo(X + hw * (0.4 + q * 0.22), Y - 0.001 * H); c.lineTo(X + hw * (0.5 + q * 0.22), Y - 0.012 * H); c.stroke(); }          // claw scrapes where the bear comes and goes
+        c.strokeStyle = 'rgba(18,14,12,0.6)'; c.lineWidth = 0.001 * H; for (let q = 0; q < 8; q++) { const hx = X - 0.17 * H + (R() - 0.5) * 0.04 * H, hy = Y - 0.03 * H + R() * 0.04 * H; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx + 0.006 * H, hy + 0.004 * H); c.stroke(); } }                                            // a few dark hairs caught on the rock
+      else if (b.kind === 'marmot') { c.fillStyle = rgb([104, 82, 62], 0.95); c.beginPath(); c.ellipse(X + 0.07 * H, Y - 0.004 * H, 0.05 * H, 0.012 * H, 0, PI, TAU); c.fill(); c.fillStyle = rgb([138, 118, 98], 0.8); for (let q = 0; q < 9; q++) { c.beginPath(); c.arc(X + 0.07 * H + (R() - 0.5) * 0.08 * H, Y - 0.004 * H - R() * 0.011 * H, 0.0014 * H, 0, TAU); c.fill(); } }       // the spoil heap of dug earth, with pebbles
+      else { c.fillStyle = rgb([200, 184, 140], 0.85); for (let q = 0; q < 6; q++) { c.beginPath(); c.ellipse(X + (R() - 0.5) * 0.09 * H, Y - 0.003 * H - R() * 0.004 * H, 0.0022 * H, 0.0012 * H, R() * PI, 0, TAU); c.fill(); }       // husks and shells scattered round a small hole
+        c.strokeStyle = 'rgba(60,44,34,0.5)'; c.lineWidth = 0.0012 * H; c.beginPath(); c.moveTo(X + hw, Y - 0.001 * H); c.lineTo(X + hw + 0.03 * H, Y - 0.003 * H); c.stroke(); }
       if (b.kind === 'chipmunk' || b.kind === 'squirrel') this.shrubAt(c, X + (b.kind === 'chipmunk' ? -1 : 1) * 0.1 * H, Y, (b.kind === 'chipmunk' ? 0.05 : 0.04) * H, R, snowT, snowCol);       // sheltered by a shrub
     }
   },
@@ -4344,12 +4403,15 @@ const Down = {
       const head = [[1.4, -1.0], [1.78, -1.16], [2.3, -1.0], [2.62, -0.66], [2.68, -0.36], [2.42, -0.12], [1.86, -0.1], [1.5, -0.34]];
       fill(head, [44, 38, 36]); blobPath(c, P(head)); c.save(); c.clip(); this.furStrokes(c, s, [1.4, -1.2, 2.7, -0.1], 80, () => 0.12, [0.06, 0.14], [[88, 76, 68], [28, 24, 24]], 55); c.restore();
       fill([[2.2, -0.6], [2.6, -0.62], [2.8, -0.4], [2.64, -0.2], [2.16, -0.24]], [100, 78, 60]);                                                  // the muzzle
-      c.fillStyle = rgb([14, 12, 12]); c.beginPath(); c.ellipse(2.76 * s, -0.44 * s, 0.085 * s, 0.065 * s, 0.2, 0, TAU); c.fill();                  // nose
+      c.fillStyle = rgb([14, 12, 12]); c.beginPath(); c.ellipse(2.76 * s, -0.44 * s, 0.085 * s, 0.065 * s, 0.2, 0, TAU); c.fill(); c.strokeStyle = rgb([8, 6, 6], 0.8); c.lineWidth = 0.02 * s; c.beginPath(); c.moveTo(2.8 * s, -0.42 * s); c.lineTo(2.7 * s, -0.36 * s); c.stroke();                  // nose and nostril
       c.strokeStyle = rgb([20, 16, 16], 0.8); c.lineWidth = 0.025 * s; c.beginPath(); c.moveTo(2.42 * s, -0.26 * s); c.quadraticCurveTo(2.62 * s, -0.2 * s, 2.74 * s, -0.3 * s); c.stroke();
       c.strokeStyle = rgb([14, 12, 12]); c.lineWidth = 0.045 * s; c.lineCap = 'round'; c.beginPath(); c.arc(2.12 * s, -0.7 * s, 0.1 * s, 0.1 * PI, 0.9 * PI); c.stroke();   // closed eye
       fill([[1.62, -1.16], [1.78, -1.42], [2.04, -1.36], [2.1, -1.12], [1.84, -1.04]], [32, 28, 27]); fill([[1.74, -1.14], [1.82, -1.3], [1.98, -1.26], [1.98, -1.12]], [92, 70, 62], 0.8);   // ear
-      for (const [px, py] of [[1.75, 0], [2.25, 0]]) { fill([[px - 0.34, py], [px - 0.28, py - 0.24], [px + 0.2, py - 0.26], [px + 0.38, py]], [46, 40, 38]);                   // the forepaws folded under the chin
-        c.strokeStyle = rgb([156, 146, 132]); c.lineWidth = Math.max(1, 0.028 * s); for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo((px + i * 0.12 + 0.02) * s, (py - 0.02) * s); c.lineTo((px + i * 0.12 + 0.07) * s, (py - 0.12) * s); c.stroke(); } }
+      for (const [px, py] of [[1.75, 0], [2.25, 0]]) {                                                                                                // the forepaws folded under the chin: a heel, four toes, pale claws, and a dark seat on the floor
+        c.fillStyle = 'rgba(4,3,2,0.55)'; c.beginPath(); c.ellipse(px * s, (py + 0.012) * s, 0.5 * s, 0.05 * s, 0, 0, TAU); c.fill();
+        fill([[px - 0.34, py], [px - 0.3, py - 0.22], [px + 0.1, py - 0.27], [px + 0.4, py - 0.14], [px + 0.46, py]], [48, 42, 40]);
+        for (let q = 0; q < 4; q++) { const tx = px + 0.1 + q * 0.1, ty = py - 0.015 * q; fill([[tx - 0.05, ty], [tx - 0.045, ty - 0.12], [tx + 0.05, ty - 0.12], [tx + 0.06, ty]], [58, 50, 46]); c.strokeStyle = rgb([200, 190, 172]); c.lineWidth = Math.max(1, 0.026 * s); c.lineCap = 'round'; c.beginPath(); c.moveTo(tx * s, (ty - 0.01) * s); c.quadraticCurveTo((tx + 0.04) * s, (ty + 0.02) * s, (tx + 0.08) * s, (ty + 0.05) * s); c.stroke(); } }
+      c.fillStyle = 'rgba(4,3,2,0.5)'; c.beginPath(); c.ellipse(-2.0 * s, 0.01 * s, 0.5 * s, 0.05 * s, 0, 0, TAU); c.fill();
       fill([[-2.38, -0.2], [-2.2, -0.04], [-1.8, -0.05], [-1.72, -0.28], [-2.1, -0.36]], [86, 68, 60]);                                          // the hind paw, its pad toward us
       c.fillStyle = rgb([50, 38, 34]); for (const [qx, qy] of [[-2.2, -0.22], [-2.06, -0.24], [-1.92, -0.22]]) { c.beginPath(); c.ellipse(qx * s, qy * s, 0.045 * s, 0.05 * s, 0, 0, TAU); c.fill(); }
     });
@@ -4374,6 +4436,8 @@ const Down = {
         fill([[0.55, -1.25], [0.62, -1.42], [0.78, -1.4], [0.8, -1.24]], [48, 34, 26]); c.strokeStyle = rgb([16, 12, 10]); c.lineWidth = Math.max(1, 0.04 * s); c.lineCap = 'round'; c.beginPath(); c.arc(1.0 * s, -1.06 * s, 0.07 * s, 0.1 * PI, 0.9 * PI); c.stroke();
         c.strokeStyle = rgb([150, 118, 84]); c.lineWidth = 0.1 * s; c.beginPath(); c.moveTo(0.96 * s, -0.56 * s); c.lineTo(1.62 * s, -0.84 * s); c.stroke(); c.strokeStyle = rgb([196, 160, 112]); c.lineWidth = 0.028 * s; c.stroke();     // the stick
         fill([[0.62, -0.62], [0.72, -0.7], [1.02, -0.68], [1.08, -0.54], [0.84, -0.46]], [58, 42, 32]);                                                  // forepaws on it
+        c.strokeStyle = rgb([34, 24, 20]); c.lineCap = 'round'; c.lineWidth = Math.max(1, 0.028 * s); for (let q = 0; q < 4; q++) { c.beginPath(); c.moveTo((0.98 + q * 0.03) * s, (-0.66 + q * 0.04) * s); c.lineTo((1.1 + q * 0.03) * s, (-0.7 + q * 0.05) * s); c.stroke(); }             // long fingers gripping the stick
+        c.strokeStyle = rgb([210, 190, 160], 0.8); c.lineWidth = Math.max(1, 0.012 * s); for (let q = 0; q < 4; q++) { c.beginPath(); c.moveTo((1.1 + q * 0.03) * s, (-0.7 + q * 0.05) * s); c.lineTo((1.14 + q * 0.03) * s, (-0.69 + q * 0.05) * s); c.stroke(); }
       } else {
         c.translate(1.9 * s, 0.9 * s); this._org = [1.9 * s, 0.9 * s];
         const body = [[-1.2, -0.28], [-0.95, -0.66], [-0.1, -0.78], [0.7, -0.66], [1.0, -0.44], [0.92, -0.16], [0.1, -0.04], [-0.8, -0.08]];
@@ -4389,11 +4453,13 @@ const Down = {
   sleeperSprite(kind, s) { return this.sprite('slp' + kind + Math.round(s), Math.ceil(4.0 * s), Math.ceil(1.8 * s), c => { const prev = ctx; ctx = c; drawSleeper(kind, 2.2 * s, 1.5 * s, s, 1, 1, 0); ctx = prev; }); },
 
   // the beaver's day, from the clock alone: rests in the lodge, now and then slips down the underwater way, swims the pond, and comes home
-  beaverAt(ms) {
-    const T = 170, ph = ((ms / 1000 + 40) % T) / T, out = [[-2.98, 0.345], [-3.08, 0.405], [-3.2, 0.46], [-3.32, 0.493], [-3.44, 0.488], [-3.56, 0.462], [-3.7, 0.41], [-3.9, 0.44], [-4.2, 0.43], [-4.4, 0.39], [-4.25, 0.36], [-3.9, 0.39], [-3.7, 0.4], [-3.56, 0.462], [-3.44, 0.488], [-3.32, 0.493], [-3.2, 0.46], [-3.08, 0.405], [-2.98, 0.345]];
-    if (ph < 0.6 || ph > 0.94) return { swim: false, ph };
-    const u = (ph - 0.6) / 0.34, seg = out.length - 1, f = u * seg, i = Math.min(seg - 1, Math.floor(f)), a = out[i], b = out[i + 1], e = f - i;
-    return { swim: true, x: lerp(a[0], b[0], e), y: lerp(a[1], b[1], e), dir: Math.sign(b[0] - a[0]) || 1, ang: Math.atan2(b[1] - a[1], Math.abs(b[0] - a[0]) + 1e-6) * Math.sign(b[0] - a[0] || 1), u, ph };
+  beaverAt(ms) {                                                   // the swim comes from the beaver's own routine in the wildlife registry (identity, rhythm, hunger, ice), along the same path as before
+    const b = Wild.beaver(), ph = b ? Wild.beaverPhase(b, ms) : { swim: (((ms / 1000 + 40) % 170) / 170) > 0.6 && (((ms / 1000 + 40) % 170) / 170) < 0.94, u: ((((ms / 1000 + 40) % 170) / 170) - 0.6) / 0.34, v: 1 };
+    if (!ph.swim) return { swim: false, ph: 0 };
+    const raw = [[-2.98, 0.345], [-3.08, 0.405], [-3.2, 0.46], [-3.32, 0.493], [-3.44, 0.488], [-3.56, 0.462], [-3.7, 0.41], [-3.9, 0.44], [-4.2, 0.43], [-4.4, 0.39], [-4.25, 0.36], [-3.9, 0.39], [-3.7, 0.4], [-3.56, 0.462], [-3.44, 0.488], [-3.32, 0.493], [-3.2, 0.46], [-3.08, 0.405], [-2.98, 0.345]];
+    const out = raw.map((p, i) => i >= 7 && i <= 11 ? [-3.7 + (p[0] + 3.7) * ph.v, 0.4 + (p[1] - 0.4) * ph.v] : p);              // each trip takes a slightly different loop of the pond
+    const u = ph.u, seg = out.length - 1, f = u * seg, i = Math.min(seg - 1, Math.floor(f)), a = out[i], c = out[i + 1], e = f - i;
+    return { swim: true, x: lerp(a[0], c[0], e), y: lerp(a[1], c[1], e), dir: Math.sign(c[0] - a[0]) || 1, ang: Math.atan2(c[1] - a[1], Math.abs(c[0] - a[0]) + 1e-6) * Math.sign(c[0] - a[0] || 1), u, ph: 0.7 };
   },
 
   chipAt(ms) {                                                     // the chipmunk wakes now and then, eats, fetches a seed from the larder and goes back to sleep (stateless, from the clock)
@@ -4420,7 +4486,7 @@ const Down = {
     ctx.restore();
     for (const b of G.hab) {                                                                            // sleepers breathe slowly, each at its own pace; the beaver has a day
       if (!b.size || !near(b.cx, b.rx + 0.3)) continue;
-      const s = b.size * H, br = 1 + (b.kind === 'bear' ? 0.026 : 0.034) * Math.sin(TAU * t / b.period + b.ph), x = b.cx * H, y = (b.cy + b.ry * (b.kind === 'bear' ? 0.78 : b.kind === 'beaver' ? 0.78 : 0.62)) * H;
+      const s = b.size * H * (b.kind === 'beaver' ? (Wild.beaver() || { size: 1 }).size : 1), br = 1 + (b.kind === 'bear' ? 0.026 : 0.034) * Math.sin(TAU * t / b.period + b.ph), x = b.cx * H, y = (b.cy + b.ry * (b.kind === 'bear' ? 0.78 : b.kind === 'beaver' ? 0.78 : 0.62)) * H;
       if (b.kind === 'bear') { const sp = this.bearSprite(s); ctx.save(); ctx.translate(x - b.rx * H * 0.06, y); ctx.scale(1 + 0.004 * Math.sin(TAU * t / b.period + b.ph), br); ctx.drawImage(sp, -3.0 * s, -1.78 * s); ctx.restore(); }
       else if (b.kind === 'beaver') {
         const st = this.beaverAt(S.ms), pool = [(b.cx - b.rx * 0.5) * H, (b.cy + b.ry * 0.8) * H];
@@ -4488,7 +4554,7 @@ function drawSceneDown(t, dt) {
     if (rv < 0.995) { const g = ctx.createLinearGradient(0, yc - 0.05 * H + dy, 0, yc + 0.012 * H + dy); g.addColorStop(0, 'rgba(160,210,255,0)'); g.addColorStop(0.85, 'rgba(210,235,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0.95)'); ctx.fillStyle = g; ctx.fillRect(0, yc - 0.05 * H + dy, W, 0.062 * H); }   // the slice
   }
   const bark = shade([128, 78, 48], [0.4, 0.7, 0.6]), barkD = shade([84, 52, 36], [0, 0.8, 0.4]), grey = shade([96, 82, 70], [0.3, 0.7, 0.6]), snowT = S.snowpack * 0.075 * 0.8;
-  ctx.save(); { const zz = (rv > 0.004 ? lerp(1, lerp(D_ZB, 1, smooth(0.35, 1.5, Math.abs(V.camX - 0.32))), smooth(0.9, 1, rv)) : 1), yy = G.yW + dy; ctx.translate(W / 2, yy); ctx.scale(zz, zz); ctx.translate(-W / 2, -yy); }
+  ctx.save(); ctx.globalAlpha = V.trunkFade == null ? 1 : V.trunkFade; { const zz = (rv > 0.004 ? lerp(1, lerp(D_ZB, 1, smooth(0.35, 1.5, Math.abs(V.camX - 0.32))), smooth(0.9, 1, rv)) : 1), yy = G.yW + dy; ctx.translate(W / 2, yy); ctx.scale(zz, zz); ctx.translate(-W / 2, -yy); }
   for (const tr of G.trees) {                                                                                  // trunks rise out of the snow and off the top of the screen
     const tx = off + tr.lx * H, hw = tr.big ? 0.026 : 0.018; if (tx < -0.1 * H || tx > W + 0.1 * H) continue; const ty = (dBase(tr.lx) + D_SHIFT - snowT) * H + dy;
     ctx.fillStyle = rgb(tr.big ? bark : grey); ctx.beginPath(); ctx.moveTo(tx - hw * 1.35 * H, ty + 0.004 * H); ctx.lineTo(tx - hw * H, -2 * H); ctx.lineTo(tx + hw * H, -2 * H); ctx.lineTo(tx + hw * 1.45 * H, ty + 0.004 * H); ctx.closePath(); ctx.fill();
@@ -4509,10 +4575,11 @@ const wildCount = () => Actors.list.filter(a => a.wild && !a.done).length;
 
 function animalCol(alb) { return shade(alb, [0.2, 0.75, 0.6]); }
 
-function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail) {
-  const coat = animalCol([118, 100, 84]), dark = scl(coat, 0.62), white = animalCol([226, 222, 212]), nose = scl(coat, 0.3);
-  c.save(); c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round'; c.lineJoin = 'round';
+function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0, lie = 0) {
+  const coat = animalCol(scl([118, 100, 84], 1 + tone)), dark = scl(coat, 0.62), white = animalCol([226, 222, 212]), nose = scl(coat, 0.3);
+  c.save(); c.translate(x, y); c.scale(face * s, s); c.lineCap = 'round'; c.lineJoin = 'round'; c.translate(0, 0.36 * lie);                       // lying down: the whole body settles onto its folded legs
   const leg = (bx, off, col, front) => {
+    if (lie > 0.5) { c.strokeStyle = rgb(col); c.lineWidth = 0.075; c.beginPath(); c.moveTo(bx, -0.58); c.lineTo(bx + (front ? 0.03 : -0.02), -0.4); c.lineTo(bx + (front ? 0.3 : -0.2), -0.37); c.stroke(); return; }
     const ph = walkPh + off, fx = walking ? Math.sin(ph) * 0.14 : 0, lift = walking ? Math.max(0, Math.cos(ph)) * 0.07 : 0;
     c.strokeStyle = rgb(col); c.lineWidth = 0.075;
     c.beginPath(); c.moveTo(bx, -0.6); c.lineTo(bx + fx * 0.5 + (front ? 0.02 : -0.05), -0.3 - lift * 0.5); c.lineTo(bx + fx, -lift); c.stroke();
@@ -4526,6 +4593,7 @@ function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail) {
   c.fillStyle = rgb(white); c.beginPath(); c.ellipse(-0.46, -0.74, 0.08, 0.12, 0, 0, TAU); c.fill();                 // rump patch
   c.save(); c.translate(-0.5, -0.86); c.rotate(-0.3 - tail * 0.9); c.fillStyle = rgb(tail > 0.5 ? white : coat); c.beginPath(); c.ellipse(0, -0.05, 0.04, 0.09, 0, 0, TAU); c.fill(); c.restore();
   c.fillStyle = rgb(mix(coat, white, 0.35)); c.beginPath(); c.ellipse(0.02, -0.58, 0.3, 0.06, 0, 0, TAU); c.fill();  // belly
+  { const kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc); c.fillStyle = rgb(mix(coat, [255, 240, 214], 0.45), 0.12 + 0.3 * kk); c.beginPath(); c.ellipse(0.02, -0.84, 0.4, 0.06, 0, 0, TAU); c.fill(); c.fillStyle = 'rgba(16,12,8,0.2)'; c.beginPath(); c.ellipse(0.0, -0.6, 0.42, 0.07, 0, 0, TAU); c.fill(); }       // light along the back, shade under the belly
   leg(-0.36, 0, coat, false); leg(0.24, PI / 2, coat, true);                          // near legs
   c.save(); c.translate(hp[0], hp[1]); c.rotate(hp[2]);
   c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0.04, 0, 0.13, 0.085, 0, 0, TAU); c.fill();
@@ -4824,6 +4892,167 @@ const Fauna = {
   update(dt, ms) { for (const f of this.list) f.update(dt, ms); this.list = this.list.filter(f => !f.done); },
   draw(view, t) { for (const f of this.list) if (f.view === view) f.draw(t); },
   has(view) { return this.list.some(f => f.view === view && !f.done); },
+};
+
+// =====================================================================
+//  PERSISTENT WILDLIFE (P2-06A) — individuals with stable ids and traits, simulated on the clock and never tied to a view; scenes only draw them.
+//  Deer move between the lake clearing, the west meadow and the south slope (and out of sight through the woods and the east valley); nothing
+//  respawns when the camera returns. A pure function of the clock, the weather and the individual decides what each wants; a small step moves it.
+// =====================================================================
+const Wild = {
+  ring: ['north', 'west', 'south', 'east'],                         // walking left out of one view arrives in the next
+  deer: [], last: 0, stale: true, pin: null,
+  RANGE: { north: [-0.72, -0.26], west: [-0.55, 0.95], south: [-0.7, 0.7] }, REST: { north: -0.38, west: -0.78, south: 0.5 }, DRINK: -0.52,
+  KEY: 'lookout.wild.v1', VER: 1, GEN: 1, MAX: 64, rev: 0, readOnly: false, savedT: 0, failT: 0, hooked: false,
+  DEFS: [['deer-01', 'buck', 1.04, 'north'], ['deer-02', 'doe', 0.95, 'north'], ['deer-03', 'doe', 0.92, 'west'], ['deer-04', 'yearling', 0.8, 'south'], ['beaver-01', 'beaver', 1.0, 'pond']],
+  trait(id, kind, size, home, i, ms) {                                 // a new individual: fixed id, build, coat, temperament, rhythm (seeded by its id: the same animal on every PC at first run, never re-rolled afterwards)
+    const R = mulberry32(hashStr(id));
+    return { id, kind, home, size: size * (0.97 + 0.06 * R()), tone: (R() - 0.5) * 0.24, bold: 0.3 + 0.6 * R(), cycle: kind === 'beaver' ? (150 + 110 * R()) * 1000 : (22 + 20 * R()) * 60e3, off: Math.floor(R() * 6e6), speed: 0.026 + 0.012 * R(), row: R(), slot: i,
+      born: ms, fed: 0.6, thirst: 0.3, zone: home, lx: 0, act: 'rest', lie: 0, tr: null };
+  },
+  hydrate(p) {                                                         // persisted fields + runtime-only fields
+    return Object.assign({}, p, { sd: hashStr(p.id) % 997, face: 1, head: 0.2, headT: 0.2, ph: hashStr(p.id) % 100 / 15, tail: 0, fr: 0.7, timer: 2, alert: 0, transit: p.tr ? { to: p.tr.to, until: p.tr.until, edge: p.tr.edge } : null, acc: 0, R: mulberry32(hashStr(p.id) + 5) });
+  },
+  valid(j) {                                                           // strict: wrong types, out-of-range numbers, duplicate ids, oversized rosters and unknown/newer versions are all refused
+    const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, ZN = ['north', 'west', 'south', 'east', 'wood', 'pond'], AC = ['graze', 'drink', 'rest', 'walk', 'alert', 'away', 'swim'];
+    if (!j || typeof j !== 'object' || j.v !== this.VER || !num(j.t, 1, Date.now() + 36e5) || !num(j.rev, 0, 1e9) || !Array.isArray(j.deer) || j.deer.length > this.MAX) return null;
+    const ids = new Set(), out = [];
+    for (const d of j.deer) {
+      if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !/^[a-z]+-\d{2,4}$/.test(d.id) || ids.has(d.id) || typeof d.kind !== 'string' || d.kind.length > 12 || !ZN.includes(d.home) || !ZN.includes(d.zone) || !AC.includes(d.act)) return null;
+      if (!num(d.size, 0.3, 2) || !num(d.tone, -0.5, 0.5) || !num(d.bold, 0, 1) || !num(d.cycle, 6e4, 36e5) || !num(d.off, 0, 1e9) || !num(d.speed, 0.005, 0.2) || !num(d.row, 0, 1) || !num(d.slot, 0, 99) || !num(d.born, 0, Date.now() + 36e5) || !num(d.fed, 0, 1) || !num(d.thirst, 0, 1) || !num(d.lx, -3, 3) || !num(d.lie, 0, 1)) return null;
+      ids.add(d.id); out.push({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: Math.round(d.slot), born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act, lie: d.lie,
+        tr: d.tr && ZN.includes(d.tr.to) && num(d.tr.until, 0, Date.now() + 864e5) && num(d.tr.edge, -2, 2) ? { to: d.tr.to, until: d.tr.until, edge: d.tr.edge } : null });
+    }
+    return { t: j.t, rev: j.rev, deer: out };
+  },
+  load() {                                                             // the main record, else the previous good one; previews never read production state
+    if (IS_PREVIEW) return null;
+    for (const key of [this.KEY, this.KEY + '.bak']) { try { const raw = localStorage.getItem(key); if (!raw) continue; const j = JSON.parse(raw); if (j && typeof j === 'object' && j.v > this.VER) { this.readOnly = true; continue; } const ok = this.valid(j); if (ok) return ok; } catch (e) { /* corrupt or no storage: try the next slot */ } }
+    return null;
+  },
+  save(ms, force) {                                                    // lower frequency, single writer, never over a newer record, bounded, two slots so an interrupted write cannot lose the last good state
+    if (IS_PREVIEW || !Writer.own || this.readOnly || !this.deer.length) return;
+    if (!force && ms - this.savedT < 45000) return; if (ms - this.failT < 6e5) return;
+    try {
+      const cur = JSON.parse(localStorage.getItem(this.KEY) || 'null'), ok = this.valid(cur);
+      if (ok && ok.rev > this.rev) { this.adopt(ok); this.savedT = ms; return; }                       // another writer got ahead: adopt it, never overwrite
+      const rec = { v: this.VER, gen: this.GEN, t: ms, rev: this.rev + 1, deer: this.deer.slice(0, this.MAX).map(d => ({ id: d.id, kind: d.kind, home: d.home, size: d.size, tone: d.tone, bold: d.bold, cycle: d.cycle, off: d.off, speed: d.speed, row: d.row, slot: d.slot, born: d.born, fed: d.fed, thirst: d.thirst, zone: d.zone, lx: d.lx, act: d.act === 'walk' || d.act === 'alert' ? 'graze' : d.act, lie: d.lie, tr: d.transit ? { to: d.transit.to, until: d.transit.until, edge: d.transit.edge } : null })) };
+      const str = JSON.stringify(rec); if (str.length > 24000) return;
+      if (ok) localStorage.setItem(this.KEY + '.bak', JSON.stringify(cur));
+      localStorage.setItem(this.KEY, str); this.rev = rec.rev; this.savedT = ms;
+    } catch (e) { this.failT = ms; if (PERF) PERF.storeErr++; }                                       // quota/denied: stop trying for ten minutes, keep the old record
+  },
+  adopt(ok) { this.deer = ok.deer.map(p => this.hydrate(p)); this.rev = ok.rev; this.last = ok.t; this.stale = false; },
+  reconcile(d, gap) {                                                  // elapsed time, not replayed motion: needs drift toward their long-run balance, individuals age on their own clock
+    const hrs = Math.min(gap, 7 * 864e5) / 36e5, k = 1 - Math.exp(-hrs / 6);
+    d.fed = clamp(lerp(d.fed, 0.6, k)); d.thirst = clamp(lerp(d.thirst, 0.4, k));
+  },
+  init() {
+    const now = SimClock.now(), saved = this.load();
+    const list = saved ? saved.deer.slice() : []; const have = new Set(list.map(d => d.id));
+    this.DEFS.forEach(([id, kind, size, home], i) => { if (!have.has(id)) list.push(this.trait(id, kind, size, home, i, now)); });           // new individuals appear only if their id is missing (updates add, never re-roll)
+    this.deer = list.map(p => this.hydrate(p));
+    if (saved) { this.rev = saved.rev; this.last = Math.min(saved.t, now); this.stale = false; }
+    if (!IS_PREVIEW && !this.hooked) { this.hooked = true; const flush = () => { try { Wild.save(S.ms, true); } catch (e) { } }; document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); addEventListener('pagehide', flush); }
+  },
+  intent(d, ms) {                                                      // what this deer wants right now: a zone, an activity and a spot (pure: clock + weather + individual)
+    const sun = S.sun.alt, twi = smooth(-9, -2, sun) * (1 - smooth(8, 20, sun)), night = 1 - smooth(-10, -4, sun);
+    const bout = Math.floor((ms + d.off) / d.cycle), h = hash1(bout, d.sd), h2 = hash1(bout, d.sd + 9), zb = Math.floor((ms + d.off) / (d.cycle * 3)), hz = hash1(zb, d.sd + 3);
+    let zone = hz < 0.62 ? d.home : ['north', 'west', 'south'][Math.floor(hash1(zb, d.sd + 4) * 3) % 3], act;
+    if (this.pin) { zone = this.pin; act = 'graze'; }
+    else if (Fauna.quiet()) act = 'away';                                // storms, heavy snow, fog, gales: they go to cover
+    else if (night > 0.5) act = h < 0.55 ? 'rest' : 'away';
+    else { const pg = clamp(0.18 + 0.6 * twi + (0.55 - d.fed) * 0.3); act = h < pg ? (zone === 'north' && h2 < 0.3 + 0.4 * d.thirst ? 'drink' : 'graze') : h < 0.8 ? 'rest' : 'graze'; }          // twilight: grazing; the day: mostly resting, with bouts of feeding
+    const r = this.RANGE[zone] || [0, 0], slot = d.slot * 0.07 - 0.1;
+    let tgt = act === 'drink' ? this.DRINK + d.slot * 0.06 : act === 'rest' ? (this.REST[zone] || 0) + slot : lerp(r[0], r[1], hash1(bout, d.sd + 7)) + slot;
+    if (this.pin) tgt = lerp(r[0], r[1], 0.5) + (d.slot - 1.5) * 0.11;
+    return { zone, act, tgt: r.length ? clamp(tgt, r[0], r[1]) : 0 };
+  },
+  settle(d, it) { d.transit = null; d.alert = 0; d.zone = it.act === 'away' ? 'wood' : it.zone; d.lx = it.tgt; d.act = it.act; d.lie = it.act === 'rest' ? 1 : 0; d.headT = it.act === 'rest' ? 0.2 : 0; d.head = d.headT; d.alert = 0; d.fr = it.act === 'drink' ? 0.985 : it.act === 'rest' ? 0.6 : 0.72; },   // after a long gap: where the schedule says it is, with no catch-up walking
+  update(dt, ms) {
+    if (!this.deer.length) this.init();
+    if (S.night.black > 0.995) { this.stale = true; return; }          // fully dark: nothing to see, nothing to do
+    const gap = ms - this.last; this.last = ms; const jump = this.stale || gap > 20000 || gap < 0;
+    if (jump && gap > 0) for (const d of this.deer) this.reconcile(d, gap); this.stale = false;
+    const on = new Set(Director.active().map(v => v.id));            // only what is on screen (or about to be) gets a full-rate step; everyone else ticks about once a second
+    for (const d of this.deer) {
+      if (d.kind === 'beaver') { d.acc += dt; if (jump) { d.acc = 0; d.trip = null; } else if (on.has('down') || d.acc >= 1) { this.stepBeaver(d, d.acc, ms); d.acc = 0; } continue; }       // the beaver's routine is a pure function of the clock: it only tallies its needs, at full rate on screen and about once a second off it
+      const vis = on.has(d.zone) || this.pin;
+      if (jump) { this.settle(d, this.intent(d, ms)); d.acc = 0; continue; }
+      if (vis) { d.acc = 0; this.step(d, this.intent(d, ms), Math.min(dt, 0.1), ms); }
+      else { d.acc += dt; if (d.acc >= 1) { const a = d.acc; d.acc = 0; this.step(d, this.intent(d, ms), Math.min(a, 2), ms); } }
+    }
+    this.save(ms, false);
+  },
+  beaver() { return this.deer.find(d => d.kind === 'beaver'); },
+  beaverPhase(d, ms) {                                                 // the beaver's routine: bouts of its own length; whether a bout includes a swim, when in the bout, and which loop it takes all come from the clock and the individual (crepuscular/nocturnal, hungrier means more trips, thick ice keeps it in)
+    const T = d.cycle, n = Math.floor((ms + d.off) / T), f = ((ms + d.off) % T) / T, sun = S.sun.alt, dusk = smooth(-8, 2, sun) * (1 - smooth(8, 20, sun)), night = 1 - smooth(-6, 4, sun);
+    const p = clamp(0.28 + 0.32 * dusk + 0.22 * night + (0.55 - d.fed) * 0.4), a = 0.06 + 0.3 * hash1(n, d.sd + 1), w = 0.3;
+    const swim = S.ice < 0.55 && hash1(n, d.sd) < p && f >= a && f < a + w;
+    return { swim, n, u: clamp((f - a) / w), v: 0.72 + 0.4 * hash1(n, d.sd + 2) };
+  },
+  stepBeaver(d, dt, ms) {                                              // needs: the winter food cache is topped up by each completed foraging trip and slowly eaten
+    const ph = this.beaverPhase(d, ms);
+    if (ph.swim) d.trip = ph.n; else if (d.trip != null) { d.fed = clamp(d.fed + 0.08); d.trip = null; }                               // a trip completed: the cache is a little fuller
+    d.fed = clamp(d.fed - 2.8e-5 * dt); d.act = ph.swim ? 'swim' : 'rest'; d.zone = 'pond';
+  },
+  step(d, it, dt, ms) {
+    const ring = this.ring, R = d.R;
+    d.tail = Math.max(0, d.tail - dt * 2); if (R() < dt * 0.1) d.tail = 1;
+    d.head += (d.headT - d.head) * Math.min(1, dt * 1.5);
+    d.fed = clamp(d.fed + (d.act === 'graze' && d.headT === 0 ? 1.4e-4 : -2.8e-5) * dt); d.thirst = clamp(d.thirst + (d.act === 'drink' && d.headT === 0 ? -9e-4 : 4e-5) * dt);              // needs: fed by grazing, drunk down at the water, drifting back up with time
+    if (d.transit) { if (ms < d.transit.until) return; d.zone = d.transit.to; d.lx = d.transit.edge; d.face = -Math.sign(d.transit.edge); d.transit = null; d.lie = 0; }        // out of sight: wait, then arrive at the far edge
+    const want = it.act === 'away' ? 'wood' : it.zone;
+    if (d.zone === 'wood' || d.zone === 'east') { if (d.zone === 'east' && !d.transit) d.zone = 'wood'; if (d.zone === 'wood' && want !== 'wood') d.transit = { to: want, until: ms + (20 + 40 * R()) * 1000, edge: R() < 0.5 ? -1.12 : 1.12 }; return; }
+    const snow = 1 - 0.3 * S.snowpack;
+    if (Sky.flash > 0.3 && d.alert <= 0) d.alert = 5;                  // lightning: heads up, frozen, then the storm sends them to cover
+    for (const o of this.deer) if (o !== d && o.zone === d.zone && o.alert > 0 && d.alert <= 0 && R() < dt * 0.6 * (1.1 - d.bold)) d.alert = 2.5;       // a herd takes alarm from its neighbours
+    if (d.alert > 0) { d.alert -= dt; d.act = 'alert'; d.headT = 1; d.lie = Math.max(0, d.lie - dt * 2); return; }
+    let tgt = it.tgt;
+    if (d.zone !== want) {                                             // go and leave by the near edge in the direction of the zone we want
+      let dir; if (want === 'wood') dir = d.lx < 0 ? -1 : 1; else { const k = (ring.indexOf(want) - ring.indexOf(d.zone) + 4) % 4; dir = k === 3 ? 1 : -1; }
+      tgt = dir * 1.2;
+      if (Math.abs(d.lx) > 1.12 && Math.sign(d.lx) === dir) {
+        const i = ring.indexOf(d.zone), nx = ring[(i + (dir < 0 ? 1 : 3)) % 4];
+        if (want === 'wood') { d.zone = 'wood'; return; }
+        if (nx === 'east') { d.zone = 'east'; d.transit = { to: ring[(i + (dir < 0 ? 2 : 2)) % 4], until: ms + (90 + 60 * R()) * 1000, edge: dir < 0 ? 1.12 : -1.12 }; }       // through the east valley, unseen
+        else d.transit = { to: nx, until: ms + 4000, edge: dir < 0 ? 1.12 : -1.12 };
+        if (nx !== 'east') d.zone = 'wood'; return;                                                                                               // (hidden for the few seconds it takes to cross the join)
+      }
+    }
+    const frT = it.act === 'drink' ? 0.985 : it.act === 'rest' ? 0.6 : 0.72; d.fr += (frT - d.fr) * Math.min(1, dt * 0.4);
+    const dist = tgt - d.lx, away = d.zone !== want;
+    if (Math.abs(dist) > 0.012) {
+      const sp = d.speed * snow * (away ? 1.7 : 1); d.face = Math.sign(dist); d.lx += d.face * Math.min(Math.abs(dist), sp * dt); d.act = 'walk'; d.headT = 0.1; d.ph += dt * 4.2; d.lie = Math.max(0, d.lie - dt * 1.2); return;
+    }
+    d.act = it.act;
+    if (it.act === 'rest') { d.lie += (1 - d.lie) * Math.min(1, dt * 0.5); d.headT = 0.2 + (d.lie > 0.8 ? 0.06 * Math.sin(ms / 1700 + d.sd) : 0); d.timer -= dt; if (d.timer <= 0) { d.timer = 6 + R() * 14; d.tail = 1; if (R() < 0.3 + 0.4 * (1 - d.bold)) d.headT = 0.9; } }              // bedded: chewing the cud, now and then looking round
+    else {
+      d.lie = Math.max(0, d.lie - dt * 1.2); d.timer -= dt;
+      if (d.timer <= 0) { const r = R(), wind = clamp(S.wx.wind / 22); d.headT = r < 0.6 - wind * 0.3 ? 0 : r < 0.85 ? 0.62 : 1; d.timer = 3 + R() * 9 * (0.6 + 0.4 * d.bold); }                              // mostly feeding; more head-ups in wind and for the nervous
+      if (it.act === 'graze' && d.headT === 0) { d.lx += d.face * 0.004 * dt; d.ph += dt * 1.2; }                                                                                                   // grazing, a slow step at a time
+    }
+  },
+  pos(view, d) {                                                       // where and how big, in the view's own screen space (rendering only)
+    if (view === 'north') { const N = North, par = N.par.spit; return [N.sx(d.lx, par), lerp(lerpPts(SPIT_TOP, d.lx), lerpPts(SPIT_FRONT, d.lx), d.fr) * H + cam.dy * par, 0.054 * H * d.size]; }
+    if (view === 'south') { const V = South, par = V.par.slope; return [V.sx(d.lx, par), (sSlopeY(d.lx) + 0.055 + (d.row - 0.5) * 0.05) * H + cam.dy * par, 0.05 * H * d.size]; }
+    const V = West, par = V.par.low, by = 0.8 + 0.1 * d.row; return [V.sx(d.lx, par), by * H + cam.dy * par, (0.04 + (by - 0.7) * 0.1) * H * d.size];
+  },
+  draw(view, t) {
+    let list = null; for (const d of this.deer) if (d.zone === view) (list || (list = [])).push(d); if (!list) return;
+    const m = S.t.getMonth(), antlers = m >= 8 || m <= 1; list.sort((a, b) => view === 'north' ? a.lx - b.lx : a.row - b.row);
+    for (const d of list) {
+      const [x, y, sz] = this.pos(view, d), buck = d.kind === 'buck' && antlers, walking = d.act === 'walk' || (d.act === 'graze' && d.headT === 0 && d.lie < 0.1);
+      if (view === 'north') { const wy = Math.max(y, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * North.par.spit - 0.006 * H); ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1); drawDeer(ctx, x, y + (wy - y) * 2, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone, d.lie); ctx.restore(); }
+      castShadow(ctx, x, y + 0.002 * H, sz * 0.9, sz * 0.9, d.lie > 0.5 ? 0.4 : 0.32);                                                                            // grounded: thrown away from the sun, a dark seat under the hooves
+      drawDeer(ctx, x, y, sz, d.face, d.head, d.ph, walking, buck, d.tail, d.tone, d.lie);
+    }
+  },
+  attn(v) {                                                            // the camera may find a feeding or drinking group; never reacts to being seen
+    let n = 0, x = 0, y = 0, drink = false; for (const d of this.deer) if (d.zone === v.id && d.alert <= 0) { const p = this.pos(v.id, d); x += p[0]; y += p[1] - 0.04 * H; n++; drink = drink || d.act === 'drink'; }
+    return n ? [{ key: 'wild:' + v.id, x: x / n, y: y / n, interest: drink ? 0.7 : 0.55, expectedDuration: 40 }] : [];
+  },
+  count(view) { let n = 0; for (const d of this.deer) if (d.zone === view && d.act !== 'rest') n++; return n; },
 };
 
 const Ambient = {
@@ -5284,6 +5513,7 @@ const Attn = {
     const out = [], add = t => { if (t) out.push(t); };
     if (v.id === 'north' || v.id === 'up') for (const a of Actors.list) if (a.attn && !a.done) add(a.attn(v));
     for (const f of Fauna.list) if (f.attn && f.view === v.id && !f.done) add(f.attn(v));
+    if (v.id === 'north' || v.id === 'west' || v.id === 'south') for (const t of Wild.attn(v)) add(t);
     if (v.attnTargets) for (const t of v.attnTargets(ms)) add(t);
     return out;
   },
@@ -5395,9 +5625,10 @@ Object.assign(Director, {
     if (dark > 0.3) { add('up', S.aurora * 12 * dark, 'aurora'); add('up', Math.min(7, S.shower.rate * 7) * dark, 'meteors'); add('up', 1.5 * dark, 'stars'); }
     if (S.season === 'autumn' && S.t.getDay() === 5 && S.t.getHours() >= 17 && S.t.getHours() < 22) add('east', 6, 'Friday football');
     if (Actors.list.some(a => a.kind === 'santa' && !a.done)) { add('north', 8, 'Santa'); add('up', 9 * smooth(0.1, 0.4, L.starVis), 'Santa'); }
-    const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['deer', 'owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
+    const wild = Actors.list.some(a => a.wild && !a.done), soon = S.events.some(e => ['owl', 'eagle', 'swans'].includes(e.kind) && ms >= e.start - 4 * mn && ms <= e.start + e.dur);
     if (wild || soon) add('north', wild ? 6 : 4, 'wildlife');
     for (const f of Fauna.list) if (!f.done) add(f.view, f.kind === 'owlW' || f.kind === 'deerS' ? 5 : 3, 'wildlife');
+    for (const z of ['north', 'west', 'south']) { const n = Wild.count(z); if (n) add(z, Math.min(4, 1.6 * n), 'deer'); }
     if (S.events.some(e => e.kind === 'train' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 4, 'freight train');
     if (S.events.some(e => e.kind === 'bus' && ms >= e.start - mn && ms <= e.start + e.dur)) add('east', 3, 'school bus');
     if (East.G && East.millSteam() > 0.7) add('east', 2, 'mill shift change');
@@ -5537,12 +5768,13 @@ Object.assign(Director, {
       ch.forEach((v, k) => {
         if (v.id === 'up') return;                                       // the zenith view is all sky
         const o = other(v), co = csOf(o), cv0 = csOf(v);
+        if (v.id === 'down') v.trunkFade = smooth(0.55, 0.9, v === nxt ? e : 1 - e);                     // the cutaway's trunks fade as the horizon view takes over, instead of standing as poles in its sky
         this.drawLand(v, this.buf[k], this.bufF[k], t, dt);
         if (isSide(v)) {                                                 // the horizon view slides away (up: down off the bottom; down: up off the top), thinning out
           const lam = v === cur ? e : 1 - e, yhNow = lerp(cv0.yh, co.yh, lam), al = 1 - smooth(0.5, 0.92, lam), alF = 1 - smooth(0.12, 0.5, lam);      // near trees leave sooner: their buffer's top edge would show as a flat cut once they slide down
           let D = yhNow - cv0.yh; if (o.id === 'up') D += Math.max(0, H - (co.yh - cv0.yh)) * lam * lam * lam;
           this.blit(this.buf[k].cv, 0, D, al);
-          this.blit(this.bufF[k].cv, 0, D * 1.2, alF, this.FM);
+          this.blit(this.bufF[k].cv, 0, D, alF, this.FM);                                              // near trees move with the ground (no relative sliding), fading out early
         } else {                                                         // the cutaway's ground rises from below until its surface is the horizon
           const mu = v === nxt ? e : 1 - e, gap = Math.max(0, 1.05 * H - co.yh) * Math.pow(1 - mu, 1.8);
           this.blit(this.buf[k].cv, 0, gap, 1);
@@ -5551,6 +5783,7 @@ Object.assign(Director, {
         }
       });
     }
+    if (Down.trunkFade != null) Down.trunkFade = 1;
     // 3. weather in front, once
     setView(nxt); computeLight();
     ctx = screenCtx; cv = screenCv;
@@ -5603,6 +5836,7 @@ function updateWorld(ms, realT, dt) {
   if (S.night.black <= 0.995) for (const e of S.events) {                  // nothing spawns while fully dark (invisible); ids are not spent, so dawn-time events still start
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
     if (e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') continue;        // east-view routines are drawn straight from the plan
+    if (e.kind === 'deer' || e.kind === 'deerS') { S.spawned.add(e.id); continue; }                                  // deer are individuals now (Wild), not scheduled visitors
     if (Fauna.kinds.has(e.kind)) { S.spawned.add(e.id); Fauna.spawn(e); continue; }
     if (e.kind === 'fireball') { if (L.starVis > 0.2) Sky.spawnMeteor(true); S.spawned.add(e.id); continue; }
     if (e.kind === 'santa') { Actors.list.push(new Santa()); S.spawned.add(e.id); continue; }
@@ -5620,11 +5854,11 @@ function makeActor(kind, seed, endMs, durMs) {
 }
 function forceMoment() {
   const m = PV.moment, ms = SimClock.now(), long = ms + 12 * 60e3 * PV.speed;
-  if (m === 'deer' || m === 'owl' || m === 'swans') Actors.list.push(makeActor(m, 1234, long, 0).placeNow());
+  if (m === 'deer' || m === 'deers' || m === 'deerw') { Wild.pin = m === 'deer' ? 'north' : m === 'deers' ? 'south' : 'west'; Wild.stale = true; }       // preview: the herd stands in that view
+  if (m === 'owl' || m === 'swans') Actors.list.push(makeActor(m, 1234, long, 0).placeNow());
   if (m === 'eagle') { const e = new Eagle(99, 110e3); e.u = 0.4; Actors.list.push(e); }
   if (m === 'santa') Actors.list.push(new Santa());
   if (m === 'raven' || m === 'hawk') Fauna.list.push(Fauna.make(m, 4242, long, 55e3));
-  if (m === 'deers') Fauna.list.push(Fauna.make('deerS', 99, long, 0));
   if (m === 'owlw') Fauna.list.push(Fauna.make('owlW', 77, long, 0).placeNow());
   if (m === 'fireball') setTimeout(() => Sky.spawnMeteor(true), 1500);
 }
@@ -5683,7 +5917,7 @@ function frameBody(now) {
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
   Attn.update(dt, realT, ms);                             // attention: small damped offsets toward what is happening (applied from the next frame)
   Sky.update(dt); Precip.update(dt);
-  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms);
+  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms); Wild.update(dt, ms);
 
   const black = S.night.black;
   if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); drawOverlay(); }
@@ -5736,7 +5970,7 @@ function drawScene(t, dt) {
     const sp = N.sprites['s' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(N.sx(tr.lx, parS), tr.base * H + dyS); ctx.transform(1, 0, Math.sin(t * 0.7 + tr.s) * sway * 0.6, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
-  for (const a of Actors.list) if (a.kind === 'deer') a.draw(t);
+  Wild.draw('north', t);
   // near bank, reeds, trees
   N.layer('near', N.par.near);
   const parN = N.par.near, reed = shade([168, 140, 96], [0, 0.7, 0.6]), cat = shade([92, 62, 42], [0, 0.7, 0.6]);

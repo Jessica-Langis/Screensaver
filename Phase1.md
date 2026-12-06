@@ -1,6 +1,6 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish partly done (sky gradient, stars, Milky Way, moon, overcast deck; see P1-09A Up entry); device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+**Status:** NOT COMPLETE (2026-12-06 owner direction: development priority is now wildlife immersion, with Phase 2 wildlife foundations advanced first; landscape polish is deferred and P1-11 stays open, not waived; see `Phase2.md` 'Priority revision'; 2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish partly done (sky gradient, stars, Milky Way, moon, overcast deck; see P1-09A Up entry); device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
 
 ## Scope and priorities
 
@@ -486,9 +486,61 @@ Next authorized item: owner review.
 
 ```text
 ID/subtask:   P1-09 South refinement (owner brief)   Status: implemented-unverified (one headless still; extensive testing deferred at owner request)
-Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-10), South only. New helpers South.ribbonIrr, snowPatch, rockBlock; paint_slope (narrow road with ragged edges, wheel ruts, grassy crown, clods; rolling contour swells; five shallow gullies G.gullies with lit lip and rills; terrain-following snow patches; faceted rocks with seat shadow; lobed sagebrush/rabbitbrush with woody stems and soil seat; seed heads in tufts; cairn and trail sign removed), paint_mid (rolling fold shading, snow patches that follow the folds, tufted ponderosa), paint_far (ridge-following snow), paintOutcrop (ledged contour, tilted sedimentary beds with seams, joints, spalls, talus, ledge snow), paintRanch (board texture, corrugated roof ribs, grime, seat shadow), pineSprite (plated bark, limbs that droop then sweep up, ragged tufts of long needles, broken snow clumps).
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20), South only. New helpers South.ribbonIrr, snowPatch, rockBlock; paint_slope (narrow road with ragged edges, wheel ruts, grassy crown, clods; rolling contour swells; five shallow gullies G.gullies with lit lip and rills; terrain-following snow patches; faceted rocks with seat shadow; lobed sagebrush/rabbitbrush with woody stems and soil seat; seed heads in tufts; cairn and trail sign removed), paint_mid (rolling fold shading, snow patches that follow the folds, tufted ponderosa), paint_far (ridge-following snow), paintOutcrop (ledged contour, tilted sedimentary beds with seams, joints, spalls, talus, ledge snow), paintRanch (board texture, corrugated roof ribs, grime, seat shadow), pineSprite (plated bark, limbs that droop then sweep up, ragged tufts of long needles, broken snow clumps).
 Tests (environment, exact preview/fixture, actual result): Edge headless still view=south noon snow=0.6 only; no script errors. Perf: see summary.
 Storage/migration/release safety: none touched. Offline test literal updated, not re-run.
 Visual/device checks outstanding: night/dusk/storm; herds and wind overlay unchanged but not re-checked; pine tufts read slightly angular close up.
 Next authorized item: owner review.
 ```
+
+```text
+ID/subtask:   P1-09A Down animal artwork + Down->North transition (owner brief)   Status: implemented-unverified (headless stills only; extensive testing deferred at owner request)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20).
+ Bear: den floor widened in build() (floor points pushed toward the walls) so the whole body, paws and head rest inside; forepaws now have a heel, four toes and pale claws; dark contact shadows under each paw and the hind paw; nostril. Marmot and ground squirrel redrawn in drawSleeper (gradient coat, directional fur, tapered tails via the shared taper(), articulated paws, whiskers, speckling, hind foot); soft contact shadow helper ground() used by marmot, squirrel and all chipmunk poses; beaver forepaws gripping the stick with fingers and claws; vole whiskers and a fore paw. All still cached sprites.
+ Transition: Down's trunks were standing as poles in North's sky mid-turn; drawSceneDown now draws them at Director-set alpha (Down.trunkFade, faded out/in between 0.1 and 0.45 of the move, reset to 1 after each move frame). North's near-tree buffer in vertical turns now moves with the ground (was 1.2x, so trees slid against it). Camera timing untouched.
+Tests (environment, exact preview/fixture, actual result): Edge headless stills: down bear and hill habitats, and ?view=down&director=1&goto=north&hold=0.2/0.5/0.8 (before: tall dark pillars over North's mountains; after at 0.5: none). No script errors.
+Performance: not measured (sprites cached; trunk alpha is one globalAlpha).
+Storage/migration/release safety: none touched. Offline test literal updated, not re-run.
+Visual/device checks outstanding: North->Down direction and other habitats' transitions; the grey Down ground slab sliding under North mid-turn is by design; beaver rest/swim sprites only lightly changed.
+Next authorized item: owner review.
+```
+
+```text
+ID/subtask:   P1-09A Down entrances refinement (owner brief) + roadmap priority revision   Status: implemented-unverified (headless stills only)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20): Down.paintMouths (scuffed bare-earth edge, irregular arch with a gradient and two deeper layers instead of solid black, worn floor lip, rocks bedded in heaped soil with grass at the join via boulderAt soil arg, roots over and beside the opening, species wear: bear claw scrapes and hairs, marmot spoil heap and pebbles, chipmunk/squirrel husks and a small worn path), Down.paintTunnel (passages shade from lit at the mouth to deep inside). Routes, sizes and layouts unchanged. Roadmap: Phase2.md 'Priority revision' section (wildlife first, nothing removed), Phase1.md status line.
+Tests (environment, exact preview/fixture, actual result): Edge headless stills view=down habitat=bear and hill noon snow=0.6; no script errors (one black capture was a harness flake and was retaken).
+Performance: not measured; cached tile paint only.
+Storage/migration/release safety: none touched. Offline test literal updated, not re-run.
+Visual/device checks outstanding: wood habitat mouths, night/rain states.
+Next authorized item: wildlife-first sequence in Phase2.md; owner to pick the first pass.
+```
+
+```text
+ID/subtask:   Conifer artwork pass (owner brief; tree artwork only)   Status: implemented-unverified (two headless stills)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20): boughMass rewritten as a limb group (drooping branchlets, layered needle sprays lit on the sunward side, shaded body, snow in broken runs on the upper side of limbs with a few tip clumps) replacing the scalloped lumps and ellipse snow caps; coniferSprite adds per-tree crown bias, uneven tier spacing/width. Shared by North/East/West/South conifers and the ponderosa crown. Placement, scale, density, sprite sizes and caching unchanged.
+Tests: Edge headless stills view=north and view=west noon snow=0.8, no script errors. Perf (tools/perf.mjs, JS only, one run): West p50 1.1 ms vs 1.3 ms before (cached sprites; noise-level).
+Outstanding: East and South trees not looked at; the few very large foreground trees read slightly scribbly up close; sprite build cost is higher per tree (one-time per light change).
+
+```text
+ID/subtask:   Up cloud refinement (owner brief; sky only)   Status: implemented-unverified (stills + one timing run)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20): Up.updateSheet now a 320-wide field (was 176) spread over twelve frames (six slices of the field, six of shading, one putImageData) so there is no frame spike; flattened-dome mapping (vz+0.28) so texture survives toward the horizon; fine octaves evolve slowly with the clock; a thinner, higher veil on its own plane (slower perspective, faster drift) for translucency and depth; silver lining toward the sun on thin edges; deck sprites billowy rather than streaky with sharper edges and lower weight (FORM_A.deck 0.7 -> 0.38). Camera angle, horizon composition, cumulus art and cirrus untouched.
+Tests: Edge headless stills view=up overcast noon, overcast dusk, partly cloudy noon; no script errors. Perf (tools/perf.mjs, JS only, one run): Up overcast p50 2.4 ms vs 1.9 ms before, p95 7.3 vs 8.4.
+Outstanding: the overcast still shows a soft circular structure round the zenith (haze blending toward the horizon); deck sprite resolution unchanged; evolution/merging of cumulus is still alpha fades only.
+
+```text
+ID/subtask:   Pines and mountain snowcaps (owner brief; graphics only)   Status: implemented-unverified (stills + one timing run)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20). West.trunkSprite (foreground pine/fir): 30/26 limbs from 0.2/0.12 up the trunk with fill boughs at the trunk and far side and a three-bough leader, so no bare upper trunk; near-tree sprites are now built one per frame via a new 'ntrees' refresh step and the old sprites stay until replaced (no hitch, no pop). South.pineSprite: 30 limbs from 0.24, extra tufts per limb and a fuller leader. West.paintGranite: stepped facets and blocky snow quads replaced by one continuous snow mantle along the crest (thick on gentle ground, thin on steep), a shaded-side overlay that tapers out at each end, fewer/shorter/fainter gullies. North.paint_far: smoothed, softer snowline and shaded planes closer to the lit ones. Placement, scale, clearing and silhouettes untouched.
+Tests: Edge headless stills view=west, south, north noon snow; no script errors. Perf: see summary.
+Outstanding: North's exposed rock under the snowline now reads as a darker mass; East not looked at.
+
+```text
+ID/subtask:   South ground vegetation (owner brief; ground artwork only)   Status: implemented-unverified (one still + one timing run)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20), South only. paint_slope: single tufts with ball seed heads replaced by fine-bladed bunchgrass clumps (8-16 curved blades per tuft, three colour passes, grouped 2-5 per clump with varying height/lean/colour family, thinner on windward swells); exposed soil and gravel patches (ragged, fbm-placed, angular gravel specks); low sagebrush mats; contour-line swells replaced by soft tonal patches (warm straw, olive, dust, loam). paint_mid: contour folds replaced by soft earth-tone patches. drawWind: live tufts now 7 fine blades. Terrain, road, trees, wildlife, cached layer structure unchanged.
+Tests: Edge headless still view=south noon snow=0.5; no script errors. Perf in summary.
+Outstanding: dusk/night/storm looks; mid and far layers keep their old grass specks.
+
+```text
+ID/subtask:   Lighting and shading pass (owner brief; shared lighting only)   Status: implemented-unverified (three stills + timing)
+Baseline/version + files/functions changed: index.html (sw VERSION p1-09a-20). computeLight: overcast keeps more colour (grey mix 0.6 -> 0.4) and a little directional key (0.92 -> 0.86 dimming); moonlight is a weak cool key with the moon's own direction (blend by moon phase/altitude, only when the sun is down); KEYK/AMBK richer low-sun orange and cooler dusk shadows; shade() sky term lights tops more than sides, more under cloud. New castShadow(): grounded shadow thrown away from the sun (longer when low, weaker under cloud, tight dark seat), used under all Wild deer; conifer, ponderosa-adjacent and South rock shadows follow the sun; deer get back light and belly shade; the smaller Down chambers get daylight spilling from the passage plus floor bounce light. Geometry, behaviours, camera, night dimming untouched. No new passes, no new caches; light changes still rebuild only the existing layers.
+Tests: stills North dusk (alpenglow), West overcast, South full-moon night; no script errors.
+Outstanding: Down bear/beaver/chipmunk sprites keep their own baked shading; cabin and building cast shadows, bark and snow specular, water response not changed this pass; East not viewed.
