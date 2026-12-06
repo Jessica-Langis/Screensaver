@@ -585,3 +585,6 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### Stages 2-5 and final anatomy pass (p1-09a-31..34)
 - Wildlife checklist closure (founding record, nesting, coats, bear, sentinel poses), transitions audit with a bottom-strip fix, dock shortened 38%, consolidated headless validation and the deer anatomy/gait pass. Evidence, the defect found and fixed during validation, and every still-open item (real device, 24 h, swimming/flight mechanics, tunnel walking) are in `Phase2.md`. Phase 1 exit gate P1-11 remains OPEN.
+
+### Stabilization and remaining movement (p1-09a-35)
+- Swan scheduler decoupled from ids, wildlife two-tab test (8/8), Up refresh spike fixed (max 1781 → 165 ms, mean 11.1 → 3.7 headless), offline test made robust, half-turn silhouettes with head-led deer turns, burrower gaits, owl banking/landing. Implemented vs tested vs open items and the real-device list are in `Phase2.md`. P1-11 stays OPEN.
