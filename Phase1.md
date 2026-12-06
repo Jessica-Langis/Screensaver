@@ -1,6 +1,27 @@
 # Phase 1 — Stabilize and master the winter world
 
-**Status:** NOT COMPLETE (2026-12-06 owner direction: development priority is now wildlife immersion, with Phase 2 wildlife foundations advanced first; landscape polish is deferred and P1-11 stays open, not waived; see `Phase2.md` 'Priority revision'; 2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish partly done (sky gradient, stars, Milky Way, moon, overcast deck; see P1-09A Up entry); device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+## Consolidated status — reconciled against build p1-09a-37 (2026-12-06)
+
+**Phase 1 is NOT COMPLETE.** Engineering milestones are implemented and verified only in headless/logic environments; the exit gate P1-11 is open and nothing is owner-accepted or owner-waived. Vocabulary: *implemented* = code present; *verified* = a stated test passed (headless / logic / real device); *outstanding* = required, not done or not proven; *deferred* = intentionally postponed with scope kept; *owner-accepted* = only with the owner's own statement (none recorded).
+
+| ID | Implemented | Verified (where) | Outstanding |
+|---|---|---|---|
+| P1-00 baseline, diagnostics | yes (`?perf=1`, tools) | JS-only perf means; storage isolation sentinel (`storage-iso.mjs`) | real-device cadence/CPU/GPU, comparable before/after on the owner PC |
+| P1-01 clock removal, 22:00 dim / 23:00 near-black | yes | timing numerically; stills | owner visual at distance |
+| P1-02 transition geometry | yes; transitions re-audited at p1-09a-33 (stills at 25/50/75% for six pairs, one seam fixed) | stills only | owner TV/real-display check, underground habitat-to-habitat as a sequence |
+| P1-03 wildlife motion, no humans | yes; superseded and extended by the persistent `Wild` registry (Phase2.md) | stills, stepped playback, logic | owner visual |
+| P1-04 shared ground/weather | yes | logic fixtures (`ground-test`, fixtures) | multi-day real run |
+| P1-05 near-black efficiency | yes | JS-only counters | 24 h real run |
+| P1-05A offline, multi-instance | yes (`sw.js`, writer lock) | `offline-test.mjs` 9/9 on the p1-09a-33..37 builds (case 3 was timing-flaky until the test was made robust at p1-09a-35), `tabs-test.mjs` 8/8, `storage-iso.mjs`, standalone file:// | real hosted (GitHub Pages) path, owner PCs, real update cycle |
+| P1-05B adaptive quality | yes | logic fixture (`quality-fixture.js`) | real weak-PC run; not re-measured since p1-09a-25 |
+| P1-06 director priority, Up Santa | yes; attention (glance/focus/zoom, release before turns) added | stills, stepped director runs (scene switching confirmed headless) | owner visual/TV; attention timing on the real display |
+| P1-07 East, P1-08 North, P1-09 West/South, P1-09A Down/Up, P1-10 vegetation | yes; many refinements since (clouds, evergreens, dock shortened 38%, bear den, lighting) | stills | owner visual acceptance of every scene; West half of P1-09 and P1-10 only audited |
+| P1-11 phase exit | no | n/a | real-PC timing, 24 h run, owner acceptance of all scenes, offline re-run on the real hosting path, explicit owner waivers if any |
+
+**Deferred (kept, not removed):** landscape polish beyond the list above (owner priority moved to wildlife); Phase 2 milestones other than the wildlife slice. **Known limits:** performance numbers are JS main-thread only (headless rAF is throttled and raster is software); Up overcast headless mean fell 11.1 → 3.7 ms after the refresh queue, other scenes 1.8–5.2 ms in 600-step windows that are not like-for-like with the 1800-step baselines in P1-00.
+
+*Historical status line (superseded by the block above, kept for evidence):* Status: NOT COMPLETE (2026-12-06 owner direction: development priority is now wildlife immersion, with Phase 2 wildlife foundations advanced first; landscape polish is deferred and P1-11 stays open, not waived; see `Phase2.md` 'Priority revision'; 2026-12-05 update: engineering milestones P1-00..P1-06 implemented and headless-verified; P1-08 North, P1-07 East and the South half of P1-09 recomposed (headless-verified, owner visual acceptance pending); West half of P1-09 and P1-10 audited only; Down (P1-09A) rebuilt, Up polish partly done (sky gradient, stars, Milky Way, moon, overcast deck; see P1-09A Up entry); device/TV/24 h and owner acceptance pending; see the ledger and handoffs at the end). Original planning base: supplied `index(8).html`, 4,864 lines. `DESIGN.md` is the updated product spec. `Phase2.md` is planned, not authorized until this phase's gate passes. `CLAUDE.md` defines workflow. Use IDs below for handoffs; earlier roadmap numbers are superseded. Do not confuse old historical phase numbers in HTML comments with these work items.
+
 
 ## Scope and priorities
 
@@ -588,3 +609,9 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### Stabilization and remaining movement (p1-09a-35)
 - Swan scheduler decoupled from ids, wildlife two-tab test (8/8), Up refresh spike fixed (max 1781 → 165 ms, mean 11.1 → 3.7 headless), offline test made robust, half-turn silhouettes with head-led deer turns, burrower gaits, owl banking/landing. Implemented vs tested vs open items and the real-device list are in `Phase2.md`. P1-11 stays OPEN.
+
+### p1-09a-36
+- Fixed a drawing exception that froze scenes (deer gallop), added a per-frame fault guard, sped up attention release before turns, tunnel traversal, beaver swimmer, raven wings/landing. Details and open items in `Phase2.md`.
+
+### p1-09a-37
+- Audit findings corrected (guarded updates/layers with fault counting, sprite continuity, raven argument order, walking poses and tunnel pace, return to shelter, bear tunnel, beaver lodge, head-on deer turn, regression checks). See `Phase2.md`. Real-device acceptance still outstanding.

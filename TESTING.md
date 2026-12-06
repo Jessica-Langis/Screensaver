@@ -1,6 +1,6 @@
 # Testing and acceptance — reusable owner/Claude contract
 
-Use only relevant checks each milestone; full matrix at release. No new mandatory test dependency. Existing URL previews are preferred. All tests below are plans, not executed results. Owner's normal display is a PC connected to a screen/TV; measure on representative Windows PCs rather than TV browser assumptions. Preserve existing controls; any query implies preview and no production writes.
+Use only relevant checks each milestone; full matrix at release. No new mandatory test dependency. Existing URL previews are preferred. Sections 1–5 are the plan and acceptance contract; **section 6 lists the tools that exist and their current status (headless only)**. Owner's normal display is a PC connected to a screen/TV; measure on representative Windows PCs rather than TV browser assumptions. Preserve existing controls; any query implies preview and no production writes.
 
 ## 1. Evidence and performance gate
 
@@ -60,3 +60,18 @@ Phase 2 accelerated tests: 1/5/10 years, bounded populations, recognizable IDs, 
 ## 5. Release gates
 
 Phase 1: all milestones accepted or explicit owner waiver; normal winter scenes approved, no clock/humans, correct timing/transition/gait, ground consistent, offline and concurrent tabs tested, measured reduced night work, adaptive quality, representative PC checks and real 24h runtime target. Phase 2: all four seasons, persistent ecology and shared geography, portability, exploration, artistic checks, repeat viewing stress cases and multi-year logical tests plus extended actual runtime (target 24h minimum, multi-day where practical). Record memory trend after warm-up; stable counters are not proof of no leak. Any pending hardware/runtime tests remain pending, not passed. No publication until owner authorizes. Use active ledger handoff template in START_HERE.md; do not create recurring redundant test report files.
+
+## 6. Test tools and current status (p1-09a-37) — headless/logic unless stated
+| Tool | Covers | Last result |
+|---|---|---|
+| `tools/shot.mjs "<query>" <steps> <out.png>` (env `PRE`, `EXPR`) | deterministic still after N virtual frames; `EXPR` runs a page script first (forced states, stepped playback strips) | working |
+| `tools/perf.mjs` | JS main-thread cost per frame on a virtual 30 FPS clock (NOT GPU, NOT cadence) | 600-step means: north 5.2, west 2.6, south 1.9, down 1.8, up overcast 3.7 ms (after the Up refresh queue; was 11.1) |
+| `tools/offline-test.mjs` | service-worker shell, offline reload, update waits and applies on next launch, failed update, standalone file:// | 9/9 (case 3 was timing-flaky: now requests `registration.update()` and polls) |
+| `tools/tabs-test.mjs` | two tabs: ground/weather record writer ownership, takeover, stale feed, preview isolation | 8/8 |
+| `tools/storage-iso.mjs` | previews leave production keys unchanged | unchanged |
+| `tools/wild-test.mjs` | wildlife founding record, retired ids never recreated, ids never reused, 550-day absence, newer schema read-only, corrupt primary falls back to backup | 6/6 |
+| `tools/wild-tabs-test.mjs` | wildlife two-tab takeover adopts the newer record, retirements preserved, preview never writes | 8/8 on quiet runs (5/8 once under heavy concurrent load) |
+| `tools/wild-regress.mjs` | forces every wildlife state (gallop, turn, surface/tunnel/shelter, swim, take-off/landing, cache flush) and the director, counts `window.__faults` | stages 1–2 pass; later stages and the director stage are too slow to finish in this environment, so the same states were run through shorter `shot.mjs` sessions: 0 faults |
+| `tools/ground-test.mjs`, `ground-fixtures.js`, `quality-fixture.js`, `bounded.js`, `lifecycle.js`, `work-count.js`, `eval.mjs`, `ledger.py` | ground/weather fixtures, adaptive-quality controller, bounded caches, lifecycle/work counts, helpers | as recorded in Phase1.md handoffs |
+
+**Evidence rules added:** (1) a forced-state sweep must exercise the draw path for each wildlife state, because a single faulty layer once froze scenes (p1-09a-30..35); fault counts must be zero; (2) scene switching must be confirmed while wildlife is active and while caches rebuild; (3) report headless versus real-device evidence separately and leave 30 FPS @1080p, adaptive quality on a weak PC, transitions and Up motion on the real display, and the 24 h run explicitly OUTSTANDING until measured there; (4) a long headless harness that does not finish is not a pass.

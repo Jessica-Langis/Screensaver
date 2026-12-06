@@ -524,6 +524,12 @@ function planDay(day0) {
 // ---------------------------------------------------------------- canvas, camera, projection
 const screenCv = document.getElementById('c');
 const screenCtx = screenCv.getContext('2d', { alpha: false });
+function guard(name, f) { const x = ctx; try { return f(); } catch (e) { Faults.note(name, e); Faults.dirty.add(x); Faults.dirty.add(screenCtx); } }       // a drawing fault leaves that context's state stack unbalanced: it is cleared at the start of the next frame (not by blanking this one)
+const Faults = {                                                       // a fault in one layer or update must never blank the picture or stop the world: it is counted (logged on the 1st, 10th, 100th, 1000th occurrence) and the rest carries on
+  n: {}, dirty: new Set(),
+  note(name, e) { const k = name + ': ' + (e && e.message), c = this.n[k] = (this.n[k] || 0) + 1; if (c === 1 || c === 10 || c === 100 || c === 1000) console.error('lookout fault', k, c > 1 ? '(x' + c + ')' : '', e); window.__faults = this.n; },
+  total() { let t = 0; for (const k in this.n) t += this.n[k]; return t; },
+};
 let cv = screenCv, ctx = screenCtx;                         // draw target: the screen, or an off-screen buffer while the director pans
 let W = 1920, H = 1080, cx = 960, HS = 1, RSKY = 600, pxPerDeg = 10;
 const cam = { mapX: 0, mapY: 0, heading: 0, alt: 30, dy: 0 };   // location on the world map + facing + tilt
@@ -2210,7 +2216,8 @@ Object.assign(Up, {
       } else if ((f >= bd.tA - fl && f < bd.tA) || (f >= bd.tL && f < bd.tL + fl)) {
         const arr = f < bd.tA, u = arr ? (f - (bd.tA - fl)) / fl : (f - bd.tL) / fl, ue = arr ? 1 - Math.pow(1 - u, 2) : u * u, A0 = arr ? o1 : [pxx, pyy], A1 = arr ? [pxx, pyy] : o2;
         const x = lerp(A0[0], A1[0], ue), y = lerp(A0[1], A1[1], ue) - Math.sin(PI * ue) * 0.07 * H, face = A1[0] >= A0[0] ? 1 : -1;
-        drawRaven(c, x, y, fs * H, face, t * 14);
+        const edge = arr ? smooth(0.55, 1, u) : 1 - smooth(0, 0.45, u);                                                         // take-off: a steep climb, a stronger stroke; landing: the body rears up, wings spread wide and beating hard, then it settles
+        drawRaven(c, x, y, fs * H, face, t * 14, bd.mk || null, 1 + 0.5 * edge, arr ? 0.9 * edge : 0.5 * edge);
       }
       c.restore();
     }
@@ -2635,7 +2642,7 @@ function drawSceneWest(t, dt) {
     for (const tr of G.lowTrees) { const sp = V.sprites['s' + tr.v.s]; if (!sp) continue;
       if (tr.v.cls < 2) { ctx.drawImage(sp.c, Math.round(V.sx(tr.lx, pl) - sp.ax), Math.round(tr.base * H + cam.dy * pl - sp.ay)); continue; }         // far and middle trees stand still: a plain blit
       ctx.save(); ctx.translate(V.sx(tr.lx, pl), tr.base * H + cam.dy * pl); ctx.transform(1, 0, Math.sin(t * 0.6 + tr.ph) * sw * 0.5, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); } }
-  Fauna.draw('west', t); Wild.draw('west', t);
+  guard('fauna', () => Fauna.draw('west', t)); guard('wild', () => Wild.draw('west', t));
   V.drawBand(2, clamp(wx.fog * 0.55), dt);
   V.layer('fore', par.near);                                                               // the near bank: trail, boulders, a fallen log
   const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
@@ -3325,7 +3332,7 @@ function drawSceneEast(t, dt, ms) {
   skyPass(t);
   V.layer('far', par.far);
   V.drawBand(0, clamp((wx.cover - 0.45) * 0.9 + wx.fog * 0.6 + wx.intensity * 0.4), dt);
-  V.layer('mid', par.mid); Ambient.ridgeSnow(V, G.mid.pts, par.mid, t); Fauna.draw('east', t);
+  V.layer('mid', par.mid); Ambient.ridgeSnow(V, G.mid.pts, par.mid, t); guard('fauna', () => Fauna.draw('east', t));
   V.layer('valley', par.valley);
   V.zoomOn(par.valley); V.drawTrains(t, ms); V.drawTraffic(t, ms); V.drawPlumes(); V.drawNight(t); ctx.restore();
   V.drawSkiLights(t); V.drawSkiLife(t);
@@ -3756,7 +3763,7 @@ function drawSceneSouth(t, dt) {
   V.drawSquall(t);
   V.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + 0.1 * smooth(8, -2, S.sun.alt) * (1 - wx.cover)), dt);
   V.drawShadows(t);
-  V.layer('slope', par.slope); V.drawWind(t); Fauna.draw('south', t); Wild.draw('south', t);
+  V.layer('slope', par.slope); V.drawWind(t); guard('fauna', () => Fauna.draw('south', t)); guard('wild', () => Wild.draw('south', t));
   V.drawBand(2, clamp(wx.fog * 0.45), dt);
   const sway = (0.004 + clamp(wx.wind / 30) * 0.02) * Ambient.gust(t), parN = par.near;
   frontOn();
@@ -4496,6 +4503,29 @@ const Down = {
   sleeperSprite(kind, s) { return this.sprite('slp' + kind + Math.round(s), Math.ceil(4.0 * s), Math.ceil(1.8 * s), c => { const prev = ctx; ctx = c; drawSleeper(kind, 2.2 * s, 1.5 * s, s, 1, 1, 0); ctx = prev; }); },
 
   // the beaver's day, from the clock alone: rests in the lodge, now and then slips down the underwater way, swims the pond, and comes home
+  swimmer(st, s, t, fade, g) {                                        // a swimming beaver: the head leads and the body follows, paddling that quickens with speed, a tail that sweeps and swings out in a turn, and a V wake that lengthens as it speeds up
+    const sc = s * 0.8, sp = this.beaverSprite('swim', sc), tl = this.tailSprite(sc), X0 = st.x * H, Y0 = st.y * H + 0.012 * H, spd = st.spd == null ? 0.6 : st.spd, sw = Math.sin(t * (3 + 3 * spd)), pad = Math.sin(t * (5 + 5 * spd));
+    const wig = Math.sin(t * 3.4 * (0.6 + spd)) * (0.16 + 0.3 * spd) + (st.turn || 0) * 0.7, dW = faceW(st.dir), surge = 1 + 0.025 * pad * spd;
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, fade * 1.4)); ctx.translate(X0, Y0); ctx.rotate(st.ang * 0.6 + sw * 0.025 * spd - wig * 0.06); ctx.scale(dW * g * surge, g * (1 - 0.02 * pad * spd));
+    ctx.strokeStyle = 'rgba(214,238,250,' + (0.18 + 0.22 * Math.min(1, spd)).toFixed(2) + ')'; ctx.lineWidth = Math.max(1, 0.002 * H / g); ctx.lineCap = 'round'; const wl = (0.9 + 1.4 * spd) * sc, sp2 = (0.25 + 0.3 * spd) * sc;
+    ctx.beginPath(); ctx.moveTo(-0.7 * sc, 0.06 * sc); ctx.lineTo(-0.7 * sc - wl, 0.06 * sc - sp2 * 0.35); ctx.moveTo(-0.7 * sc, 0.1 * sc); ctx.lineTo(-0.7 * sc - wl, 0.1 * sc + sp2 * 0.35); ctx.stroke();        // the wake trails behind the body
+    ctx.save(); ctx.translate(-1.08 * sc, -0.34 * sc); ctx.rotate(wig); ctx.drawImage(tl, -1.5 * sc, -0.35 * sc); ctx.restore();
+    ctx.drawImage(sp, -1.9 * sc, -0.9 * sc); ctx.restore();
+    ctx.fillStyle = 'rgba(200,232,250,0.5)'; for (let j = 0; j < 4; j++) { const f = ((t * 0.5 + j * 0.27) % 1); ctx.globalAlpha = 0.5 * (1 - f) * fade; ctx.beginPath(); ctx.arc(X0 - st.dir * (0.03 + j * 0.02) * H * g, Y0 - 0.02 * H - f * 0.07 * H, (0.0035 + j * 0.0008) * H * g, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
+  },
+  traveller(b, tr, t) {                                               // an animal walking along the passage between its chamber and the surface mouth at an even pace (position by length along the passage), turning where the passage turns, in a walking pose (the bear and the burrowers on four legs, the chipmunk running)
+    const P = b.tunnels[0], n = P.length - 1;
+    if (!b._cl) { const cl = [0]; for (let i = 0; i < n; i++) cl.push(cl[i] + Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1])); b._cl = cl; }
+    const cl = b._cl, tot = cl[n], dm = (1 - tr.tn) * tot; let i = 0; while (i < n - 1 && cl[i + 1] < dm) i++;
+    const e = (dm - cl[i]) / Math.max(1e-6, cl[i + 1] - cl[i]), x = lerp(P[i][0], P[i + 1][0], e) * H, y = lerp(P[i][1], P[i + 1][1], e) * H;
+    const j0 = Math.max(0, i - 1), j1 = Math.min(n, i + 2), tx = P[j1][0] - P[j0][0], ty = P[j1][1] - P[j0][1], sgn = tr.out ? -1 : 1, hx = tx * sgn, hy = ty * sgn;       // the path runs mouth to chamber: heading is against it leaving, along it coming home
+    const dirF = Math.max(-1, Math.min(1, hx / 0.02)), ang = Math.atan2(hy, Math.abs(hx) + 1e-6) * dirF * 0.8, walked = tr.out ? tot - dm : dm, sp = b.kind;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.filter = Wild._lf || 'none';
+    if (sp === 'chipmunk') { const sc = H * 0.135 * 0.5, gait = Math.sin(walked / 0.03 * TAU * 1.5); ctx.translate(0, -Math.abs(gait) * 0.003 * H); ctx.scale(faceW(dirF), 1); ctx.drawImage(this.sleeperSprite('chiprun', sc), -2.2 * sc, -1.5 * sc); }
+    else if (sp === 'bear') { const s0 = Math.round(0.07 * H), fr = Wild.bearFrame('walk', Math.floor(((walked / 0.1) % 1 + 1) % 1 * 6) % 6, s0, Wild.coat('bear')), q = 0.2 * H / s0; if (fr) { ctx.scale(faceW(dirF) * q, q); ctx.drawImage(fr, -1.0 * s0, -1.7 * s0); } }
+    else { const s0 = Math.round(0.05 * H), fr = Wild.walkFrame(sp, Math.floor(((walked / 0.03) % 1 + 1) % 1 * 6) % 6, s0), q = (sp === 'marmot' ? 0.095 : 0.07) * H / s0; if (fr) { ctx.scale(faceW(dirF) * q, q); ctx.drawImage(fr, -0.95 * s0, -1.0 * s0); } }
+    ctx.restore();
+  },
   attnTargets(ms) {                                                // the life that moves: a beaver on its loop of the pond, a chipmunk fetching a seed (zoom only: the cutaway is never panned)
     if (this.reveal < 0.95) return [];
     const out = [], c0 = this.camX, w = 0.5 * W / H, st = this.beaverAt(ms);
@@ -4505,13 +4535,14 @@ const Down = {
   },
   beaverAt(ms, lag) {                                                   // the swim comes from the beaver's own routine in the wildlife registry (identity, rhythm, hunger, ice), along the same path as before
     const b = Wild.beaver(), ph = b ? Wild.beaverPhase(b, ms) : { swim: (((ms / 1000 + 40) % 170) / 170) > 0.6 && (((ms / 1000 + 40) % 170) / 170) < 0.94, u: ((((ms / 1000 + 40) % 170) / 170) - 0.6) / 0.34, v: 1 };
-    if (!ph.swim) return { swim: false, ph: 0 };
+    if (!ph.swim) return { swim: false, ph: 0, pre: ph.pre, post: ph.post };
     const raw = [[-2.98, 0.345], [-3.08, 0.405], [-3.2, 0.46], [-3.32, 0.493], [-3.44, 0.488], [-3.56, 0.462], [-3.7, 0.41], [-3.9, 0.44], [-4.2, 0.43], [-4.4, 0.39], [-4.25, 0.36], [-3.9, 0.39], [-3.7, 0.4], [-3.56, 0.462], [-3.44, 0.488], [-3.32, 0.493], [-3.2, 0.46], [-3.08, 0.405], [-2.98, 0.345]];
     const out = raw.map((p, i) => i >= 7 && i <= 11 ? [-3.7 + (p[0] + 3.7) * ph.v, 0.4 + (p[1] - 0.4) * ph.v] : p);              // each trip takes a slightly different loop of the pond
     const seg = out.length - 1, at = q => { const f = clamp(q) * seg, i = Math.min(seg - 1, Math.floor(f)), a = out[i], c = out[i + 1], e = f - i; return [lerp(a[0], c[0], e), lerp(a[1], c[1], e)]; };
     const u = clamp(ph.u - (lag || 0)), A = at(u - 0.025), B = at(u), C = at(u + 0.025), x = (A[0] + B[0] * 2 + C[0]) / 4, y = (A[1] + B[1] * 2 + C[1]) / 4;        // corners of the loop are rounded into arcs
     const dx = C[0] - A[0], dy = C[1] - A[1], dir = clamp(dx / 0.05, -1, 1);                                                                                        // the heading comes round continuously: head leads, the body follows
-    return { swim: true, x, y, dir, ang: Math.atan2(dy, Math.abs(dx) + 1e-6) * dir, u, ph: 0.7, turn: clamp((C[0] - B[0]) - (B[0] - A[0]), -0.02, 0.02) * 20 };
+    const spd = Math.min(1.5, Math.hypot(dx, dy) / 0.07);
+    return { swim: true, spd, x, y, dir, ang: Math.atan2(dy, Math.abs(dx) + 1e-6) * dir, u, ph: 0.7, turn: clamp((C[0] - B[0]) - (B[0] - A[0]), -0.02, 0.02) * 20 };
   },
 
   chipAt(ms) {                                                     // the chipmunk wakes now and then, eats, fetches a seed from the larder and goes back to sleep (stateless, from the clock)
@@ -4536,27 +4567,34 @@ const Down = {
     if (near(-3.9, 0.9)) for (const g of this.glints) { const lx = g.x + g.u * 0.06, a = Math.sin(g.u * PI) * 0.5; ctx.fillStyle = `rgba(210,236,250,${a.toFixed(3)})`; ctx.fillRect(lx * H, (D_WL + 0.004 + g.a * 0.1) * H, 0.014 * H, 0.0014 * H); }
     for (const d of this.drops) { ctx.fillStyle = `rgba(140,190,235,${(d.a * 0.8).toFixed(3)})`; ctx.beginPath(); ctx.ellipse((cx + d.x) * H, d.y * H, 0.0014 * H, 0.0042 * H, 0, 0, TAU); ctx.fill(); }
     ctx.restore();
+    Wild._built = 0;
     for (const b of G.hab) {                                                                            // sleepers breathe slowly, each at its own pace; the beaver has a day
       if (!b.size || !near(b.cx, b.rx + 0.3)) continue;
-      const ls = b.kind === 'bear' || b.kind === 'marmot' || b.kind === 'squirrel' || b.kind === 'chipmunk' ? Wild.lifeState(b.kind, S.ms) : 'torpor'; let fadeA = 1; if (ls === 'gone') continue; if (ls === 'out') { fadeA = 1 - Wild.tripAl(b.kind, S.ms); if (fadeA < 0.02) continue; }           // on the surface (the den is empty) or just leaving/returning (it fades as the surface animal rises out of / sinks into its burrow)
+      const ls = b.kind === 'bear' || b.kind === 'marmot' || b.kind === 'squirrel' || b.kind === 'chipmunk' ? Wild.lifeState(b.kind, S.ms) : 'torpor'; let fadeA = 1; if (ls === 'gone') continue;
+      if (ls === 'out') {
+        const tr = Wild.tripOf(b.kind, S.ms);
+        if (tr && tr.tn != null && b.tunnels && b.tunnels[0]) { this.traveller(b, tr, t); fadeA = 1 - smooth(0, 0.22, tr.tn); }        // it wakes, gets up and goes along its tunnel to the surface (or comes back down it): the sleeper fades only as the traveller moves off
+        else fadeA = 0;
+        if (fadeA < 0.02) continue;
+      }           // on the surface (the den is empty) or just leaving/returning (it fades as the surface animal rises out of / sinks into its burrow)
       const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * fadeA;
       const s = b.size * H * (b.kind === 'beaver' ? (Wild.beaver() || { size: 1 }).size : 1), br = 1 + (b.kind === 'bear' ? 0.026 : 0.034) * Math.sin(TAU * t / b.period + b.ph), x = b.cx * H, y = (b.cy + b.ry * (b.kind === 'bear' ? 0.78 : b.kind === 'beaver' ? 0.78 : 0.62)) * H;
       const kd = Wild.memo('kd' + b.kind, S.ms, () => Wild.animals.find(a => Wild.spOf(a) === b.kind && Wild.stage(a, S.ms) === 'young') || null);
       const kitSwim = kd && b.kind === 'beaver' && this.beaverAt(S.ms).swim;
-      if (kd && kitSwim) { const k = this.beaverAt(S.ms, 0.06), g = Wild.grow(kd, S.ms) * 0.8, sp = this.beaverSprite('swim', s * 0.8);      // the kit swims close behind its parent, then back to the lodge
-        ctx.save(); ctx.globalAlpha = smooth(0, 0.05, k.u) * (1 - smooth(0.95, 1, k.u)); ctx.translate(k.x * H, k.y * H + 0.012 * H); ctx.rotate(k.ang * 0.6); ctx.scale(k.dir * g, g); ctx.drawImage(sp, -1.9 * s * 0.8, -0.9 * s * 0.8); ctx.restore(); }
+      if (kd && kitSwim) { const k = this.beaverAt(S.ms, 0.06); this.swimmer(k, s, t + 1.3, smooth(0, 0.05, k.u) * (1 - smooth(0.95, 1, k.u)), Wild.grow(kd, S.ms) * 0.8); }      // the kit swims close behind its parent, then back to the lodge
       else if (kd) { const g = Wild.grow(kd, S.ms), bb = b.kind === 'bear', bv = b.kind === 'beaver', sp = bb ? this.bearSprite(s) : bv ? this.beaverSprite('rest', s) : this.sleeperSprite(b.kind, s);      // this year's young one beside its parent: the same cached sprite, smaller
         ctx.save(); ctx.translate(bb ? x - b.rx * H * 0.06 + 2.7 * s : bv ? x + b.rx * H * 0.2 + 1.7 * s : x + 1.9 * s + b.rx * H * 0.05, y); ctx.scale(g, g * br); ctx.drawImage(sp, (bb ? -3.0 : bv ? -2.5 : -2.2) * s, (bb ? -1.78 : bv ? -1.55 : -1.5) * s); ctx.restore(); }
       if (b.kind === 'bear') { const sp = this.bearSprite(s); ctx.save(); ctx.translate(x - b.rx * H * 0.06, y); ctx.scale(1 + 0.004 * Math.sin(TAU * t / b.period + b.ph), br); ctx.drawImage(sp, -3.0 * s, -1.78 * s); ctx.restore(); }
       else if (b.kind === 'beaver') {
         const st = this.beaverAt(S.ms), pool = [(b.cx - b.rx * 0.5) * H, (b.cy + b.ry * 0.8) * H];
-        if (!st.swim) { const sp = this.beaverSprite('rest', s), nib = Math.sin(t * 3.1) * Math.max(0, Math.sin(t * 0.21)), away = st.ph > 0.6 ? 1 : 0; ctx.save(); ctx.translate(x + b.rx * H * 0.2, y); ctx.scale(1, br + nib * 0.006); ctx.drawImage(sp, -2.5 * s, -1.55 * s); ctx.restore(); }
+        if (!st.swim && (st.pre != null || st.post != null)) {                                                       // leaving the lodge: it gets up from its bed, goes down the underwater way and into the pond (and the same in reverse), all in one movement
+          const out = st.pre != null, p = out ? st.pre : st.post, W0 = b.wet, rest = [b.cx + b.rx * 0.2 + 0.0, b.cy + b.ry * 0.78], pts = [rest, W0[0], W0[1]], seg = [Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]), Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])], tot = seg[0] + seg[1];
+          const dd = p * tot, k = dd < seg[0] ? 0 : 1, e = (dd - (k ? seg[0] : 0)) / seg[k], X = lerp(pts[k][0], pts[k + 1][0], e), Y = lerp(pts[k][1], pts[k + 1][1], e), restA = out ? 1 - smooth(0, 0.35, p) : smooth(0.65, 1, p);
+          if (restA > 0.02) { const sp = this.beaverSprite('rest', s); ctx.save(); ctx.globalAlpha = restA; ctx.translate(x + b.rx * H * 0.2, y); ctx.scale(1, br); ctx.drawImage(sp, -2.5 * s, -1.55 * s); ctx.restore(); }
+          this.swimmer({ x: X, y: Y, dir: out ? -1 : 1, ang: 0.35 * (out ? -1 : 1), spd: 0.35, turn: 0, u: 0.5 }, s, t, smooth(0, 0.3, p), 1);
+        } else if (!st.swim) { const sp = this.beaverSprite('rest', s), nib = Math.sin(t * 3.1) * Math.max(0, Math.sin(t * 0.21)), away = st.ph > 0.6 ? 1 : 0; ctx.save(); ctx.translate(x + b.rx * H * 0.2, y); ctx.scale(1, br + nib * 0.006); ctx.drawImage(sp, -2.5 * s, -1.55 * s); ctx.restore(); }
         else {
-          const sp = this.beaverSprite('swim', s * 0.8), tl = this.tailSprite(s * 0.8), X0 = st.x * H, Y0 = st.y * H + 0.012 * H, wig = Math.sin(t * 4.2) * 0.35 + (st.turn || 0) * 0.5, fade = smooth(0, 0.05, st.u) * (1 - smooth(0.95, 1, st.u));
-          ctx.save(); ctx.globalAlpha = Math.max(0.0, Math.min(1, fade * 1.4)); ctx.translate(X0, Y0); ctx.rotate(st.ang * 0.6 + Math.sin(t * 2.1) * 0.03); ctx.scale(faceW(st.dir), 1);
-          ctx.save(); ctx.translate(-1.08 * s * 0.8, -0.34 * s * 0.8); ctx.rotate(wig); ctx.drawImage(tl, -1.5 * s * 0.8, -0.35 * s * 0.8); ctx.restore();
-          ctx.drawImage(sp, -1.9 * s * 0.8, -0.9 * s * 0.8); ctx.restore();
-          ctx.fillStyle = 'rgba(200,232,250,0.5)'; for (let j = 0; j < 4; j++) { const f = ((t * 0.5 + j * 0.27) % 1); ctx.globalAlpha = 0.5 * (1 - f) * fade; ctx.beginPath(); ctx.arc(X0 - st.dir * (0.03 + j * 0.02) * H, Y0 - 0.02 * H - f * 0.07 * H, (0.0035 + j * 0.0008) * H, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
+          this.swimmer(st, s, t, 1, 1);                                                                           // no fade at either end: it has just come down the underwater way, and goes back up it
         }
       } else if (b.kind === 'chipmunk') {
         const st = this.chipAt(S.ms), sx = x + b.rx * H * 0.05;
@@ -4610,7 +4648,7 @@ function drawSceneDown(t, dt) {
     if (!V.scene || V.scene.width !== Wb || V.scene.height !== G.phei) V.scene = mk(Wb, G.phei);
     const prev = ctx, sg = V.scene.getContext('2d'); sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, Wb, G.phei); ctx = sg;                 // the section is composed in one buffer, so the darkness below touches only ground, never the sky
     for (const e of V.panels.values()) if (e.ready && e.cv) ctx.drawImage(e.cv, G.pm, 0, W, G.phei, offB + e.i * W, 0, W, G.phei);                    // each tile contributes its core only (its margins just finish items that cross the join)
-    ctx.save(); ctx.translate(offB, -G.cut0 + D_SHIFT * H); V.drawLife(t); ctx.restore();
+    ctx.save(); ctx.translate(offB, -G.cut0 + D_SHIFT * H); guard('down-life', () => V.drawLife(t)); ctx.restore();
     ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = `rgba(0,0,0,${(1 - k).toFixed(3)})`; ctx.fillRect(0, 0, Wb, G.phei);                  // the ground is lit by the sky: dark at night, never black
     { const vg = ctx.createRadialGradient(Wb / 2, 0.5 * H - G.cut0, 0.25 * H, Wb / 2, 0.5 * H - G.cut0, 1.05 * H / Math.max(0.8, z)); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, Wb, G.phei); }   // the hidden world stays dim at its edges
     ctx.globalCompositeOperation = 'source-over'; ctx = prev;
@@ -4683,6 +4721,19 @@ function drawGround(c, kind, x, y, s, face, ph, moving, up, tone, al, kid, hd = 
   if (B) { c.fillStyle = rgb(dark); c.beginPath(); c.arc(hx - 0.02, hy - hr * 1.0, hr * 0.38, 0, TAU); c.fill(); c.fillStyle = rgb(mix(lite, [255, 240, 214], 0.2), 0.9); c.beginPath(); c.ellipse(hx + hr * 1.0, hy + hr * 0.3, hr * 0.7, hr * 0.5, 0.2, 0, TAU); c.fill(); c.fillStyle = rgb([16, 12, 12]); c.beginPath(); c.ellipse(hx + hr * 1.62, hy + hr * 0.2, hr * 0.2, hr * 0.15, 0, 0, TAU); c.fill(); }      // ears, the tan muzzle, the nose
   c.strokeStyle = rgb(M ? dark : Q ? scl(coat, 1.1) : dark); c.lineWidth = B ? 0.07 : C ? 0.04 : 0.14;
   c.beginPath(); c.moveTo(-0.46, -h - 0.14 - bob); if (M || Q) c.quadraticCurveTo(-0.7, -h - (Q ? 0.5 : 0.1), -0.78, -h - (Q ? 0.3 : 0.02)); else c.lineTo(C ? -0.62 : -0.54, -h - (C ? 0.46 : 0.1)); c.stroke();
+  c.restore();
+}
+function drawDeerFront(c, x, y, s, buck, tone, head) {                // the deer seen from the front, as it turns through the middle of a turn: chest, neck and head with wide ears, two pairs of legs
+  const coat = animalCol(scl([118, 100, 84], 1 + tone)), dark = scl(coat, 0.62), pale = mix(coat, [226, 222, 212], 0.4), hy = -1.12 + head * 0.25;
+  c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = rgb(dark); c.lineWidth = 0.065; for (const sx of [-0.12, 0.12]) { c.beginPath(); c.moveTo(sx, -0.58); c.lineTo(sx * 0.9, 0); c.stroke(); }                 // the far pair of legs
+  c.strokeStyle = rgb(coat); c.lineWidth = 0.075; for (const sx of [-0.08, 0.08]) { c.beginPath(); c.moveTo(sx, -0.6); c.lineTo(sx * 1.1, 0); c.stroke(); }
+  c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, -0.72, 0.2, 0.24, 0, 0, TAU); c.fill(); c.fillStyle = rgb(pale, 0.7); c.beginPath(); c.ellipse(0, -0.62, 0.1, 0.14, 0, 0, TAU); c.fill();
+  c.strokeStyle = rgb(coat); c.lineWidth = 0.15; c.beginPath(); c.moveTo(0, -0.86); c.lineTo(0, hy + 0.06); c.stroke();
+  c.fillStyle = rgb(coat); c.beginPath(); c.ellipse(0, hy, 0.085, 0.1, 0, 0, TAU); c.fill(); c.beginPath(); c.ellipse(0, hy + 0.07, 0.05, 0.055, 0, 0, TAU); c.fill();
+  for (const sx of [-1, 1]) { c.save(); c.translate(sx * 0.1, hy - 0.08); c.rotate(sx * 0.8); c.beginPath(); c.ellipse(0, -0.05, 0.04, 0.11, 0, 0, TAU); c.fill(); c.fillStyle = rgb(pale, 0.7); c.beginPath(); c.ellipse(0, -0.04, 0.02, 0.07, 0, 0, TAU); c.fill(); c.fillStyle = rgb(coat); c.restore(); }
+  c.fillStyle = rgb(dark); c.beginPath(); c.ellipse(0, hy + 0.115, 0.022, 0.016, 0, 0, TAU); c.fill(); for (const sx of [-0.04, 0.04]) { c.beginPath(); c.arc(sx, hy - 0.01, 0.012, 0, TAU); c.fill(); }
+  if (buck) { c.strokeStyle = rgb(mix([226, 222, 212], coat, 0.4)); c.lineWidth = 0.03; for (const sx of [-1, 1]) { c.beginPath(); c.moveTo(sx * 0.06, hy - 0.12); c.quadraticCurveTo(sx * 0.2, hy - 0.3, sx * 0.14, hy - 0.46); c.moveTo(sx * 0.15, hy - 0.28); c.lineTo(sx * 0.22, hy - 0.34); c.stroke(); } }
   c.restore();
 }
 function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0, lie = 0, spots = 0, gait = 1, kid = 0, groom = 0, hface = null) {
@@ -4891,15 +4942,15 @@ class Santa {
 // ---------------------------------------------------------------- winter life outside the lake (Phase 1 / Session B)
 // Small, restrained, seeded motion in every view. Wildlife is scheduled by planDay (so a restart doesn't reroll it),
 // follows time of day, and stays home in storms. Ambient effects are pure functions of the clock: no state to carry across turns.
-function drawRaven(c, x, y, s, face, fl, mk) {                          // a raven in flight, side-on
-  const col = animalCol(mk && mk.juv ? [52, 44, 44] : scl([30, 30, 38], 1 + (mk ? mk.tn * 1.2 : 0))), wv = Math.sin(fl) * 0.75;
-  c.save(); c.translate(x, y); c.scale(face * s, s); c.fillStyle = rgb(col);
+function drawRaven(c, x, y, s, face, fl, mk, amp = 1, pitch = 0) {                          // a raven in flight, side-on
+  const col = animalCol(mk && mk.juv ? [52, 44, 44] : scl([30, 30, 38], 1 + (mk ? mk.tn * 1.2 : 0))), wv = Math.sin(fl) * 0.75 * amp;
+  c.save(); c.translate(x, y); c.rotate(-pitch * face); c.scale(face * s, s); c.fillStyle = rgb(col);
   c.beginPath(); c.ellipse(0, 0, 0.42, 0.14, -0.05, 0, TAU); c.fill();
   c.beginPath(); c.moveTo(-0.36, -0.03); c.lineTo(mk && mk.juv ? -0.6 : -0.74, 0.0 + wv * 0.04); c.lineTo(-0.34, 0.07); c.closePath(); c.fill(); c.beginPath(); c.arc(0.5, 0.02, 0.06, 0, TAU); c.fill();     // a raven's wedge-shaped tail and shaggy throat
   c.beginPath(); c.arc(0.44, -0.05, 0.11, 0, TAU); c.fill(); c.beginPath(); c.moveTo(0.52, -0.1); c.lineTo(0.76, -0.04); c.lineTo(0.52, 0.0); c.closePath(); c.fill();   // head and beak
   for (const k of [0, 1]) {                                          // wings: far one lags slightly
-    const w2 = Math.sin(fl - k * 0.35) * 0.75, tip = -w2 * 0.95;
-    c.globalAlpha = k ? 0.7 : 1; c.beginPath(); c.moveTo(0.18, -0.06); c.quadraticCurveTo(-0.05, tip - 0.25, -0.5, tip * 1.15);
+    const w2 = Math.sin(fl - k * 0.35) * 0.75 * amp, tip = -w2 * 0.95, wr = -Math.sin(fl - k * 0.35 - 0.7) * 0.75 * amp * 0.5;       // the arm leads and the hand lags behind it (a wrist), so the stroke bends along the wing
+    c.globalAlpha = k ? 0.7 : 1; c.beginPath(); c.moveTo(0.18, -0.06); c.quadraticCurveTo(-0.02, wr - 0.2, -0.18, wr * 0.9 - 0.1); c.quadraticCurveTo(-0.34, tip - 0.1, -0.5, tip * 1.15);
     c.lineTo(-0.3, tip * 0.5 + 0.06); c.quadraticCurveTo(-0.05, 0.02, -0.15, 0.04); c.closePath(); c.fill();
   }
   c.restore();
@@ -5108,17 +5159,30 @@ const Wild = {
     const bout = Math.floor((ms + d.off) / (d.cycle * (sp === 'chipmunk' ? 6 : 1))), h = hash1(bout, d.sd), day = S.sun.alt > -3;
     return (sp === 'owl' ? !day : sp === 'bear' ? S.sun.alt > -9 : day) && h < 0.6 + 0.3 * d.bold * (sp === 'raven' || sp === 'eagle' ? 1 : 0) ? 'graze' : 'rest';
   },
+  badWx() { const w = S.wx; return w.intensity > 0.35 || w.thunder || w.fog > 0.6 || w.wind > 22; },
   trip(d, ms) {                                                        // a den animal's outing, from the clock alone: it comes up out of its burrow, roams and pauses, then goes back down. null when it is below ground
     const R = this.SURF[this.spOf(d)]; if (!R || this.stage(d, ms) === 'young' || this.actOf(d, ms) !== 'graze') return null;
-    const w = S.wx; if (w.intensity > 0.35 || w.thunder || w.fog > 0.6 || w.wind > 22 || S.night.black > 0.9) return null;
+    if (S.night.black > 0.9) return null;
     const T = d.cycle * (this.spOf(d) === 'chipmunk' ? 6 : 1), f = ((ms + d.off) % T) / T, a = 0.04 + 0.2 * hash1(Math.floor((ms + d.off) / T), d.sd + 21), b = 0.68 + 0.27 * hash1(Math.floor((ms + d.off) / T), d.sd + 22);
+    const nn = Math.floor((ms + d.off) / T);
+    if (d.ret) {                                                                                                          // conditions changed while it was out: it goes home at once, on foot, then down into the burrow and along its tunnel (2.6 s running, 0.6 s sinking in, 3.7 s in the tunnel)
+      if (d.ret.n !== nn) d.ret = null;
+      else { const e = (ms - d.ret.t) / 1000, home = R[1]; if (e >= 0 && e < 7) {
+        if (e < 2.6) { const k = smooth(0, 1, e / 2.6); return { tn: null, out: false, n: nn, view: R[0], lx: lerp(d.ret.lx, home, k), off: 0, face: Math.sign(home - d.ret.lx) || 1, moving: true, al: 1, u: 0.5, size: R[3], v: 0.1 * Math.sign(home - d.ret.lx) }; }
+        if (e < 3.2) return { tn: null, out: false, n: nn, view: R[0], lx: home, off: 0, face: Math.sign(home - d.ret.lx) || 1, moving: false, al: 1, u: lerp(0.88, 0.93, (e - 2.6) / 0.6), size: R[3], v: 0 };
+        return { tn: 1 - (e - 3.2) / 3.8, out: false, n: nn, view: R[0], lx: home, off: 0, face: 1, moving: false, al: 1, u: 0.96, size: R[3], v: 0 };
+      } return null; }
+    }
     if (f < a || f > b) return null;
-    const u = (f - a) / (b - a), n = Math.floor((ms + d.off) / T), k1 = 2 + 3 * hash1(n, d.sd + 23), k2 = 5 + 4 * hash1(n, d.sd + 24), p1 = hash1(n, d.sd + 25) * TAU, p2 = hash1(n, d.sd + 26) * TAU;
+    const u = (f - a) / (b - a), n = nn, k1 = 2 + 3 * hash1(n, d.sd + 23), k2 = 5 + 4 * hash1(n, d.sd + 24), p1 = hash1(n, d.sd + 25) * TAU, p2 = hash1(n, d.sd + 26) * TAU;
     const path = q => R[2] * smooth(0, 0.14, q) * (1 - smooth(0.86, 1, q)) * (0.62 * Math.sin(q * TAU * k1 + p1) + 0.38 * Math.sin(q * TAU * k2 + p2)), off = path(u), v = (path(Math.min(1, u + 0.004)) - path(u)) / (0.004 * (b - a) * T / 1000);
-    return { view: R[0], lx: R[1] + off, off, face: v === 0 ? 1 : Math.sign(v), moving: Math.abs(v) > 0.0035 * R[2] / 0.55, al: smooth(0, 0.04, u) * (1 - smooth(0.96, 1, u)), u, size: R[3], v };
+    if (this.badWx() && u < 0.15 && !d.ret) return null;                                                                 // not in a storm, fog or gale: it stays in
+    const tn = u < 0.07 ? u / 0.07 : u > 0.93 ? (1 - u) / 0.07 : null;                                                            // underground: how far along its tunnel (0 = chamber, 1 = the mouth) - leaving at the start of the outing, coming home at the end
+    return { tn, n, out: u < 0.5, view: R[0], lx: R[1] + off, off, face: v === 0 ? 1 : Math.sign(v), moving: Math.abs(v) > 0.0035 * R[2] / 0.55, al: smooth(0, 0.04, u) * (1 - smooth(0.96, 1, u)), u, size: R[3], v };
   },
   stepOther(d, ms, dt) {                                               // presence, hunger and the rhythm of the day for everyone who is not drawn by the registry itself (den animals, birds, swans, pronghorn)
     const st = this.status(d.id, ms); d.act = this.actOf(d, ms);
+    if (!d.ret && this.SURF[this.spOf(d)] && this.badWx()) { const tr = this.trip(d, ms); if (tr && tr.tn == null && tr.u > 0.12 && tr.u < 0.88) d.ret = { n: tr.n, t: ms, lx: tr.lx }; }       // the weather turned while it was out on the surface: start the walk home
     d.zone = d.home; d.fed = clamp(d.fed + (st === 'torpor' ? -1.1e-6 : d.act === 'graze' ? 4e-5 : -1e-5) * dt);
   },
   mother(d, ms) { return d.mom ? this.byId(d.mom) : null; },
@@ -5157,7 +5221,8 @@ const Wild = {
     const T = d.cycle, n = Math.floor((ms + d.off) / T), f = ((ms + d.off) % T) / T, sun = S.sun.alt, dusk = smooth(-8, 2, sun) * (1 - smooth(8, 20, sun)), night = 1 - smooth(-6, 4, sun);
     const p = clamp(0.28 + 0.32 * dusk + 0.22 * night + (0.55 - d.fed) * 0.4), a = 0.06 + 0.3 * hash1(n, d.sd + 1), w = 0.3;
     const swim = S.ice < 0.55 && hash1(n, d.sd) < p && f >= a && f < a + w;
-    return { swim, n, u: clamp((f - a) / w), v: 0.72 + 0.4 * hash1(n, d.sd + 2) };
+    const go = S.ice < 0.55 && hash1(n, d.sd) < p, pre = go && f >= a - 0.03 && f < a ? (f - (a - 0.03)) / 0.03 : null, post = go && f >= a + w && f < a + w + 0.03 ? 1 - (f - (a + w)) / 0.03 : null;       // pre/post: the walk from its chamber out to the water, and back
+    return { swim, pre, post, n, u: clamp((f - a) / w), v: 0.72 + 0.4 * hash1(n, d.sd + 2) };
   },
   stepBeaver(d, dt, ms) {                                              // needs: the winter food cache is topped up by each completed foraging trip and slowly eaten
     const ph = this.beaverPhase(d, ms);
@@ -5223,7 +5288,7 @@ const Wild = {
     const D = Down; this._built = 0;
     { const kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc), b = 0.42 + 0.62 * clamp(0.35 + 0.65 * kk + 0.2 * (1 - L.oc)) * S.night.dim; this._lf = 'filter' in ctx ? `brightness(${b.toFixed(2)}) sepia(${(0.35 * clamp(L.glowStr)).toFixed(2)})` : 'none'; }       // the cached sprites follow the light: darker at dusk, in cloud and at night, warmer at golden hour
     for (const d of this.animals) {
-      const R = this.SURF[this.spOf(d)]; if (!R || R[0] !== view) continue; const tr = this.trip(d, S.ms); if (!tr) continue;
+      const R = this.SURF[this.spOf(d)]; if (!R || R[0] !== view) continue; const tr = this.trip(d, S.ms); if (!tr || tr.tn != null) continue;
       const sp = this.spOf(d), hb = { size: this.HSZ[sp] };
       const kids0 = this.kidsOf(d), dtc = clamp(t - (this._ct || t), 0, 0.1); this._ct = t;
       for (let i = -1; i < kids0.length; i++) {
@@ -5238,12 +5303,16 @@ const Wild = {
     }
   },
   kidsOf(d) { return this.animals.filter(k => k.mom === d.id && this.stage(k, S.ms) === 'young'); },
+  walkFrame(kind, fi, s0) {                                           // a quadruped walking frame for the marmot and the ground squirrel (cached; the stride follows the ground covered), the last valid one standing in while the next is built
+    const D = Down, key = 'gw' + kind + fi + '_' + s0, pw = this._pw || (this._pw = {}); if (!D.spr[key] && this._built++ > 0) return pw[kind + fi] || null;
+    return pw[kind + fi] = D.sprite(key, Math.ceil(1.9 * s0), Math.ceil(1.1 * s0), c => drawGround(c, kind, 0.95 * s0, 1.0 * s0, s0, 1, fi * TAU / 6, true, false, 0, 1, false, 0, 0.35));
+  },
   bearFrame(pose, fi, s0, cs) {
-    const D = Down, key = 'gb' + pose + fi + '_' + s0 + '_' + cs; if (!D.spr[key] && this._built++ > 0) return null;
-    return D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(2.0 * s0), c => drawGround(c, 'bear', 1.0 * s0, 1.7 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 + fi * 0.45 : 0, 0.35, pose === 'stand' ? 1 : 0));
+    const D = Down, key = 'gb' + pose + fi + '_' + s0 + '_' + cs, pk = pose + fi, pb = this._pb || (this._pb = {}); if (!D.spr[key] && this._built++ > 0) return pb[pk] || null;       // not built yet (one build per frame): keep showing the last valid frame of this pose
+    return pb[pk] = D.sprite(key, Math.ceil(2.2 * s0), Math.ceil(2.0 * s0), c => drawGround(c, 'bear', 1.0 * s0, 1.7 * s0, s0, 1, fi * TAU / 6, pose === 'walk', false, cs * 0.09, 1, false, pose === 'graze' ? 1 + fi * 0.45 : 0, 0.35, pose === 'stand' ? 1 : 0));
   },
   drawCritter(sp, hb, x, y, sz, tr, o, t, kid, fc, mv) {
-    fc = faceW(fc); const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = (o.gp || 0) * TAU, burrow = sp !== 'bear', sink = burrow ? (1 - smooth(0, 0.06, tr.u)) + smooth(0.94, 1, tr.u) : 0;
+    fc = faceW(fc); const D = Down, sD = hb.size * H, k = this.SURF[sp][3] * sz * 0.58 / sD, c = ctx, sd = o.sd, ph = (o.gp || 0) * TAU, burrow = sp !== 'bear', sink = burrow ? (1 - smooth(0.07, 0.12, tr.u)) + smooth(0.88, 0.93, tr.u) : 0;
     c.save(); c.globalAlpha = burrow ? 1 : tr.al; c.translate(x, y);
     if (sink > 0.01) { c.beginPath(); c.rect(-1e4, -1e4, 2e4, 1e4 + 1); c.clip(); c.translate(0, sink * this.SURF[sp][3] * sz * 1.5); }                       // it rises out of its burrow (and sinks back into it): clipped at the ground line, no fade
     if (sp === 'bear') {                                                                               // walking, nosing along the ground, or standing to look about
@@ -5253,19 +5322,26 @@ const Wild = {
       let kind = sp, sc = sD, ox = 2.2, oy = 1.5; const alert = this.raptor || this.bearZone === this.SURF[sp][0], sentinel = !mv && (alert || Math.sin(t * 0.37 + sd) > -0.25);
       if ((sp === 'marmot' || sp === 'squirrel') && sentinel) {                                                                // upright, watching: the marmot's sentinel stance, the ground squirrel on its haunches
         const s0 = Math.round(0.05 * H), key = 'gu' + sp + s0 + '_' + this.coatTag(sp)[0];
-        if (D.spr[key] || this._built++ < 1) { const fr = D.sprite(key, Math.ceil(1.7 * s0), Math.ceil(1.5 * s0), cc => drawGround(cc, sp, 0.85 * s0, 1.35 * s0, s0, 1, 0, false, true, 0, 1, false, 0, 0.35)), q = this.SURF[sp][3] * sz / s0 * (sp === 'marmot' ? 1.05 : 1), tw = Math.sin(t * 0.8 + sd) * 0.03;
+        const pu = this._pu || (this._pu = {}); if (D.spr[key] || this._built++ < 1) pu[sp] = D.sprite(key, Math.ceil(1.7 * s0), Math.ceil(1.5 * s0), cc => drawGround(cc, sp, 0.85 * s0, 1.35 * s0, s0, 1, 0, false, true, 0, 1, false, 0, 0.35));
+        if (pu[sp]) { const fr = pu[sp], q = this.SURF[sp][3] * sz / s0 * (sp === 'marmot' ? 1.05 : 1), tw = Math.sin(t * 0.8 + sd) * 0.03;
           c.filter = this._lf || 'none'; c.scale(fc * q, q * (1 + 0.012 * Math.sin(t * 2.2 + sd))); c.rotate(tw); c.drawImage(fr, -0.85 * s0, -1.35 * s0); c.filter = 'none'; }
         c.restore(); return;
       }
       if (sp === 'chipmunk') { kind = mv ? (tr.u > 0.5 && hash1(Math.floor(t / 20), sd) < 0.6 ? 'chipcarry' : 'chiprun') : 'chipup'; sc = sD * (mv ? 0.5 : 0.85); }
-      const ct = this.coatTag(sp), key = 'slp' + kind + Math.round(sc) + (ct[0] ? '_' + ct[0] : '');
-      if (D.spr[key] || this._built++ < 1) {
-        const spr = ct[0] ? this.coatSprite(kind, sc, ct) : D.sleeperSprite(kind, sc), rest = !mv, groom = rest && Math.sin(t * 0.21 + sd) > 0.82, nib = rest ? 1 + 0.02 * Math.sin(t * 9 + sd) * (groom ? 1.6 : 0.6) : 1, kk = k * sD / sc;
+      if ((sp === 'marmot' || sp === 'squirrel') && mv) {                                                                      // on the move they walk on four legs, the stride following the ground covered (not a resting sprite bouncing along)
+        const s0 = Math.round(0.05 * H), fr = this.walkFrame(sp, Math.floor(((o.gp % 1) + 1) % 1 * 6) % 6, s0);
+        if (fr) { const q = this.SURF[sp][3] * sz * 0.87 / s0, ct0 = this.coatTag(sp)[2]; c.filter = this._lf || 'none'; c.scale(fc * q * ct0, q * ct0); c.drawImage(fr, -0.95 * s0, -1.0 * s0); c.filter = 'none'; }
+        c.restore(); return;
+      }
+      const ct = this.coatTag(sp), key = 'slp' + kind + Math.round(sc) + (ct[0] ? '_' + ct[0] : ''), pv = this._prev || (this._prev = {}), pk = sp + kind;
+      if (D.spr[key] || this._built++ < 1) pv[pk] = { spr: ct[0] ? this.coatSprite(kind, sc, ct) : D.sleeperSprite(kind, sc), sc };
+      const cur = pv[pk];                                                                                                  // the cached sprite, or the last valid one of this pose while the new one is built: the animal is never left out
+      if (cur) {
+        const spr = cur.spr, rest = !mv, groom = rest && Math.sin(t * 0.21 + sd) > 0.82, nib = rest ? 1 + 0.02 * Math.sin(t * 9 + sd) * (groom ? 1.6 : 0.6) : 1, kk = k * sD / cur.sc;
         let gx = 1, gy = 1, gr = 0, hop = 0;
-        if (mv) { const g = Math.sin(ph * 2), a = Math.abs(g);                                                                       // gaits by build: the marmot lumbers (a side-to-side roll, a low bob), the ground squirrel bounds (gather and stretch, a hop each stride), the chipmunk scurries (short quick bounds)
-          if (sp === 'marmot') { gr = Math.sin(ph) * 0.05; hop = a * 0.012; gy = 1 - 0.015 * g; } else if (sp === 'squirrel') { gx = 1 + 0.08 * g; gy = 1 - 0.07 * g; hop = a * 0.05; gr = -0.05 * g; } else { gx = 1 + 0.06 * g; gy = 1 - 0.1 * g; hop = a * 0.06; gr = -0.06 * g; } }
-        c.filter = this._lf || 'none'; c.translate(0, -hop * this.SURF[sp][3] * sz * 1.6); c.scale(fc * kk * ct[2] * gx, kk * nib * ct[2] * gy); c.rotate(mv ? gr : groom ? Math.sin(t * 13 + sd) * 0.06 : 0);          // a quick shake to groom; a nibble while it feeds
-        c.drawImage(spr, -ox * sc, -oy * sc); c.filter = 'none';
+        if (mv) { const g = Math.sin(ph * 2), a = Math.abs(g); gx = 1 + 0.06 * g; gy = 1 - 0.1 * g; hop = a * 0.06; gr = -0.06 * g; }                    // the chipmunk's scurry: short quick bounds
+        c.filter = this._lf || 'none'; c.translate(0, -hop * this.SURF[sp][3] * sz * 1.6); c.scale(fc * kk * ct[2] * gx, kk * nib * ct[2] * gy); c.rotate(mv ? gr : groom ? Math.sin(t * 13 + sd) * 0.06 : 0);
+        c.drawImage(spr, -ox * cur.sc, -oy * cur.sc); c.filter = 'none';
       }
     }
     c.restore();
@@ -5330,8 +5406,13 @@ const Wild = {
       c.restore();
     }
   },
+  tripOf(sp, ms) { return this.memo('to' + sp, ms, () => { const d = this.animals.find(a => this.spOf(a) === sp && this.stage(a, ms) !== 'young'); return (d && this.trip(d, ms)) || null; }); },
   tripAl(sp, ms) { return this.memo('ta' + sp, ms, () => this.tripAl0(sp, ms)); },
   tripAl0(sp, ms) { const d = this.animals.find(a => this.spOf(a) === sp && this.stage(a, ms) !== 'young'), tr = d && this.trip(d, ms); return tr ? tr.al : 1; },
+  deerAt(d, x, y, sz, walking, buck, coat, plain) {                    // a deer at rest or on the move, or seen head-on in the middle of a turn (body between three-quarter views, a front view with the head already round)
+    if (Math.abs(d.fv) < 0.3 && d.lie < 0.3) return drawDeerFront(ctx, x, y, sz * (d.kind === 'fawn' ? 0.9 : 1), buck, d.tone + coat, d.head);
+    drawDeer(ctx, x, y, sz, d.fv, d.head, d.ph, walking, buck, d.tail, d.tone + coat, d.lie, plain ? 0 : d.kind === 'fawn' ? 1 - clamp(this.ageD(d, S.ms) / 110) : 0, walking ? d.gait || 1 : 1, plain ? 0 : d.kind === 'fawn' ? 1 : d.kind === 'yearling' ? 0.45 : 0, !plain && d.groom > 0 ? 1 : 0, d.fh);
+  },
   draw(view, t) {
     if (view === 'north') this.nests(t);
     this.critters(view, t);
@@ -5339,12 +5420,12 @@ const Wild = {
     const m = S.t.getMonth(), antlers = m >= 8 || m <= 1, coat = m >= 5 && m <= 8 ? 0.08 : m >= 10 || m <= 2 ? -0.08 : 0;      // red summer coat, thick grey-brown winter coat
      list.sort((a, b) => view === 'north' ? a.lx - b.lx : a.row - b.row);
     for (const d of list) {
-      const [x, y, sz] = this.pos(view, d), buck = d.kind === 'buck' && antlers, walking = (d.act === 'walk' && d.v > 0.004) || (d.act === 'graze' && d.headT === 0 && d.lie < 0.1) || (d.act === 'walk' && d.fv * d.face < 0.7);
-      if (view === 'north') { const wy = Math.max(y, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * North.par.spit - 0.006 * H); ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1); drawDeer(ctx, x, y + (wy - y) * 2, sz, d.fv, d.head, d.ph, walking, buck, d.tail, d.tone + coat, d.lie); ctx.restore(); }
+      let [x, y, sz] = this.pos(view, d); const buck = d.kind === 'buck' && antlers, walking = (d.act === 'walk' && d.v > 0.004) || (d.act === 'graze' && d.headT === 0 && d.lie < 0.1) || (d.act === 'walk' && d.fv * d.face < 0.7);
+      if (view === 'north') { const wy = Math.max(y, lerpPts(SPIT_FRONT, d.lx) * H + cam.dy * North.par.spit - 0.006 * H); ctx.save(); ctx.globalAlpha = 0.22; ctx.translate(0, wy * 2); ctx.scale(1, -1); this.deerAt(d, x, y + (wy - y) * 2, sz, walking, buck, coat, true); ctx.restore(); }
       if (walking && S.snowpack > 0.25 && view !== 'north') { ctx.fillStyle = `rgba(60,70,90,${(0.22 * S.snowpack).toFixed(3)})`; for (let i = 1; i <= 4; i++) { ctx.beginPath(); ctx.ellipse(x - d.face * sz * (0.5 + 0.42 * i), y + 0.0015 * H, sz * 0.05, sz * 0.02, 0, 0, TAU); ctx.fill(); } }       // hoofprints left behind in snow
       castShadow(ctx, x, y + 0.002 * H, sz * 0.9, sz * 0.9, d.lie > 0.5 ? 0.4 : 0.32);                                                                            // grounded: thrown away from the sun, a dark seat under the hooves
       if (walking && d.gait > 1.5) y -= Math.abs(Math.sin(d.ph)) * 0.05 * sz;                                              // bounding: a little lift each stride
-      drawDeer(ctx, x, y, sz, d.fv, d.head, d.ph, walking, buck, d.tail, d.tone + coat, d.lie, d.kind === 'fawn' ? 1 - clamp(this.ageD(d, S.ms) / 110) : 0, walking ? d.gait || 1 : 1, d.kind === 'fawn' ? 1 : d.kind === 'yearling' ? 0.45 : 0, d.groom > 0 ? 1 : 0, d.fh);
+      this.deerAt(d, x, y, sz, walking, buck, coat, false);
     }
   },
   attn(v) {                                                            // the camera may find a feeding or drinking group; never reacts to being seen
@@ -5785,7 +5866,7 @@ function skyPass(t) {                                               // the whole
   if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);   // Christmas Eve: the sleigh crosses the sky, whichever way we are facing
   if (wu < 0.999) SkyClouds.draw(1 - wu);                           // the up view paints its own layered clouds in their place
-  if (wu > 0.01) Up.drawSkyLife(t, wu);                             // up view: layered clouds, sun breaks, halo, cirrus, aircraft, birds
+  if (wu > 0.01) guard('up-sky', () => Up.drawSkyLife(t, wu));                             // up view: layered clouds, sun breaks, halo, cirrus, aircraft, birds
   if (L.oc > 0.35) {                                                // overcast deck
     const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
     if (wu < 0.999 && yh > 0) {
@@ -5817,7 +5898,7 @@ const Attn = {
   level: 1, z: 1, zt: 1, fx: 0, fy: 0, zamt: 0,                      // level 1: a glance (a few pixels, no zoom); level 2: focused observation (a slow 5-15% push-in)
   cool: new Map(), restUntil: 25, nextLook: 0,
   MIN_INTEREST: 0.3, FOCUS_INTEREST: 0.65, COOL_S: 600, GLANCE_COOL_S: 150,                                  // below this a sight is not worth turning for; a watched subject is not watched again for ten minutes
-  settled() { return this.state === 'idle' && this.z <= 1.004 && !this.ox && !this.oy; },      // nothing held, no zoom, picture centred: the camera may begin to turn
+  settled() { return this.state === 'idle' && this.z <= 1.006 && !this.ox && !this.oy; },      // nothing held, no zoom, picture centred: the camera may begin to turn
   busy() { return this.state === 'orienting' || this.state === 'observing' || this.state === 'following'; },
   reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; this.level = 1; this.z = this.zt = 1; },
   amp() { return (0.5 + 0.5 * smooth(0.6, 1, S.night.dim)) * (1 - 0.5 * clamp(S.wx.intensity)); },    // gentler in the dim hours and in precipitation
@@ -5889,15 +5970,15 @@ const Attn = {
     }
     if (v.id === 'down') vdx = vdy = 0;                              // the cutaway keeps its own camera: attention there is a slow push-in only
     if (this.state === 'releasing' && realT >= this.hold) this.state = 'returning';
-    if (this.state === 'returning') { vdx = -this.ox * 0.35; vdy = -this.oy * 0.35; }
-    this.z += clamp((this.zt - this.z) * Math.min(1, dt / (this.zt > this.z ? 5 : 6)), -(prep ? 0.04 : 0.02) * dt, 0.012 * dt); if (this.z < 1.0005 && this.zt === 1) this.z = 1;      // slow, speed-limited easing both ways
-    const k = Math.min(1, dt / (this.fast ? 1 : 2.5));              // damped: the velocity eases toward what is wanted, so there is no sudden start or stop
+    if (this.state === 'returning') { const g = prep ? 1 : 0.35; vdx = -this.ox * g; vdy = -this.oy * g; }
+    this.z += clamp((this.zt - this.z) * Math.min(1, dt / (this.zt > this.z ? 5 : prep ? 1.6 : 6)), -(prep ? 0.06 : 0.02) * dt, 0.012 * dt); if ((this.z < 1.0005 || (prep && this.z < 1.006)) && this.zt === 1) this.z = 1;       // letting go before a turn is quicker (about five seconds at most), and the last half-percent of zoom is not waited for      // slow, speed-limited easing both ways
+    const k = Math.min(1, dt / (this.fast || prep ? 1 : 2.5));              // damped: the velocity eases toward what is wanted, so there is no sudden start or stop
     this.vx += (vdx - this.vx) * k; this.vy += (vdy - this.vy) * k;
     this.ox += this.vx * dt; this.oy += this.vy * dt;
     const mx = this.maxX(), my = this.maxY(this.view || v);
     if (Math.abs(this.ox) > mx) { this.ox = Math.sign(this.ox) * mx; this.vx = 0; }
     if (Math.abs(this.oy) > my) { this.oy = Math.sign(this.oy) * my; this.vy = 0; }
-    if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3 && this.z < 1.004) {
+    if (this.state === 'returning' && Math.abs(this.ox) < 0.5 && Math.abs(this.oy) < 0.3 && Math.abs(this.vx) < 0.5 && Math.abs(this.vy) < 0.3 && this.z < 1.006) {
       const h5 = hash1(Math.floor(realT), 5), rest = this.level === 1 ? 12 + 18 * h5 : 40 + 50 * h5; this.reset(); this.restUntil = realT + rest;                // back at rest: a glance is followed by a short pause, a focused look by a long one
     }
   },
@@ -6227,7 +6308,8 @@ function frameBody(now) {
   if (now - lastFrame < 1000 / fpsCap - 2) return;
   const dt = Math.min(0.1, (now - (lastFrame || now)) / 1000); lastFrame = now;
   const realT = (now - realStart) / 1000, ms = SimClock.now();
-  updateWorld(ms, realT, dt);
+  if (Faults.dirty.size) { for (const c of Faults.dirty) { try { if (c.reset) c.reset(); } catch (e) { } } Faults.dirty.clear(); cv = screenCv; ctx = screenCtx; }       // after a drawing fault: clear the saved state and clip the faulty frame left behind (the picture is redrawn in full below)
+  guard('world', () => updateWorld(ms, realT, dt));
   if (S.night.black > 0.995) {                            // fully dark: faint stars only. None of the scene work below would be visible, so none of it runs
     if (Director.on && (Director.cur.id !== 'up' || Director.state !== 'idle')) Director.update(ms, realT, dt);       // settles on the star view, once
     if (!blackIdle) { blackIdle = true; Actors.list.length = 0; Fauna.list.length = 0; }                      // tonight's unseen animals are dropped (their event ids stay spent, so they never respawn)
@@ -6237,20 +6319,21 @@ function frameBody(now) {
     drawDebug(); return;
   }
   blackIdle = false;
-  Director.update(ms, realT, dt);                         // choose the next view, advance a turn or tilt
+  guard('director', () => Director.update(ms, realT, dt));                         // choose the next view, advance a turn or tilt
 
   // each view in play: light state -> repaint cached layers when it moves enough, and tick its own routines
-  for (const v of Director.active()) withView(v, () => { computeLight(); lightRefresh(v, realT); if (v.update) v.update(dt, ms, realT); });
+  for (const v of Director.active()) guard('view-' + v.id, () => withView(v, () => { computeLight(); lightRefresh(v, realT); if (v.update) v.update(dt, ms, realT); }));       // light changes, cache rebuilds and the view's own routines
   if (Down.panels.size && !Director.active().includes(Down)) Down.release();
-  for (const a of Actors.list) if (a.kind === 'santa') a.update(dt, ms);          // the sleigh flies over every view, so it doesn't wait for the lake to be built
-  if (North.G) withView(North, () => { for (const a of Actors.list) if (a.kind !== 'santa') a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); });   // wildlife lives on in the lake view
+  guard('actors', () => { for (const a of Actors.list) if (a.kind === 'santa') a.update(dt, ms); });          // the sleigh flies over every view, so it doesn't wait for the lake to be built
+  if (North.G) guard('actors', () => withView(North, () => { for (const a of Actors.list) if (a.kind !== 'santa') a.update(dt, ms); Actors.list = Actors.list.filter(a => !a.done); }));   // wildlife lives on in the lake view
   const main = Director.main(); setView(main); computeLight(); main.camera(realT);        // each view sets its own camera and drifts it slowly (burn-in)
-  Attn.update(dt, realT, ms);                             // attention: small damped offsets toward what is happening (applied from the next frame)
-  Sky.update(dt); Precip.update(dt);
-  SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); Fauna.update(dt, ms); Wild.update(dt, ms);
+  guard('attn', () => Attn.update(dt, realT, ms));                             // attention: small damped offsets toward what is happening (applied from the next frame)
+  guard('sky', () => { Sky.update(dt); Precip.update(dt); });
+  guard('clouds', () => { SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); });
+  guard('fauna', () => Fauna.update(dt, ms)); guard('wild', () => Wild.update(dt, ms));
 
   const black = S.night.black;
-  if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); Attn.zoomPass(); drawOverlay(); }
+  guard('draw', () => { if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); Attn.zoomPass(); drawOverlay(); } }); cv = screenCv; ctx = screenCtx;       // a fault anywhere in a frame leaves the rest of that frame drawn as far as it got (never a blank one) and the state is repaired at the start of the next
   if (S.night.dim < 1 || black > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(1 - S.night.dim * (1 - black))})`; ctx.fillRect(0, 0, W, H); }
   if (black > 0.05 && S.wx.cover < 0.7) main.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
   drawDebug();
@@ -6273,10 +6356,10 @@ function drawScene(t, dt) {
   N.layer('mid', N.par.mid);
   N.drawBand(1, clamp(wx.fog * 0.7 + wx.intensity * 0.25 + (L.darkness > 0.3 && L.darkness < 0.9 ? 0.1 : 0)), dt);
   N.layer('shore', N.par.shore);
-  for (const a of Actors.list) if (a.kind === 'eagle') a.draw(t);
+  guard('actors', () => { for (const a of Actors.list) if (a.kind === 'eagle') a.draw(t); });
   drawLake(t, dt);
   drawIce();
-  for (const a of Actors.list) if (a.kind === 'swans') a.draw(t);
+  guard('actors', () => { for (const a of Actors.list) if (a.kind === 'swans') a.draw(t); });
   N.drawBand(2, clamp(wx.fog * 0.55), dt);
   N.drawPoint(t, dt);                                              // cabin headland: its reflection, the layer, dock, window light, smoke
   // headland: its mirrored forest-and-ground, tree reflections, the land layer, trees (back to front), deer
@@ -6300,7 +6383,7 @@ function drawScene(t, dt) {
     const sp = N.sprites['s' + tr.s]; if (!sp) continue;
     ctx.save(); ctx.translate(N.sx(tr.lx, parS), tr.base * H + dyS); ctx.transform(1, 0, Math.sin(t * 0.7 + tr.s) * sway * 0.6, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore();
   }
-  Wild.draw('north', t);
+  guard('wild', () => Wild.draw('north', t));
   // near bank, reeds, trees
   N.layer('near', N.par.near);
   const parN = N.par.near, reed = shade([168, 140, 96], [0, 0.7, 0.6]), cat = shade([92, 62, 42], [0, 0.7, 0.6]);
@@ -6315,7 +6398,7 @@ function drawScene(t, dt) {
   const drawSprite = (sp, lx, baseY, k, phase) => { if (!sp) return; ctx.save(); ctx.translate(N.sx(lx, parN), baseY * H + cam.dy * parN); ctx.transform(1, 0, Math.sin(t * 0.55 + phase) * k, 1, 0, 0); ctx.drawImage(sp.c, -sp.ax, -sp.ay); ctx.restore(); };
   frontOn();
   drawSprite(N.sprites.snag, G.snag.lx, G.snag.base, 0, 0); Wild.nest(t);
-  for (const a of Actors.list) if (a.kind === 'owl') a.draw(t);
+  guard('actors', () => { for (const a of Actors.list) if (a.kind === 'owl') a.draw(t); });
   drawSprite(N.sprites.birch, G.birch.lx, G.birch.base, sway * 0.8, 2);
   for (const tr of G.nearTrees) { drawSprite(N.sprites['n' + tr.s], tr.lx, tr.base, sway * 0.5, tr.s); Ambient.shed(t, tr, N.sx(tr.lx, parN), tr.base * H + cam.dy * parN, tr.h * H); }
   frontOff();
