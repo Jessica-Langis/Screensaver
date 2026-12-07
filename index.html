@@ -45,9 +45,8 @@
 // ---------------------------------------------------------------- config
 const HOME = { lat: 47.5223, lon: -120.4698 };          // zip 98815
 const TUNE = {
-  resCap: 1080, fps: 30, fpsBlack: 10,
+  resCap: 1080, fps: 30,
   wxRefreshMin: 30, wxStaleMin: 180,
-  dimStart: 22, nightStart: 23, nightDim: 0.7,         // 10 pm eases down to a dark night scene by 11 pm (silhouettes stay visible) and holds until civil dawn (owner decision 2026-12-07: no near-black)
   maxWildlife: 3,
   meteorsPerMin: 0.12,
   kpRefreshMin: 30, kpStaleMin: 360,                     // aurora feed: refresh ~30 min, calm default if older than 6 h
@@ -63,7 +62,7 @@ const PV = {
   moon: Q.get('moon'), view: Q.get('view') || 'north', moment: Q.get('moment'),
   tilt: qn('tilt'), head: qn('head'), debug: Q.has('debug'), res: qn('res'), seed: Q.get('seed') || '', kp: qn('kp'), dwell: qn('dwell'), pan: qn('pan'), snow: qn('snow'), wet: qn('wet'), goto: Q.get('goto'), hold: qn('hold'), quality: qn('quality'), habitat: Q.get('habitat'),
 };
-if (PV.moment === 'aurora' && PV.hour == null) PV.hour = 19;   // aurora needs a dark sky; 11 pm onward is the near-black mode
+if (PV.moment === 'aurora' && PV.hour == null) PV.hour = 19;   // aurora needs a dark sky
 const IS_PREVIEW = [...Q.keys()].length > 0;            // previews never write the weather cache
 const PERF = Q.has('perf') ? { n: 0, missed: 0, stall: 0, mk: 0, mkBytes: 0, net: 0, storeErr: 0, iv: new Float32Array(300), pr: new Float32Array(300), i: 0, last: 0 } : null;   // opt-in diagnostics (?perf=1): bounded ring buffers, no overlay unless &debug=1
 const DIR_ON = !Q.has('view') || Q.get('director') === '1';   // a view in the URL pins the camera; no view means the director runs
@@ -97,7 +96,7 @@ function qualityDecide(mp, miss) {                                   // threshol
   else if (Quality.good >= Quality.upNeed && Quality.tier > 0) { Quality.lastUp = now; setTier(Quality.tier - 1); }                                                   // 2+ min light: step up one
 }
 function qualityRec(prev, proc) {                                    // one rendered frame: its interval and main-thread time
-  if (!prev || S.night.black > 0.995) return;
+  if (!prev) return;
   const iv = lastFrame - prev; if (iv > 500) return;                 // resume from sleep/hidden is not load
   Quality.n++; Quality.sp += proc; if (iv > 50) Quality.sm++;
   if (Quality.n >= 300) { const mp = Quality.sp / Quality.n, miss = Quality.sm / Quality.n; Quality.n = Quality.sp = Quality.sm = 0; qualityDecide(mp, miss); }
@@ -469,7 +468,7 @@ function frontNow() {
 const S = {
   ms: 0, t: new Date(), day: '', season: 'winter', look: SEASON_LOOK.winter, hol: new Set(),
   sun: { alt: -30, az: 0, v: [0, 0, -1] }, moon: { alt: -30, az: 0, v: [0, 0, -1], frac: 0, waxing: true, forced: false },
-  wx: null, wxT: null, ice: 0.3, night: { dim: 1, black: 0 }, shower: { rate: 0, radiant: null },
+  wx: null, wxT: null, ice: 0.3, shower: { rate: 0, radiant: null },
   events: [], spawned: new Set(), lastAstro: -1e12, front: { level: 0, eta: 0, west: 0 }, aurora: 0, kp: 0, kpSource: 'default',
 };
 S.wxT = wxTarget(S.look); S.wx = Object.assign({}, S.wxT);
@@ -501,14 +500,6 @@ function updateAstro(ms) {
     rate += w; if (w > best && w > 0.05) { best = w; const hh = horiz(lst - sh[3] * RAD, PHI, sh[4] * RAD); rad = vecOf(hh.alt, hh.az); }
   }
   S.shower.rate = rate; S.shower.radiant = rad;
-}
-
-function nightState(t) {
-  const h = t.getHours() + t.getMinutes() / 60 + t.getSeconds() / 3600, alt = S.sun.alt;
-  let dim = 1, black = 0;
-  if (h >= TUNE.dimStart) dim = lerp(1, TUNE.nightDim, smooth(TUNE.dimStart, TUNE.nightStart, h));
-  else if (h < 12 && alt < -1) dim = lerp(TUNE.nightDim, 1, smooth(-6, -1, alt));     // back to full at real civil dawn
-  return { dim, black };     // black stays 0: the near-black path is dormant (kept for rollback until the owner accepts the dark night scene)
 }
 
 // ---------------------------------------------------------------- seeded day plan (wildlife + rare events)
@@ -1737,7 +1728,7 @@ Object.assign(Up, {
     flock:    { impl: 1, w: 'all',   when: () => L.alt > -3 && L.oc < 0.6 && !Fauna.quiet() },
     geese:    { impl: 1, w: [0.05, 0.2, 0.7, 1, 0.45, 0, 0, 0.05, 0.5, 1, 0.8, 0.1], when: () => L.alt > -3 && S.wx.cover < 0.8 && !Fauna.quiet() },
     aircraft: { impl: 1, w: 'all',   when: () => S.wx.cover < 0.85 && S.wx.fog < 0.5 && S.wx.intensity < 0.5 },
-    satellite:{ impl: 1, w: 'all',   when: () => L.alt < -5 && L.alt > -17.5 && L.starVis > 0.3 && S.night.black < 0.6 },
+    satellite:{ impl: 1, w: 'all',   when: () => L.alt < -5 && L.alt > -17.5 && L.starVis > 0.3 },
     balloon:  { impl: 1, w: { winter: 0.12, spring: 0.7, summer: 1, autumn: 0.95 }, when: () => S.wx.wind < 8 && S.wx.cover < 0.55 && S.wx.precip === 'none' && S.wx.fog < 0.2 && L.alt > 3 && L.alt < 45 && !Fauna.quiet() },
     halo:     { impl: 1, w: 'all',   when: () => S.moon.alt > 6 && S.moon.frac > 0.35 && L.darkness > 0.55 && S.wx.cover > 0.12 && S.wx.cover < 0.7 && S.wx.precip === 'none' && S.wx.fog < 0.35 && S.wx.temp < 42 },
     // prepared, not yet drawn
@@ -1768,8 +1759,8 @@ Object.assign(Up, {
     if (PV.tilt != null) return { alt: clamp(PV.tilt, 40, 90), head: PV.head || 0 };
     const P = this.GAZE_P, s = Math.floor(rt / P), f = (rt - s * P) / P;
     const tg = k => { const r = hash1(k, 501), q = hash1(k, 503); return { alt: r < 0.46 ? 85 + 5 * q : r < 0.8 ? 67 + 10 * q : 58 + 8 * q, head: (hash1(k, 502) - 0.5) * 70 }; };
-    const a = tg(s - 1), b = tg(s), e = smooth(0, 0.22, f), z = smooth(0.2, 0.6, S.night.black);   // the near-black hours: just the stars overhead
-    return { alt: lerp(lerp(a.alt, b.alt, e), 90, z), head: lerp(a.head, b.head, e) };
+    const a = tg(s - 1), b = tg(s), e = smooth(0, 0.22, f);
+    return { alt: lerp(a.alt, b.alt, e), head: lerp(a.head, b.head, e) };
   },
   update(dt, ms, realT) {
     const g = this.gz; if (!g) return;
@@ -5351,7 +5342,6 @@ const Wild = {
   settle(d, it) { d.transit = null; d.alert = 0; d.zone = it.act === 'away' ? 'wood' : it.zone; d.lx = it.tgt; d.act = it.act; d.lie = it.act === 'rest' ? 1 : 0; d.headT = it.act === 'rest' ? 0.2 : 0; d.head = d.headT; d.alert = 0; d.fr = it.act === 'drink' ? 0.985 : it.act === 'rest' ? 0.6 : 0.72; },   // after a long gap: where the schedule says it is, with no catch-up walking
   update(dt, ms) {
     if (!this.animals.length) this.init();
-    if (S.night.black > 0.995) { this.stale = true; return; }          // fully dark: nothing to see, nothing to do
     const gap = ms - this.last; this.last = ms; const jump = this.stale || gap > 20000 || gap < 0;
     if (jump && gap > 0) for (const d of this.animals) this.reconcile(d, gap); this.stale = false;
     this.raptor = Actors.list.some(a => (a.kind === 'eagle' || a.kind === 'hawk') && !a.done) || Fauna.list.some(f => f.kind === 'hawk' && !f.done);
@@ -5381,7 +5371,6 @@ const Wild = {
   badWx() { const w = S.wx; return w.intensity > 0.35 || w.thunder || w.fog > 0.6 || w.wind > 22; },
   trip(d, ms) {                                                        // a den animal's outing, from the clock alone: it comes up out of its burrow, roams and pauses, then goes back down. null when it is below ground
     const R = this.SURF[this.spOf(d)]; if (!R || this.stage(d, ms) === 'young' || this.actOf(d, ms) !== 'graze') return null;
-    if (S.night.black > 0.9) return null;
     const T = d.cycle * (this.spOf(d) === 'chipmunk' ? 6 : 1), f = ((ms + d.off) % T) / T, a = 0.04 + 0.2 * hash1(Math.floor((ms + d.off) / T), d.sd + 21), b = 0.68 + 0.27 * hash1(Math.floor((ms + d.off) / T), d.sd + 22);
     const nn = Math.floor((ms + d.off) / T);
     if (d.ret) {                                                                                                          // conditions changed while it was out: it goes home at once, on foot, then down into the burrow and along its tunnel (2.6 s running, 0.6 s sinking in, 3.7 s in the tunnel)
@@ -5505,7 +5494,7 @@ const Wild = {
   coat(sp) { const m = S.t.getMonth(); return sp === 'bear' ? (m >= 3 && m <= 5 ? 1 : m <= 8 && m > 5 ? 0 : -1) : 0; },                // a bear: shaggy, faded and rubbed in spring, sleek and dark by autumn (baked into the cached frames, three looks)
   critters(view, t) {                                                  // the den animals on the surface, each from the same cached sprite as underground (a bear from cached gait frames); its young beside it
     const D = Down; this._built = 0;
-    { const kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc), b = 0.42 + 0.62 * clamp(0.35 + 0.65 * kk + 0.2 * (1 - L.oc)) * S.night.dim; this._lf = 'filter' in ctx ? `brightness(${b.toFixed(2)}) sepia(${(0.35 * clamp(L.glowStr)).toFixed(2)})` : 'none'; }       // the cached sprites follow the light: darker at dusk, in cloud and at night, warmer at golden hour
+    { const kk = clamp((L.key[0] + L.key[1] + L.key[2]) / 1.4) * (1 - 0.6 * L.oc), b = 0.42 + 0.62 * clamp(0.35 + 0.65 * kk + 0.2 * (1 - L.oc)); this._lf = 'filter' in ctx ? `brightness(${b.toFixed(2)}) sepia(${(0.35 * clamp(L.glowStr)).toFixed(2)})` : 'none'; }       // the cached sprites follow the light: darker at dusk, in cloud and at night, warmer at golden hour
     for (const d of this.animals) {
       const R = this.SURF[this.spOf(d)]; if (!R || R[0] !== view) continue; const tr = this.trip(d, S.ms); if (!tr || tr.tn != null) continue;
       const sp = this.spOf(d), hb = { size: this.HSZ[sp] };
@@ -5766,7 +5755,7 @@ const Sky = {
     this.meteors.push({ x, y, dx: dx / l, dy: dy / l, len, u: 0, dur: fire ? 2.6 : 0.45 + Math.random() * 0.4, fire });
   },
   update(dt) {
-    const can = L.starVis > 0.25 && S.night.black < 0.9;
+    const can = L.starVis > 0.25;
     const rate = (TUNE.meteorsPerMin + S.shower.rate * (VIEW.id === 'up' ? 1 : 0.35)) * (VIEW.meteorMul || 1) * (PV.moment === 'meteors' ? 12 : 1) / 60;
     if (can && Math.random() < rate * dt) this.spawnMeteor(false);
     for (const m of this.meteors) m.u += dt / m.dur;
@@ -6142,7 +6131,7 @@ const Attn = {
   settled() { return this.state === 'idle' && this.z <= 1.006 && !this.ox && !this.oy; },      // nothing held, no zoom, picture centred: the camera may begin to turn
   busy() { return this.state === 'orienting' || this.state === 'observing' || this.state === 'following'; },
   reset() { this.state = 'idle'; this.view = null; this.key = null; this.ox = this.oy = this.vx = this.vy = 0; this.wx = null; this.level = 1; this.z = this.zt = 1; },
-  amp() { return (0.5 + 0.5 * smooth(0.6, 1, S.night.dim)) * (1 - 0.5 * clamp(S.wx.intensity)); },    // gentler in the dim hours and in precipitation
+  amp() { return 1 - 0.5 * clamp(S.wx.intensity); },    // gentler in precipitation
   maxX() { return 0.065 * H * this.amp() * (this.level === 1 ? 0.2 : 1); },                       // a glance moves the picture only a few pixels
   maxY(v) { return (v.id === 'up' ? 0.03 : 0.012) * H * this.amp() * (this.level === 1 ? 0.3 : 1); },    // side views: no more than the existing vertical drift, so the shared horizon stays where it is
   apply(v) { if (v !== this.view || (!this.ox && !this.oy)) return; cam.heading += this.ox / pxPerDeg; cam.dy += this.oy; },
@@ -6178,7 +6167,7 @@ const Attn = {
   },
   update(dt, realT, ms) {                                           // once a frame, after the camera, with the main view set
     const D = Director, v = D.cur;
-    const calm = S.night.black < 0.5 && !Fauna.quiet(), prep = D.state === 'prep', ok = calm && (D.state === 'idle' || prep);       // a turn being prepared lets go of the subject gently; storms and the near-black hours keep the camera at rest       // never during a turn; storms and the near-black hours keep the camera at rest
+    const calm = !Fauna.quiet(), prep = D.state === 'prep', ok = calm && (D.state === 'idle' || prep);       // a turn being prepared lets go of the subject gently; storms keep the camera at rest
     if (this.state === 'idle') {
       if (!ok || prep || realT < this.restUntil || realT < this.nextLook) return;
       this.nextLook = realT + 0.5;
@@ -6246,7 +6235,6 @@ Object.assign(Director, {
     this.buf = [tb(), tb(), tb()]; this.bufF = [tb(W + 2 * this.FM), tb(W + 2 * this.FM), tb(W + 2 * this.FM)]; this.scratch = tb();     // transparent land and near-tree buffers (up to three views are in play on a half-turn)
     this.state = 'idle'; this.next = null; this.chain = []; this._gt = 0; Attn.reset();
   },
-  snapTo(v) { this.ensureBuilt(v); withView(v, () => { computeLight(); v.markDirty(); v.refreshAll(); }); this.cur = v; this.next = null; this.chain = []; this.state = 'idle'; Attn.reset(); },
 
   // ---- activity and the schedule (Phase 1 "Later" item 1)
   EV_VIEW: { deer: 'north', owl: 'north', eagle: 'north', swans: 'north', raven: 'east', hawk: 'east', train: 'east', bus: 'east', logtruck: 'east', deerS: 'south', owlW: 'west', santa: 'north' },
@@ -6351,17 +6339,11 @@ Object.assign(Director, {
   },
   update(ms, realT, dt) {
     if (!this.on) return;
-    const black = S.night.black;
     if (PV.goto && !this._gt && realT > 3 && this.state === 'idle' && this.views[PV.goto] && this.views[PV.goto] !== this.cur) { this._gt = 1; this.go(this.views[PV.goto], 'preview'); }   // preview only: ?director=1&goto=east[&hold=0.5] forces one turn (hold freezes it at that fraction)
     if (this.state === 'move') { this.p = PV.hold != null && PV.hold < 1 ? clamp(PV.hold) : clamp((realT - this.startReal) / this.dur); if (this.p >= 1) this.finish(ms); }
-    if (black > 0.995 && !(this.cur.id === 'up' && this.state === 'idle')) { this.snapTo(this.views.up); return; }     // near-black: settle on the dim star view
     if (this.state === 'prep') { if (this.chain.every(m => m === this.cur || this.ready(m)) && (!this.cur.closed || this.cur.closed()) && Attn.settled()) {      // the cutaway closes its slice before the camera tilts back up
        this.state = 'move'; this.startReal = realT; this.p = 0; } return; }
     if (this.state !== 'idle') return;
-    if (black > 0.5) {
-      if (this.cur.id !== 'up') this.go(this.views.up, 'night'); else { this.dwellEnd = ms + this.minDwellMs() * 2; this.minEnd = ms + this.minDwellMs(); }
-      return;
-    }
     if (realT - this.lastEval >= (PV.dwell != null ? 2 : 10)) { this.lastEval = realT; this.evaluate(ms); }
   },
 
@@ -6460,7 +6442,7 @@ Object.assign(Director, {
   },
 });
 
-let dayPlanned = '', realStart = performance.now(), lastFrame = 0, debugTxt = '', blackIdle = false;
+let dayPlanned = '', realStart = performance.now(), lastFrame = 0, debugTxt = '';
 function resize() {
   const dpr = window.devicePixelRatio || 1, vw = Math.max(1, innerWidth * dpr), vh = Math.max(1, innerHeight * dpr);
   H = Math.round(Math.min(vh, PV.res || Quality.res || TUNE.resCap)); W = Math.round(H * vw / vh);
@@ -6490,12 +6472,11 @@ function updateWorld(ms, realT, dt) {
   if (S.wx.precip !== 'none' && S.wx.intensity < 0.05) S.wx.intensity = 0.05;
   S.ice = S.look.ice ? clamp((35 - S.wx.temp24) / 26) * 0.85 + 0.08 : 0;
   updateGround(ms, realT); S.snowpack = Ground.snow; S.soilWet = Ground.wet; S.frost = clamp((32 - S.wx.temp24) / 22) * (1 - 0.6 * Ground.snow);
-  S.night = nightState(S.t);
   S.front = frontNow();
   { const k = kpNow(), target = smooth(TUNE.auroraKpLow, TUNE.auroraKpHigh, k.kp);
     S.kp = k.kp; S.kpSource = k.source; S.aurora = (realT < 0.5 || k.source === 'preview') ? target : lerp(S.aurora, target, Math.min(1, dt / 60)); }
   // spawn scheduled + forced events
-  if (S.night.black <= 0.995) for (const e of S.events) {                  // nothing spawns while fully dark (invisible); ids are not spent, so dawn-time events still start
+  for (const e of S.events) {
     if (S.spawned.has(e.id) || ms < e.start || ms > e.start + e.dur) continue;
     if (e.kind === 'train' || e.kind === 'bus' || e.kind === 'logtruck') continue;        // east-view routines are drawn straight from the plan
     if (Fauna.kinds.has(e.kind)) { S.spawned.add(e.id); Fauna.spawn(e); continue; }
@@ -6541,7 +6522,7 @@ function perfSnap() {
     screen: W + 'x' + H, net: P.net, storeErr: P.storeErr, tier: Quality.tier, tierChanges: Quality.ch,
     precip: Precip.parts.length, meteors: Sky.meteors.length, actors: Actors.list.length, fauna: Fauna.list.length, clouds: SkyClouds.list.length,
     spawnedIds: S.spawned.size, eastSched: (typeof East !== 'undefined' && East.sched) ? East.sched.size : 0,
-    view: VIEW.id, director: D.on ? D.state : 'pinned', next: D.next ? D.next.id : null, black: +S.night.black.toFixed(2), dim: +S.night.dim.toFixed(2),
+    view: VIEW.id, director: D.on ? D.state : 'pinned', next: D.next ? D.next.id : null,
   };
 }
 function perfReset() { const P = PERF; P.n = P.missed = P.stall = P.i = 0; P.iv.fill(0); P.pr.fill(0); }
@@ -6553,21 +6534,11 @@ function frame(now) {
 function frameBody(now) {
   requestAnimationFrame(frame);
   now = performance.now();                                // one timeline for the sim clock, the director and the animation
-  const fpsCap = S.night.black > 0.995 ? TUNE.fpsBlack : TUNE.fps;
-  if (now - lastFrame < 1000 / fpsCap - 2) return;
+  if (now - lastFrame < 1000 / TUNE.fps - 2) return;
   const dt = Math.min(0.1, (now - (lastFrame || now)) / 1000); lastFrame = now;
   const realT = (now - realStart) / 1000, ms = SimClock.now();
   if (Faults.dirty.size) { for (const c of Faults.dirty) { try { if (c.reset) c.reset(); } catch (e) { } } Faults.dirty.clear(); cv = screenCv; ctx = screenCtx; }       // after a drawing fault: clear the saved state and clip the faulty frame left behind (the picture is redrawn in full below)
   guard('world', () => updateWorld(ms, realT, dt));
-  if (S.night.black > 0.995) {                            // fully dark: faint stars only. None of the scene work below would be visible, so none of it runs
-    if (Director.on && (Director.cur.id !== 'up' || Director.state !== 'idle')) Director.update(ms, realT, dt);       // settles on the star view, once
-    if (!blackIdle) { blackIdle = true; Actors.list.length = 0; Fauna.list.length = 0; }                      // tonight's unseen animals are dropped (their event ids stay spent, so they never respawn)
-    const main = Director.main(); setView(main); main.camera(realT);                                           // the camera still drifts slowly (burn-in)
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (S.wx.cover < 0.7) main.drawStars(realT, 0.32 * (1 - S.wx.cover), 3.2);
-    drawDebug(); return;
-  }
-  blackIdle = false;
   guard('director', () => Director.update(ms, realT, dt));                         // choose the next view, advance a turn or tilt
 
   // each view in play: light state -> repaint cached layers when it moves enough, and tick its own routines
@@ -6581,10 +6552,7 @@ function frameBody(now) {
   guard('clouds', () => { SkyClouds.ensure(); SkyClouds.retint(realT); SkyClouds.update(dt); });
   guard('fauna', () => Fauna.update(dt, ms)); guard('wild', () => Wild.update(dt, ms));
 
-  const black = S.night.black;
   guard('draw', () => { if (Director.state === 'move') Director.renderMove(realT, dt); else { drawScene(realT, dt); Attn.zoomPass(); drawOverlay(); } }); cv = screenCv; ctx = screenCtx;       // a fault anywhere in a frame leaves the rest of that frame drawn as far as it got (never a blank one) and the state is repaired at the start of the next
-  if (S.night.dim < 1 || black > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(1 - S.night.dim * (1 - black))})`; ctx.fillRect(0, 0, W, H); }
-  if (black > 0.05 && S.wx.cover < 0.7) main.drawStars(realT, 0.32 * black * (1 - S.wx.cover), 3.2);
   drawDebug();
 }
 
@@ -6666,7 +6634,7 @@ function drawDebug() {
   const t = S.t, wx = S.wx;
   debugTxt = (S.err ? 'ERROR: ' + S.err + '  |  ' : '') + `${t.toLocaleString()}  ${S.season}  sun ${S.sun.alt.toFixed(1)}° @${S.sun.az.toFixed(0)}  moon ${S.moon.alt.toFixed(1)}° @${S.moon.az.toFixed(0)} ${(S.moon.frac * 100) | 0}%` +
     `  |  wx ${wx.cond} (${wx.source}) cover ${(wx.cover * 100) | 0}% ${wx.precip} ${wx.temp.toFixed(0)}°F wind ${wx.wind.toFixed(0)}  ice ${(S.ice * 100) | 0}%` +
-    `  |  dim ${S.night.dim.toFixed(2)} black ${S.night.black.toFixed(2)}  |  ${Actors.list.map(a => a.kind).join(',')}  showers ${S.shower.rate.toFixed(2)}/min  |  kp ${S.kp.toFixed(1)} (${S.kpSource}) aurora ${(S.aurora * 100) | 0}%  |  front ${(S.front.level * 100) | 0}% eta ${S.front.eta}h`;
+    `  |  ${Actors.list.map(a => a.kind).join(',')}  showers ${S.shower.rate.toFixed(2)}/min  |  kp ${S.kp.toFixed(1)} (${S.kpSource}) aurora ${(S.aurora * 100) | 0}%  |  front ${(S.front.level * 100) | 0}% eta ${S.front.eta}h`;
   ctx.font = `${Math.round(0.016 * H)}px monospace`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H - 0.055 * H, W, 0.055 * H);
   if (PERF) { const p = perfSnap(); ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H - 0.08 * H, W, 0.025 * H); ctx.fillStyle = '#fd8'; ctx.fillText(`iv ${p.intervalMs.mean}/${p.intervalMs.p95}ms proc ${p.procMs.mean}/${p.procMs.p95}ms missed ${p.missed} stalls ${p.stalls100ms} canvases ${p.canvasCreated} (${p.canvasCreatedMB}MB) dir ${p.dirBuffersMB}MB net ${p.net} ids ${p.spawnedIds}/${p.eastSched}`, 0.01 * H, H - 0.059 * H); }
   ctx.fillStyle = '#ddd'; ctx.fillText(debugTxt, 0.01 * H, H - 0.009 * H); ctx.fillStyle = '#9fd'; ctx.fillText(Director.debug(), 0.01 * H, H - 0.034 * H);
@@ -6677,7 +6645,7 @@ addEventListener('error', e => { S.err = e.message; });
 VIEW = Director.pick();
 if (Q.has('view') && PV.view !== VIEW.id) console.warn('Unknown view "' + PV.view + '"; showing ' + VIEW.id + '.');
 Director.cur = VIEW;
-S.ms = SimClock.now(); S.t = new Date(S.ms); updateAstro(S.ms); S.night = nightState(S.t); Director.init();
+S.ms = SimClock.now(); S.t = new Date(S.ms); updateAstro(S.ms); Director.init();
 resize();
 addEventListener('resize', () => { clearTimeout(resize._t); resize._t = setTimeout(resize, 200); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastFrame = 0; refreshWeather(); refreshAurora(); } });     // rAF already stops while hidden; on return: no catch-up burst (dt is clamped), feeds re-checked within their own freshness guards

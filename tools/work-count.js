@@ -7,5 +7,5 @@
   for (const k of Director.ids) { const vw = Director.views[k]; if (vw.update) wrap(vw, 'update', 'view.update'); }
   const mk0 = PERF.mk; let ms = 0;
   for (let i = 0; i < 300; i++) { v += 1000 / 30 + 0.01; const t = real(); frame(v); ms += real() - t; }
-  return JSON.stringify({ black: S.night.black, view: VIEW.id, director: Director.on ? Director.state + '/' + Director.cur.id : 'pinned', frames: __perf().frames, canvasBuilt: PERF.mk - mk0, actors: Actors.list.length, fauna: Fauna.list.length, msPerFrame: +(ms / 300).toFixed(2), counts });
+  return JSON.stringify({ view: VIEW.id, director: Director.on ? Director.state + '/' + Director.cur.id : 'pinned', frames: __perf().frames, canvasBuilt: PERF.mk - mk0, actors: Actors.list.length, fauna: Fauna.list.length, msPerFrame: +(ms / 300).toFixed(2), counts });
 })()

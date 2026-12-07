@@ -13,7 +13,7 @@ Record version/branch, browser, hardware (CPU/GPU if available), internal/displa
 | Busy East | `?view=east&hour=10&moment=train&debug=1` | No visible people, purposeful motion |
 | Up clouds | `?view=up&hour=16&weather=overcast&debug=1` | Smooth cloud changes |
 | Turn | `?view=north&director=1&dwell=10&pan=6&debug=1` | Upright objects, no gaps, no double simulation |
-| Night | `?view=north&hour=23.5&weather=clear&debug=1` | No clock, no expensive hidden scene work |
+| Night | `?view=north&hour=23.5&weather=clear&debug=1` | No clock; full night scene visible (no dimming) |
 | Hidden/resume | Actual hide/minimize/sleep and reopen | Rendering stops where supported; no burst or reset |
 | Adaptive | Same scenario on slower PC, or throttled test clearly labeled | Gradual tier change, no oscillation, history invariant |
 
@@ -77,7 +77,7 @@ Phase 1: all milestones accepted or explicit owner waiver; normal winter scenes 
 | `tools/codemap.py` | regenerates `CODE_MAP.md` from `index.html` | run after large edits |
 | `tools/ground-test.mjs` (+ `ground-fixtures.js`) | ground/weather model fixtures (corrupt/future/missing timestamps, gap replay) | all cases as expected (p1-09a-41) |
 | `tools/quality-fixture.js` (run via `shot.mjs` `EXPR`) | adaptive-quality controller: heavy/light windows, cooldown, oscillation guard, floor | all as expected (p1-09a-41; one expectation text was off by one and is corrected) |
-| `tools/work-count.js` (needs `&perf=1`) | per-frame subsystem call counts, canvases built, near-black work | near-black: only `updateWorld` + `updateGround`; steady state builds 0 canvases |
+| `tools/work-count.js` (needs `&perf=1`) | per-frame subsystem call counts, canvases built, near-black work | steady state builds 0 canvases |
 | `tools/bounded.js`, `tools/lifecycle.js` | bounded event ids/actors over simulated days; lifecycle and resume | short variant (1800 frames, 200×) bounded and error-free; the full 24 000-frame soak was not run here |
 | `tools/eval.mjs`, `tools/ledger.py` | helpers | n/a |
 

@@ -1,7 +1,7 @@
 (() => {
   const real = performance.now.bind(performance); let v = real(); performance.now = () => v; window.requestAnimationFrame = () => 0;
   const o = [], errs = []; const step = n => { for (let i = 0; i < n; i++) { v += 1000 / 30 + 0.01; try { frame(v); } catch (e) { errs.push(e.message); } } };
-  const st = () => `black=${S.night.black.toFixed(2)} dim=${S.night.dim.toFixed(2)} sun=${S.sun.alt.toFixed(1)} view=${VIEW.id} dir=${Director.on ? Director.state + '/' + Director.cur.id : 'pinned'} actors=${Actors.list.length} ids=${S.spawned.size}`;
+  const st = () => `sun=${S.sun.alt.toFixed(1)} view=${VIEW.id} dir=${Director.on ? Director.state + '/' + Director.cur.id : 'pinned'} actors=${Actors.list.length} ids=${S.spawned.size}`;
   o.push('start      ' + st());
   for (let k = 1; k <= 9; k++) { step(100); o.push('t+' + (k * 100) + ' frames ' + st()); }
   // resize while dark/dawn

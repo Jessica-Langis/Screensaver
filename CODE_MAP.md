@@ -11,7 +11,7 @@ Only `index.html` and `sw.js` ship. `tools/` is test/doc-only (see TESTING.md). 
 | 46 | HOME, TUNE, Q, PV, IS_PREVIEW, PERF, DIR_ON | Config, tuning, preview parameters (any query = preview: no production writes), opt-in perf counters |
 | 75 | Writer, Quality, setTier, qualityDecide, qualityRec, storeIfNewer, QKEY | Single-writer lock (`lookout-ground-writer`), adaptive quality tiers (`lookout.quality.v1`), newer-wins storage helper |
 | 112 | clamp, lerp, smooth, mix, scl, rgb, mulberry32, hashStr, rngFor, hash1, noise1, mk, lerpPts | Shared maths, colour, seeded PRNG and canvas factory (`mk`) |
-| 164 | SimClock, sunCoords, moonCoords, horiz, findCrossing, STARS, MW, SHOWERS, updateAstro, nightState | Simulation clock, astronomy, star/Milky Way data, 22:00 dim / 23:00 near-black state |
+| 164 | SimClock, sunCoords, moonCoords, horiz, findCrossing, STARS, MW, SHOWERS, updateAstro | Simulation clock, astronomy, star/Milky Way data (night dimming removed 2026-12-07) |
 | 313 | seasonOf, holidaysOf, SEASON_LOOK, lookFor, Wx, WX_KEY, wxTarget, Aur, KP_KEY, kpNow, frontNow | Season looks, weather/Kp/aurora feeds and caches (`lookout.wx.v1`, `lookout.kp.v1`) |
 | 447 | S, planDay | Shared world state `S`; seeded daily plan of events (each carries `who`, the individual) |
 | 525 | screenCv, screenCtx, guard, Faults, cv, camBasis, project, HOR, computeLight, L, shade, aer, castShadow, gShade | Render target, fault guard (`guard`, `Faults`, `window.__faults`), camera projection, shared lighting `L`, shading, cast shadows |
