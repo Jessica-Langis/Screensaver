@@ -404,3 +404,6 @@ See Phase1.md p1-09a-49. Visual/performance only; no wildlife changes. East town
 
 ### p1-09a-50 — East overhaul, second pass (vegetation, terrain lines, rail, foreground)
 See Phase1.md p1-09a-50; architecture/layout/mill/lighting items remain unfinished.
+
+### p1-09a-51 — East town pass
+See Phase1.md p1-09a-51 (building detail, mill district, orchards, restrained lighting; remaining items listed there).

@@ -2836,6 +2836,10 @@ const East = {
       G.fences.push([[-0.97, 0.862], [-0.765, 0.862], [-0.765, 0.826]]); }
     G.cows = []; for (let i = 0; i < 8; i++) G.cows.push({ lx: 0.285 + R() * 0.095, y: 0.797 + R() * 0.022, col: [[44, 36, 32], [86, 56, 40], [214, 208, 196], [60, 48, 40]][R() * 4 | 0], face: R() < 0.5 ? 1 : -1, patch: R() < 0.4 });
     G.bales = [[0.415, 0.808], [0.43, 0.81], [0.515, 0.806], [0.003, 0.837], [-0.74, 0.858]];
+    { const hy = lx => pathY(G.hwy, lx), WEATH = [[112, 96, 78], [96, 84, 70], [128, 112, 88]];                  // the mill district: an office by the gate, long drying and planer sheds, a row of company cottages
+      put('house', 0.3, hy(0.3) + 0.03, 0.03, 0.02, { porch: true, wall: 3, alb: [132, 108, 78], lit: true });
+      put('barn', 0.5, hy(0.5) + 0.028, 0.07, 0.03, { alb: WEATH[0] }); put('barn', 0.585, hy(0.585) + 0.03, 0.062, 0.026, { alb: WEATH[1] }); put('shed', 0.45, hy(0.45) + 0.036, 0.034, 0.014, { alb: WEATH[2] });
+      for (let i = 0; i < 5; i++) { const lx = 0.66 + i * 0.043; put('house', lx, hy(lx) + 0.034 + (i % 2) * 0.006, 0.026, 0.017, { porch: i % 2 === 0, alb: [[120, 98, 72], [104, 112, 98], [138, 120, 92], [112, 84, 66], [128, 130, 120]][i], lit: R() < 0.5, alt: false }); } }
     B.sort((a, b) => a.y - b.y);
     for (const b of B) { if (b.k === 'barn' || b.k === 'shed' || b.k === 'silo' || b.k === 'elevator' || b.k === 'watertower') { b.wins = b.k === 'barn' ? [{ dx: 0, dy: 0.2, on: true }] : []; continue; } const nc = Math.max(1, Math.round(b.w / 0.012)), nr = b.k === 'house' ? 1 : Math.max(1, Math.min(b.k === 'block' ? 3 : 2, Math.round(b.h / 0.018)));
       for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) b.wins.push({ dx: (c + 0.5) / nc - 0.5, dy: (r + 0.55) / nr, on: R() < 0.6 }); }
@@ -2953,11 +2957,12 @@ const East = {
       const nr = Math.max(3, Math.round((o.y1 - o.y0) / 0.0065)), Ro = rngFor('orch' + o.x0 + o.y0);
       for (let r = 0; r < nr; r++) {
         const y = lerp(o.y0, o.y1, r / (nr - 1 || 1)), k = (0.4 + (y - 0.6) * 3.4) * 1.8, spx = 0.014 * k * H;
-        for (let x = X(o.x0); x < X(o.x1); x += spx) {
-          const jx = x + (Ro() - 0.5) * spx * 0.25, yy = y * H + (Ro() - 0.5) * 0.001 * H;
+        for (let x = X(o.x0); x < X(o.x1); x += spx * (0.9 + 0.25 * Ro())) {
+          if (Ro() < 0.1) continue; const jx = x + (Ro() - 0.5) * spx * 0.4, yy = y * H + (Ro() - 0.5) * 0.002 * H + Math.sin(x / H * 3 + r * 0.7) * 0.0016 * H, kv = 0.8 + 0.4 * Ro();       // a missing tree here and there, uneven spacing and size, rows that follow the ground
           c.fillStyle = rgb(shadow, 0.35); c.fillRect(jx - 0.003 * k * H, yy, 0.007 * k * H, 0.0014 * k * H);
           c.fillStyle = rgb(trunk); c.fillRect(jx - 0.0008 * k * H, yy - 0.006 * k * H, 0.0016 * k * H, 0.006 * k * H);
-          c.fillStyle = rgb(cr, 0.85); c.beginPath(); c.arc(jx, yy - 0.0075 * k * H, 0.0038 * k * H, 0, TAU); c.fill();
+          c.strokeStyle = rgb(trunk, 0.85); c.lineWidth = Math.max(0.7, 0.0009 * k * H); c.beginPath(); for (let q = 0; q < 5; q++) { const an = -PI / 2 + (q - 2) * 0.5 + (Ro() - 0.5) * 0.3, l = 0.0058 * k * kv * H; c.moveTo(jx, yy - 0.005 * k * H); c.lineTo(jx + Math.cos(an) * l, yy - 0.005 * k * H + Math.sin(an) * l); } c.stroke();       // bare pruned crown: a fan of forked twigs
+          c.fillStyle = rgb(cr, 0.5); c.beginPath(); c.arc(jx, yy - 0.0085 * k * kv * H, 0.0031 * k * kv * H, 0, TAU); c.fill();
         }
       }
     }
@@ -3091,6 +3096,7 @@ const East = {
       { const sg = this.signOf(b, x, y, w, h); if (sg) { c.fillStyle = rgb(scl(sg[4], 0.55)); c.fillRect(sg[0], sg[1], sg[2], sg[3]); c.fillStyle = rgb(sg[4], 0.8); c.fillRect(sg[0] + sg[2] * 0.12, sg[1] + sg[3] * 0.25, sg[2] * 0.76, sg[3] * 0.5); } }
       if (b.k === 'grange' && !b.bav) { c.fillStyle = rgb(wall); c.fillRect(x - w * 0.1, y - h - 0.018 * H, w * 0.2, 0.018 * H); c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.13, y - h - 0.021 * H, w * 0.26, 0.004 * H); }
       if (b.k === 'gas') { c.fillStyle = rgb(shade([180, 60, 50], [0, 0.9, 0.5])); c.fillRect(x - w * 0.62, y - h - 0.012 * H, w * 1.24, 0.004 * H); c.fillStyle = rgb(dark); c.fillRect(x - w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); c.fillRect(x + w * 0.5, y - h - 0.008 * H, 0.002 * H, h * 0.9); }
+      this.bldgDetail(c, b, x, y, w, h, wall, dark, a);
       if (b.porch && b.k === 'house') { c.fillStyle = rgb(roofSnow); c.fillRect(x - w * 0.56, y - h * 0.44, w * 1.12, 0.003 * H); c.strokeStyle = rgb(dark, 0.9); c.lineWidth = 0.0012 * H; c.beginPath(); for (const o of [-0.5, -0.17, 0.17, 0.5]) { c.moveTo(x + o * w, y - h * 0.42); c.lineTo(x + o * w, y); } c.stroke(); }     // front porch
       c.fillStyle = rgb(scl(wall, 0.35), 0.9);
       for (const wn of b.wins) { c.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - h + wn.dy * h * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H);
@@ -3177,6 +3183,29 @@ const East = {
     c.restore();
   },
 
+  glassRect(b, x, y, w, h) {                                        // a shop's ground-floor display window (under the awning), or null
+    if (!['general', 'hardware', 'diner', 'gas', 'tavern', 'skishop', 'store', 'firehouse'].includes(b.k) || h < 0.016 * H) return null;
+    const top = y - h * 0.5 + 0.0058 * H, bot = y - 0.005 * H; return bot - top < 0.003 * H ? null : [x - w * 0.46, top, w * 0.92, bot - top];
+  },
+  bldgDetail(c, b, x, y, w, h, wall, dark, a) {                      // cached with the building: siding or brickwork, stone footing, eaves, doors, chimneys, shop windows
+    if (b.k === 'silo' || b.k === 'watertower' || b.k === 'elevator') return;
+    const brick = b.brick || ['block', 'firehouse', 'school', 'hardware', 'store'].includes(b.k), res = b.k === 'house' || b.k === 'farmhouse', Rb = mulberry32(Math.round(b.lx * 1e4) ^ 0x5bd1);
+    c.save(); c.beginPath(); c.rect(x - w / 2, y - h, w, h); c.clip(); c.lineWidth = Math.max(0.6, 0.0009 * H);
+    if (brick) { const st = 0.0028 * H; c.strokeStyle = rgb(dark, 0.2); c.beginPath(); for (let yy = y - h + st; yy < y; yy += st) { c.moveTo(x - w / 2, yy); c.lineTo(x + w / 2, yy); } c.stroke();
+      c.strokeStyle = rgb(dark, 0.12); c.beginPath(); for (let yy = y - h, r = 0; yy < y; yy += st, r++) for (let xx = x - w / 2 + (r & 1) * 0.0025 * H; xx < x + w / 2; xx += 0.0052 * H) if (Rb() < 0.5) { c.moveTo(xx, yy); c.lineTo(xx, yy + st); } c.stroke(); }
+    else if (b.k === 'barn') { c.strokeStyle = rgb(dark, 0.22); c.beginPath(); for (let xx = x - w / 2 + 0.004 * H; xx < x + w / 2; xx += 0.004 * H) { c.moveTo(xx, y - h); c.lineTo(xx, y); } c.stroke(); }
+    else { const st = 0.0032 * H; c.strokeStyle = rgb(dark, 0.16); c.beginPath(); for (let yy = y - h + st; yy < y; yy += st) { c.moveTo(x - w / 2, yy); c.lineTo(x + w / 2, yy); } c.stroke(); }          // clapboard
+    c.fillStyle = rgb(mix(wall, [88, 84, 78], 0.65)); c.fillRect(x - w / 2, y - 0.0038 * H, w, 0.0038 * H);       // stone footing
+    c.fillStyle = rgb(dark, 0.4); c.fillRect(x - w / 2, y - h, w, 0.0016 * H);                                      // eave shadow
+    c.restore();
+    if (res) { const dw = 0.0042 * H, dh = Math.min(h * 0.62, 0.0115 * H), dx = x + (b.wall & 1 ? -0.2 : 0.2) * w, col = [[112, 50, 40], [52, 84, 70], [70, 70, 98], [132, 100, 60]][b.wall & 3];
+      c.fillStyle = rgb(shade(col, [0, 0.9, 0.5]), 0.95); c.fillRect(dx - dw / 2, y - dh, dw, dh); c.fillStyle = rgb(mix(wall, [220, 214, 200], 0.4)); c.fillRect(dx - dw * 0.8, y - 0.0016 * H, dw * 1.6, 0.0018 * H);   // door and step
+      if (b.wall % 3 !== 2) { const rh = Math.min(w * (b.alt ? 0.8 : 0.55), 0.03 * H), cx = x - w * 0.28, cy = y - h - rh * 0.42; c.fillStyle = rgb(shade([112, 62, 48], [0, 0.9, 0.5])); c.fillRect(cx - 0.002 * H, cy - 0.0085 * H, 0.004 * H, 0.0085 * H); c.fillStyle = rgb(shade([236, 240, 248], [0, 0.4, 0.9]), 0.95); c.fillRect(cx - 0.0026 * H, cy - 0.0098 * H, 0.0052 * H, 0.0019 * H); } }          // brick chimney with a snow cap
+    const g = this.glassRect(b, x, y, w, h);
+    if (g) { c.fillStyle = rgb(aer(shade([40, 54, 64], [0, 0.9, 0.5]), a), 0.95); c.fillRect(g[0], g[1], g[2], g[3]);
+      c.strokeStyle = rgb(dark, 0.9); c.lineWidth = Math.max(0.7, 0.0011 * H); c.beginPath(); const n = Math.max(2, Math.round(g[2] / (0.011 * H))); for (let i = 0; i <= n; i++) { c.moveTo(g[0] + g[2] * i / n, g[1]); c.lineTo(g[0] + g[2] * i / n, g[1] + g[3]); } c.moveTo(g[0], g[1] + g[3] * 0.3); c.lineTo(g[0] + g[2], g[1] + g[3] * 0.3); c.stroke();
+      c.fillStyle = rgb(shade(b.k === 'tavern' ? [60, 110, 84] : [98, 66, 44], [0, 0.9, 0.5])); c.fillRect(x - w * 0.05, g[1], w * 0.1, g[3]); c.fillStyle = rgb(shade([220, 210, 190], [0, 0.9, 0.5]), 0.25); c.fillRect(g[0], g[1], g[2], g[3] * 0.18); }       // display windows with a recessed door between them
+  },
   signOf(b, x, y, w, h) {                                          // sign boards: [x, y, w, h, colour] for the tavern, motel and ski shop (neon at night)
     return b.k === 'tavern' ? [x - w * 0.32, y - h * 0.9, w * 0.64, 0.0065 * H, [255, 70, 58]] : b.k === 'skishop' ? [x - w * 0.34, y - h - 0.013 * H, w * 0.68, 0.0075 * H, [70, 160, 255]]
       : b.k === 'motel' ? [x + w * 0.6 - 0.008 * H, y - 0.045 * H, 0.016 * H, 0.011 * H, [255, 90, 160]] : null;
@@ -3345,7 +3374,8 @@ const East = {
       for (const b of G.bldgs) {
         if (!b.lit && (b.k === 'house' || b.k === 'farmhouse')) continue; const x = X(b.lx), y = b.y * H + dy, w = b.w * H, ht = b.h * H, flick = 0.85 + 0.15 * Math.sin(t * 0.7 + b.ph), u = b.ph / TAU, res = b.k === 'house' || b.k === 'farmhouse';
         const ws = res ? smooth(16 + u * 2, 16.6 + u * 2, h) * (1 - smooth(20.4 + u * 2.6, 21 + u * 2.6, h)) + smooth(5.2 + u, 5.6 + u, h) * (1 - smooth(7.2 + u, 7.8 + u, h)) : 1;       // each home lights at its own time and quiets at its own time
-        for (const wn of b.wins) { if (!wn.on || ws < 0.02) continue; ctx.fillStyle = `rgba(255,196,118,${(0.7 * night * ws * flick).toFixed(3)})`; ctx.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - ht + wn.dy * ht * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H); }
+        for (const wn of b.wins) { if (!wn.on || ws < 0.02) continue; ctx.fillStyle = `rgba(255,190,112,${(0.5 * night * ws * flick).toFixed(3)})`; ctx.fillRect(x + wn.dx * w * 0.8 - 0.0026 * H, y - ht + wn.dy * ht * 0.8 - 0.003 * H, 0.0052 * H, 0.0062 * H); }
+        { const gl = this.glassRect(b, x, y, w, ht); if (gl && night > 0.02 && !res) { ctx.fillStyle = `rgba(255,188,108,${((b.lit ? 0.3 : 0.14) * night * flick).toFixed(3)})`; ctx.fillRect(gl[0], gl[1], gl[2], gl[3]); } }      // warm shop windows
         { const sg = this.signOf(b, x, y, w, ht); if (sg && night > 0.02) { const fl = b.k === 'tavern' ? (Math.sin(t * 9 + b.ph) > 0.92 ? 0.35 : 1) : 0.9 + 0.1 * Math.sin(t * 2 + b.ph), cx = sg[0] + sg[2] / 2, cy = sg[1] + sg[3] / 2, gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, 0.017 * H);
           gr.addColorStop(0, rgb(sg[4], 0.28 * night * fl)); gr.addColorStop(1, rgb(sg[4], 0)); ctx.fillStyle = gr; ctx.fillRect(cx - 0.017 * H, cy - 0.017 * H, 0.034 * H, 0.034 * H); ctx.fillStyle = rgb(mix(sg[4], [255, 255, 255], 0.3), 0.7 * night * fl); ctx.fillRect(sg[0] + sg[2] * 0.1, sg[1] + sg[3] * 0.2, sg[2] * 0.8, sg[3] * 0.6); } }
         if (b.k === 'diner' || b.k === 'gas') { const g = ctx.createRadialGradient(x, y - ht * 0.6, 0, x, y - ht * 0.6, 0.016 * H); g.addColorStop(0, `rgba(255,${b.k === 'diner' ? 90 : 200},${b.k === 'diner' ? 70 : 120},${(0.2 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.016 * H, y - ht * 0.6 - 0.016 * H, 0.032 * H, 0.032 * H); }
@@ -3359,7 +3389,7 @@ const East = {
       for (const yl of G.yard) { const x = X(yl.lx), y = yl.y * H + dy, g = ctx.createRadialGradient(x, y, 0, x, y, 0.014 * H); g.addColorStop(0, `rgba(255,214,140,${(0.5 * night).toFixed(3)})`); g.addColorStop(0.3, `rgba(255,200,120,${(0.16 * night).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - 0.014 * H, y - 0.014 * H, 0.028 * H, 0.028 * H); }   // dusk-to-dawn yard lights
       G.lamps.forEach((l, li) => { if (li % 2) return;                                                                              // streetlights (every other post is lit): warm bulb, small halo, a pool of light on the road
         const k = 0.8 + (l.y - 0.62) * 3.2, x = X(l.lx) + 0.0055 * k * H, yh = l.y * H - 0.03 * k * H + dy, f = 0.92 + 0.08 * Math.sin(t * 1.7 + l.lx * 40), r = 0.015 * H * k;
-        const g = ctx.createRadialGradient(x, yh, 0, x, yh, r); g.addColorStop(0, `rgba(255,222,160,${(0.55 * night * f).toFixed(3)})`); g.addColorStop(0.25, `rgba(255,200,125,${(0.18 * night * f).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - r, yh - r, r * 2, r * 2);
+        const g = ctx.createRadialGradient(x, yh, 0, x, yh, r); g.addColorStop(0, `rgba(255,222,160,${(0.45 * night * f).toFixed(3)})`); g.addColorStop(0.25, `rgba(255,200,125,${(0.14 * night * f).toFixed(3)})`); g.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = g; ctx.fillRect(x - r, yh - r, r * 2, r * 2);
         ctx.save(); ctx.translate(x, l.y * H - 0.003 * H + dy); ctx.scale(1, 0.3); const gp = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.1); gp.addColorStop(0, `rgba(255,205,135,${(0.24 * night * f).toFixed(3)})`); gp.addColorStop(1, 'rgba(255,190,110,0)'); ctx.fillStyle = gp; ctx.fillRect(-r * 1.1, -r * 1.1, r * 2.2, r * 2.2); ctx.restore(); });
       const m = G.mill, mx = X(m.lx), my = m.y * H + dy;
       { ctx.fillStyle = `rgba(255,200,120,${(0.8 * night).toFixed(3)})`; ctx.fillRect(X(G.depot.lx) - 0.006 * H, G.depot.y * H - 0.009 * H, 0.004 * H, 0.005 * H); ctx.fillRect(X(G.depot.lx) + 0.004 * H, G.depot.y * H - 0.009 * H, 0.004 * H, 0.005 * H); }
