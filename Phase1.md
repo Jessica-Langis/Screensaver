@@ -654,3 +654,6 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 
 ### p1-09a-45
 - Down transition redesigned: the landscape lifts away at full strength while the real cross-section is attached beneath it (no fades, no closed plane, no wipe); see `Phase2.md`. Needs the owner's eyes on the real display.
+
+### p1-09a-46
+East (and shared Cascades `G.cas`) mountain texture (owner request: "more texture"). Painted once into the cached far layer, clipped to the silhouette: fine couloirs with a snow edge from each summit, brighter/darker ridge-spine crests, ragged strata bands, 3200-speck grain. No per-frame cost (cached layer only; rebuild cost not separately timed). Verified: headless stills at dusk and noon, lint 0/0, offline test PASS (headless). Outstanding: owner visual acceptance on the real display.

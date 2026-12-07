@@ -2832,6 +2832,19 @@ const East = {
       const forest = aer(shade([34, 50, 54], [0, 0.6, 0.8]), ca + 0.1);
       c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of cas.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.fillStyle = rgb(fL); c.fill();
       c.save(); c.clip(); c.fillStyle = rgb(fR); for (const pp of cas.faces) { c.beginPath(); pp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill(); }
+      { const Rt = rngFor('castex'), dk = scl(mulc(fL, [0.9, 0.93, 1.04]), 0.62), lt = mix(fR, [255, 255, 255], 0.55), base = 0.6 * H;                         // rock and snow texture, painted once into the cached layer: couloirs down each face, snow fingers beside them, ragged rock bands, sharper ridge crests and a fine grain
+        c.lineCap = 'round'; c.lineJoin = 'round';
+        for (const si of cas.summits) { const [sx, sy] = cas.pts[si], n = 14 + (Rt() * 6 | 0);
+          for (let k = 0; k < n; k++) {                                                                                                  // couloirs and the snow that lies in them, running down and out from the summit
+            const side = Rt() < 0.5 ? -1 : 1, x0 = sx + side * Rt() * 0.07 * H, y0 = sy + (0.02 + Rt() * 0.12) * H, len = (0.07 + Rt() * 0.2) * H, lean = side * (0.1 + Rt() * 0.35), w = (0.0015 + Rt() * 0.003) * H, pts = [];
+            for (let j = 0; j <= 9; j++) { const t = j / 9; pts.push([x0 + lean * len * t + Math.sin(t * 5 + k * 1.7) * 0.0022 * H * (1 + t), y0 + len * t]); }
+            c.strokeStyle = rgb(dk, 0.14 + 0.1 * Rt()); c.lineWidth = w; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke();
+            c.strokeStyle = rgb(lt, 0.07 + 0.09 * Rt()); c.lineWidth = w * 0.6; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0] + side * w * 1.1, q[1]) : c.moveTo(q[0] + side * w * 1.1, q[1])); c.stroke(); }
+        }
+        for (const sp of cas.spines) { c.strokeStyle = rgb(lt, 0.3); c.lineWidth = 0.004 * H; c.beginPath(); sp.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); c.strokeStyle = rgb(dk, 0.2); c.lineWidth = 0.003 * H; c.beginPath(); sp.forEach((q, i) => i ? c.lineTo(q[0] - 0.006 * H, q[1]) : c.moveTo(q[0] - 0.006 * H, q[1])); c.stroke(); }
+        for (let b = 0; b < 9; b++) { const yb = base - (0.06 + b * 0.045 + Rt() * 0.02) * H; c.strokeStyle = rgb(dk, 0.07 + 0.05 * Rt()); c.lineWidth = (0.004 + Rt() * 0.006) * H; c.beginPath();            // strata
+          for (let x = 0; x <= G.LW; x += 0.02 * H) { const y = yb + Math.sin(x / H * 5 + b * 2.1) * 0.012 * H + (Rt() - 0.5) * 0.008 * H; x ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
+        for (let i = 0; i < 3200; i++) { const x = Rt() * G.LW, y = (0.08 + Rt() * 0.5) * H, sz = (0.0016 + Rt() * 0.004) * H; c.fillStyle = Rt() < 0.55 ? rgb(dk, 0.05 + 0.05 * Rt()) : rgb(lt, 0.04 + 0.05 * Rt()); c.fillRect(x, y, sz * (1 + 2 * Rt()), sz); } }
       const g0 = c.createLinearGradient(0, 0.44 * H, 0, G.yW); g0.addColorStop(0, rgb(forest, 0)); g0.addColorStop(0.55, rgb(forest, 0.55)); g0.addColorStop(1, rgb(mix(forest, L.haze, 0.5), 0.95));
       c.fillStyle = g0; c.fillRect(0, 0.44 * H, G.LW, G.yW - 0.44 * H + 10); c.restore(); }
     c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of f.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath();
