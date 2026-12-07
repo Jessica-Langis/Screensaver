@@ -392,3 +392,15 @@ General exceptions: no predators exist so predator avoidance is limited to rapto
 
 ### p1-09a-46 — East mountain texture (owner request)
 See Phase1.md p1-09a-46. Cached-layer only; no wildlife/scope change.
+
+### p1-09a-47 — Down visual pass (owner reference board)
+See Phase1.md p1-09a-47. Existing species/habitats only; remaining: bear cave, marmot/squirrel chambers not re-checked; rendering of fur/proportions unchanged.
+
+### p1-09a-48 — North visual overhaul
+See Phase1.md p1-09a-48. Visual only; no wildlife or system changes.
+
+### p1-09a-49 — Up sky simplification, North mountain refinement, East mountains (partial)
+See Phase1.md p1-09a-49. Visual/performance only; no wildlife changes. East town/layout items listed there remain unfinished.
+
+### p1-09a-50 — East overhaul, second pass (vegetation, terrain lines, rail, foreground)
+See Phase1.md p1-09a-50; architecture/layout/mill/lighting items remain unfinished.
