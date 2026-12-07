@@ -138,7 +138,7 @@ function hash1(i, seed) { let h = Math.imul((i | 0) ^ Math.imul(seed, 0x9E3779B1
 function noise1(x, seed = 0) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(hash1(i, seed), hash1(i + 1, seed), u); }
 function noise2(x, y, seed = 0) { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), a = hash1(i + j * 7919, seed), b = hash1(i + 1 + j * 7919, seed), c = hash1(i + (j + 1) * 7919, seed), d = hash1(i + 1 + (j + 1) * 7919, seed); return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; }
 function fbm2(x, y, seed = 0, oct = 3) { let s = 0, a = 0.5, f = 1, n = 0; for (let o = 0; o < oct; o++) { s += a * noise2(x * f, y * f, seed + o * 53); n += a; a *= 0.5; f *= 2.07; } return s / n; }
-function mountainTex(G, src) {                                                     // North's range as sculpted relief, built once per size: a warped, ridged height field lit from the left gives lit and shaded faces; steep, low ground sheds its snow as rock. Three small alpha masks, tinted and scaled up at paint time
+function mountainTex(G, src, rb = 0) {                                                     // North's range as sculpted relief, built once per size: a warped, ridged height field lit from the left gives lit and shaded faces; steep, low ground sheds its snow as rock. Three small alpha masks, tinted and scaled up at paint time
   const s = Math.max(4, Math.round(H / 240)), pts = (src || G.far).pts, top = Math.floor(Math.min(...pts.map(q => q[1])) / s) * s, bot = Math.ceil(0.62 * H / s) * s, tw = Math.ceil(G.LW / s), th = Math.max(1, (bot - top) / s);
   const cvs = [0, 1, 2, 3].map(() => mk(tw, th)), cx = cvs.map(q => q.getContext('2d')), im = cx.slice(0, 3).map(q => q.createImageData(tw, th)), A = im.map(q => q.data);
   const yAt = x => pts[clamp(Math.round((x + G.step) / G.step), 0, pts.length - 1)][1];
@@ -146,7 +146,7 @@ function mountainTex(G, src) {                                                  
     for (let i = 0; i < tw; i++) { const x = (i + 0.5) * s, ys = yAt(x); if (y < ys) continue;
       const u = x / H, v = y / H, d = (y - ys) / H, w1 = noise2(u * 2.1 + 3, v * 2.1, 5) - 0.5;
       const hf = du => { const a = fbm2((u + du) * 4.8 + v * 1.7 + w1 * 2.0, v * 2.8 - w1 * 1.3, 17, 4); return 0.6 * a + 0.4 * (1 - Math.abs(2 * a - 1)); };
-      const sr = clamp((hf(0.009) - hf(-0.009)) * 12, -1, 1), sl = sr, val = 0.5 * fbm2(u * 2.4 + 9, v * 3.2, 23, 4) + 0.7 * clamp(d / 0.3) + 0.35 * Math.abs(sl) - 0.2, rk = smooth(0.46, 0.64, val), k = (j * tw + i) * 4 + 3;
+      const sr = clamp((hf(0.009) - hf(-0.009)) * 12, -1, 1), sl = sr, val = 0.5 * fbm2(u * 2.4 + 9, v * (rb ? 1.3 : 3.2), 23, 4) + 0.7 * clamp(d / 0.3) + 0.35 * Math.abs(sl) - 0.2 + rb, rk = smooth(0.46, 0.64, val), k = (j * tw + i) * 4 + 3;
       A[0][k] = rk * 235; A[1][k] = sl < 0 ? -sl * 190 : 0; A[2][k] = sl > 0 ? sl * 200 * (1 - 0.6 * rk) : 0; } }
   for (let q = 0; q < 3; q++) cx[q].putImageData(im[q], 0, 0);
   return { s, top, tw, th, m: cvs.slice(0, 3), tmp: cvs[3], tc: cx[3] };
@@ -2386,29 +2386,9 @@ const West = {
     c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.fillStyle = rgb(lit); c.fill();
     c.save(); c.clip();
     { const top = Math.min(...pts.map(p => p[1])), vg = c.createLinearGradient(0, top, 0, G.yW); vg.addColorStop(0, rgb(mix(lit, [255, 255, 255], 0.18), 0.35)); vg.addColorStop(0.55, rgb(sh, 0)); vg.addColorStop(1, rgb(sh, 0.3)); c.fillStyle = vg; c.fillRect(0, top, G.LW, G.yW - top); }       // lighter high on the range, deeper rock toward the foot
-    for (let k = 0, Rr = mulberry32(5); k < 70; k++) {                 // ribs and buttresses: tapered diagonal wedges off the crest, shaded on the sunless flank and lit on the other, fading into the face
-      const i = 3 + Math.floor(Rr() * (n - 8)), [x0, y0] = pts[i], sl = pts[Math.min(n - 1, i + 3)][1] - pts[Math.max(0, i - 3)][1], dir = sl > 0 ? 1 : -1, len = (0.12 + Rr() * 0.2) * H, ex = x0 + dir * len * (0.2 + Rr() * 0.5), ey = y0 + len, w = len * (0.12 + Rr() * 0.16);
-      if (y0 > 0.5 * H) continue;
-      c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(lerp(x0, ex, 0.4), lerp(y0, ey, 0.5), ex - w * 0.5, ey); c.lineTo(ex + w * 0.5, ey); c.quadraticCurveTo(lerp(x0, ex, 0.55) + dir * w * 0.2, lerp(y0, ey, 0.45), x0, y0); c.closePath();
-      const wg = c.createLinearGradient(x0, y0, ex, ey), wc = dir > 0 ? sh : snowL; wg.addColorStop(0, rgb(wc, dir > 0 ? 0.3 : 0.26)); wg.addColorStop(1, rgb(wc, 0)); c.fillStyle = wg; c.fill();
-    }
-    {                                                                                          // snow: one mantle that follows the crest, thick on gentle ground and thin on steep rock, in unbroken runs lit or shaded with the slope
-      const av = (arr, i, r) => { let a = 0, k = 0; for (let q = Math.max(0, i - r); q <= Math.min(n - 1, i + r); q++) { a += arr[q]; k++; } return a / k; }, ys = pts.map(p => p[1]);
-      const sy = ys.map((_, i) => av(ys, i, 3)), sl = sy.map((_, i) => { const a = Math.max(0, i - 4), b = Math.min(n - 1, i + 4); return (sy[b] - sy[a]) / ((pts[b][0] - pts[a][0]) || 1); });
-      const th0 = sl.map((v, i) => sy[i] > 0.5 * H ? 0 : (0.008 + 0.06 * (1 - smooth(0.35, 1.5, Math.abs(v))) * (0.6 + 0.8 * noise1(i * 0.04, 13))) * H), th = th0.map((_, i) => av(th0, i, 8));
-      const mantle = (a, b, col, al, taper) => { if (b - a < 2) return; const wgt = k => taper ? smooth(0, 7, k - a) * smooth(0, 7, b - k) : 1;
-        const g = c.createLinearGradient(0, Math.min(...sy.slice(a, b + 1)), 0, Math.max(...sy.slice(a, b + 1).map((y, k) => y + th[a + k])) + 1); g.addColorStop(0, rgb(col, al)); g.addColorStop(0.65, rgb(col, al * 0.92)); g.addColorStop(1, rgb(col, 0));
-        c.fillStyle = g; c.beginPath(); c.moveTo(pts[a][0], pts[a][1]); for (let k = a; k <= b; k++) c.lineTo(pts[k][0], pts[k][1]); for (let k = b; k >= a; k--) c.lineTo(pts[k][0], sy[k] + th[k] * wgt(k) * (0.7 + 0.5 * noise1(k * 0.11, 17))); c.closePath(); c.fill(); };
-      mantle(0, n - 1, snowL, 0.97, false);                                                  // the lit mantle along the whole crest
-      let i0 = 0, sgn = sl[0] > 0 ? 1 : -1;
-      for (let i = 1; i < n; i++) { const d = sl[i] > 0.04 ? 1 : sl[i] < -0.04 ? -1 : sgn; if (d !== sgn || i === n - 1) { if (sgn > 0) mantle(i0, i, snowS, 0.8, true); i0 = i - 1; sgn = d; } }       // shaded where the ground faces away, fading out at each end (no vertical edges)
-    }
-    for (let k = 0; k < 26; k++) {                                  // snow-filled gullies running down the faces
-      const i = 4 + Math.floor(R() * (n - 8)), [sx, sy] = pts[i]; if (sy > 0.5 * H) continue;
-      const len = (0.025 + R() * 0.045) * H, w0 = (0.003 + R() * 0.004) * H, bend = (R() - 0.5) * 0.03 * H, Lp = [], Rp = [], right = pts[Math.min(n - 1, i + 3)][1] > sy;
-      for (let j = 0; j <= 8; j++) { const t = j / 8, x = sx + bend * Math.sin(t * PI) + t * 0.01 * H, y = sy + 0.008 * H + len * t, w = w0 * Math.sin(Math.min(1, t * 3 + 0.15) * PI / 2) * (1 - t * 0.5); Lp.push([x - w, y]); Rp.unshift([x + w, y]); }
-      poly(Lp.concat(Rp), right ? snowS : snowL, 0.55);
-    }
+    { const bright = relLum(snowL) > relLum(snowS) ? snowL : snowS;                                  // North's sculpted relief: irregular snowfields, exposed granite, lit and shaded faces
+      c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.fillStyle = rgb(mix(snowL, snowS, 0.5)); c.fill();
+      paintRelief(c, G.farTexW || (G.farTexW = mountainTex(G, f, 0.12)), mix(snowL, snowS, 0.5), bright, aer(shade([62, 66, 78], [0, 0.6, 0.8], true), a * 0.9 + 0.05)); }
     const gr = c.createLinearGradient(0, 0.5 * H, 0, G.yW);          // forest and haze at the foot of the range
     gr.addColorStop(0, rgb(forest, 0)); gr.addColorStop(0.5, rgb(forest, 0.6)); gr.addColorStop(1, rgb(mix(forest, L.haze, 0.45), 0.95));
     c.fillStyle = gr; c.fillRect(0, 0.5 * H, G.LW, G.yW - 0.5 * H + 10);
@@ -2496,6 +2476,7 @@ const West = {
     for (let i = 0; i < 5; i++) {                                    // roots: flaring out of the trunk foot and diving into the snow
       const side = i % 2 ? 1 : -1, reach = tw * (0.8 + R() * 1.1), by = base - tw * 0.1;
       m.strokeStyle = rgb(barkD); m.lineCap = 'round'; m.lineWidth = tw * (0.2 + R() * 0.1); m.beginPath(); m.moveTo(x + side * tw * 0.2 * (i > 1 ? 0.5 : 1), by - tw * 0.8); m.quadraticCurveTo(x + side * reach * 0.5, by - tw * 0.25, x + side * reach * (i < 2 ? 1 : 0.7) , by + tw * 0.15); m.stroke();
+      m.save(); m.translate(0, -tw * 0.1); m.strokeStyle = rgb(snow, 0.85); m.lineWidth = tw * 0.1; m.stroke(); m.restore();     // snow lying along the top of each root
     }
     m.fillStyle = rgb(bark); body(); m.fill();
     m.save(); body(); m.clip();
@@ -2503,9 +2484,11 @@ const West = {
     if (pine) { for (let i = 0; i < 260; i++) { const u = R() * 0.95, rel = (R() - 0.5) * 1.8, px = xc(u) + rel * wd(u), py = base - u * h, l = tw * (0.14 + R() * 0.2);        // jigsaw plates and their seams
         m.strokeStyle = rgb(barkD, 0.55); m.lineWidth = Math.max(1, tw * 0.018); m.beginPath(); m.moveTo(px, py); m.lineTo(px + (R() - 0.5) * tw * 0.06, py - l); m.stroke();
         if (R() < 0.4) { m.fillStyle = rgb(barkL, 0.3); m.beginPath(); m.ellipse(px, py - l * 0.5, tw * 0.05, l * 0.5, 0, 0, TAU); m.fill(); } } }
-    else { for (let i = 0; i < 70; i++) { const rel = (R() - 0.5) * 1.9, u0 = R() * 0.5; m.strokeStyle = rgb(R() < 0.7 ? barkD : barkL, 0.5); m.lineWidth = Math.max(1, tw * 0.02); m.beginPath();   // long furrows
+    else { for (let i = 0; i < 130; i++) { const rel = (R() - 0.5) * 1.9, u0 = R() * 0.5; m.strokeStyle = rgb(R() < 0.7 ? barkD : barkL, 0.5); m.lineWidth = Math.max(1, tw * 0.02); m.beginPath();   // long furrows
         for (let k = 0; k <= 8; k++) { const u = u0 + k * 0.06; (k ? m.lineTo : m.moveTo).call(m, xc(u) + rel * wd(u) + Math.sin(k * 1.7 + i) * tw * 0.015, base - u * h); } m.stroke(); } }
     for (let i = 0; i < 9; i++) { const u = 0.05 + R() * 0.8; m.fillStyle = rgb(snow, 0.85); m.beginPath(); m.ellipse(xc(u) + wd(u) * 0.8, base - u * h, tw * 0.05, h * (0.01 + R() * 0.03), 0, 0, TAU); m.fill(); }   // snow plastered on the windward side
+    for (let i = 0; i < 14; i++) { const u = 0.03 + R() * 0.5, rel = (R() - 0.5) * 1.5; m.fillStyle = rgb(shade([112, 128, 92], [0, 0.6, 0.6]), 0.35); m.beginPath(); m.ellipse(xc(u) + rel * wd(u), base - u * h, tw * (0.03 + 0.05 * R()), h * (0.01 + 0.02 * R()), 0, 0, TAU); m.fill(); }       // lichen and moss on the shaded bark
+    for (let i = 0; i < 4; i++) { const u = 0.04 + R() * 0.3, rel = (R() - 0.5) * 1.2; m.fillStyle = rgb(barkD, 0.8); m.beginPath(); m.ellipse(xc(u) + rel * wd(u), base - u * h, tw * 0.04, tw * 0.06, 0, 0, TAU); m.fill(); }       // knots
     m.restore();
     m.fillStyle = rgb(snow); m.beginPath(); m.ellipse(x - tw * 0.1, base + tw * 0.12, tw * 1.35, tw * 0.22, 0, PI, TAU); m.fill();          // drift around the foot
     const clump = (cx0, cy0, sz) => { for (let k = 0; k < 6; k++) { m.fillStyle = rgb(needle); m.beginPath(); m.ellipse(cx0 + (R() - 0.5) * sz * 1.5, cy0 + (R() - 0.5) * sz * 0.5, sz * (0.4 + R() * 0.3), sz * 0.22, 0, 0, TAU); m.fill(); }
@@ -2518,6 +2501,9 @@ const West = {
       boughMass(m, (xc(u) + bx) / 2 + side * rw * 0.2, by + (pine ? -h * 0.02 : h * 0.022), rw, rh, R, needle, needleL, snow, sunS, 0.3 + R() * 0.6);
       boughMass(m, xc(u) + side * reach * 0.22, by + h * 0.012, rw * 0.75, rh * 0.85, R, needle, needleL, snow, sunS, 0.3 + R() * 0.5);
       boughMass(m, xc(u) - side * reach * 0.12, by + h * 0.006, rw * 0.6, rh * 0.8, R, needle, needleL, snow, sunS, 0.3 + R() * 0.5);          // fill on the far side and at the trunk so the crown is solid
+      m.lineCap = 'round'; for (let q = 1; q <= 8; q++) { const tt = q / 9, px = lerp(xc(u), bx, tt), py = by + (pine ? -h * 0.02 : h * 0.03) * tt, n2 = 3 + (R() * 3 | 0);                  // drooping sprays of needles along the limb: the branch structure shows through the foliage
+        m.strokeStyle = rgb(R() < 0.5 ? needle : scl(needle, 0.7), 0.9); m.lineWidth = Math.max(1, w * 0.004); for (let k = 0; k < n2; k++) { const a2 = PI / 2 + (R() - 0.5) * 1.4 + side * 0.4, l2 = (0.018 + R() * 0.03) * h * (1 - tt * 0.4); m.beginPath(); m.moveTo(px, py); m.quadraticCurveTo(px + Math.cos(a2) * l2 * 0.6, py + Math.sin(a2) * l2 * 0.5, px + Math.cos(a2) * l2, py + Math.sin(a2) * l2); m.stroke(); }
+        if (R() < 0.35 + 0.3 * (1 - u)) { m.fillStyle = rgb(snow, 0.9); m.beginPath(); m.ellipse(px, py - h * 0.004, w * (0.012 + 0.02 * R()), h * 0.004, 0, 0, TAU); m.fill(); } }       // snow only on some limbs, in irregular patches
     }
     boughMass(m, xc(0.97), base - 0.97 * h, w * 0.14, w * 0.08, R, needle, needleL, snow, sunS, 0.5); boughMass(m, xc(0.93), base - 0.92 * h, w * 0.2, w * 0.1, R, needle, needleL, snow, sunS, 0.5); boughMass(m, xc(0.985), base - 0.99 * h, w * 0.08, w * 0.07, R, needle, needleL, snow, sunS, 0.4);
     return { c, ax: x, ay: base };
@@ -2536,7 +2522,7 @@ const West = {
       let chuteGap = 0;
       for (const ro of (i >= 2 ? [0, 0.012, 0.025, 0.04] : [0])) for (let x = 0; x <= G.LW; x += st * (0.8 + R() * 0.5) * (1 + ro * 12)) {      // the nearer ridges carry rows of trees down their slopes
         const lx = (x - G.LW / 2) / H, y0 = yAt(x) + 0.002 * H + ro * H;
-        if (ro === 0 && noise1(lx * 3.1 + i * 5, 55) < 0.16 && chuteGap-- <= 0) {   // a snow chute: one tapered streak, then a gap of ordinary trees (skipping the gap left a bare treeless stretch with lone streaks)
+        if (ro === 0 && noise1(lx * 3.1 + i * 5, 55) < 0.0 && chuteGap-- <= 0) {   // a snow chute: one tapered streak, then a gap of ordinary trees (skipping the gap left a bare treeless stretch with lone streaks)
           chuteGap = 7 + Math.floor(R() * 8); const w = st * (1.1 + 1.2 * R()), len = 0.05 * H * sc * (0.55 + 0.7 * R());
           const dr = (R() - 0.5) * w * 1.2, cg = c.createLinearGradient(0, y0, 0, y0 + len); cg.addColorStop(0, rgb(snow, 0.55)); cg.addColorStop(0.6, rgb(snow, 0.22)); cg.addColorStop(1, rgb(snow, 0)); c.fillStyle = cg; c.beginPath(); c.moveTo(x - w * 0.36, y0 - 0.002 * H); c.quadraticCurveTo(x - w * 0.3 + dr * 0.5, y0 + len * 0.5, x + dr, y0 + len); c.quadraticCurveTo(x + w * 0.3 + dr * 0.5, y0 + len * 0.5, x + w * 0.36, y0 - 0.002 * H); c.closePath(); c.fill(); continue; }
         if (R() > 0.45 + 0.55 * noise1(lx * 6 + i * 13, 41)) continue;
@@ -2544,6 +2530,7 @@ const West = {
         if (larchy && r < 0.7) { c.strokeStyle = rgb(pale, 0.8); c.lineWidth = Math.max(1, th * 0.07); c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 - th); for (let k = 1; k < 4; k++) { c.moveTo(x, y0 - th * k * 0.25); c.lineTo(x + (k % 2 ? 1 : -1) * tw2 * 1.1, y0 - th * k * 0.25 - th * 0.08); } c.stroke(); }   // bare larch
         else { c.fillStyle = rgb(R() < 0.5 ? dk : forest); const wb = tw2 * (1.15 + R() * 0.5); for (let k = 0; k < 2; k++) { const yb = y0 - th * 0.38 * k, ht = th * (k ? 0.66 : 0.7), ww = wb * (k ? 0.62 : 1); c.beginPath(); c.moveTo(x - ww, yb); c.quadraticCurveTo(x - ww * 0.5, yb - ht * 0.5, x + (R() - 0.5) * tw2 * 0.2, yb - ht); c.quadraticCurveTo(x + ww * 0.5, yb - ht * 0.5, x + ww, yb); c.quadraticCurveTo(x, yb + ht * 0.08, x - ww, yb); c.closePath(); c.fill(); } }
       }
+      for (let q = 0; q < 6; q++) { const x = G.LW * (q + R()) / 6, y = top + (m.y1 - top) * (0.35 + 0.35 * R()), rr = (0.2 + 0.12 * R()) * H, g = c.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, rgb(L.haze, (0.16 - i * 0.03) * (0.5 + L.hazeAmt))); g.addColorStop(1, rgb(L.haze, 0)); c.save(); c.translate(0, y); c.scale(1, 0.16); c.translate(0, -y); c.fillStyle = g; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); c.restore(); }       // valley mist lying between the ridges
     });
   },
 
@@ -2557,7 +2544,6 @@ const West = {
       c.fillStyle = rgb(shadow, 0.5); c.beginPath(); c.ellipse(x + v.h * H * 0.32, y + 0.002 * H, v.h * H * 0.38, 0.004 * H, 0, 0, TAU); c.fill(); }                                         // long shadows lie away from the low sun
     c.fillStyle = rgb(shadow, 0.28); for (const d of lw.drifts) { c.beginPath(); c.ellipse(X(d.lx), d.y * H, d.rx * H, 0.008 * H, 0, 0, TAU); c.fill(); }
     for (const lg of lw.logs) { const x = X(lg.lx), y = lg.y * H, l = lg.len * H; c.save(); c.translate(x, y); c.rotate(lg.an); c.fillStyle = rgb(floor); c.fillRect(-l / 2, -0.004 * H, l, 0.006 * H); c.fillStyle = rgb(snow); c.fillRect(-l / 2, -0.0055 * H, l, 0.0025 * H); c.restore(); }
-    { const tp = lw.trail; ribbonFill(c, X, tp, p => 0.004 + (p[1] - 0.76) * 0.06, rgb(shadow, 0.45)); ribbonFill(c, X, tp, p => 0.0028 + (p[1] - 0.76) * 0.042, rgb(mix(snow, shadow, 0.3))); }   // the trail: a packed ribbon that winds away
     c.restore();
     c.strokeStyle = rgb(snow, 0.5 * groundCover().snow); c.lineWidth = 0.0035 * H; c.lineJoin = 'round';                          // frost along the ridge of the slope
     c.beginPath(); for (let x = 0; x <= G.LW; x += G.step * 2) { const y = lw.gE((x - G.LW / 2) / H) * H; x ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke();
@@ -2571,9 +2557,6 @@ const West = {
     c.save(); c.clip(); const R = rngFor('westfore');
     c.fillStyle = rgb(shadow, 0.3); for (let i = 0; i < 11; i++) { const lx = -1.15 + i * 0.23 + R() * 0.1; c.beginPath(); c.ellipse(X(lx), (0.945 + R() * 0.08) * H, (0.08 + R() * 0.1) * H, 0.011 * H, 0, 0, TAU); c.fill(); }   // drift hollows
     c.strokeStyle = rgb(mix(snow, [255, 255, 255], 0.3), 0.5); c.lineWidth = 0.0015 * H; for (let i = 0; i < 26; i++) { const lx = -1.2 + R() * 2.4, y = (0.95 + R() * 0.1) * H, l = (0.03 + R() * 0.05) * H; c.beginPath(); c.moveTo(X(lx), y); c.quadraticCurveTo(X(lx) + l * 0.5, y - 0.003 * H, X(lx) + l, y); c.stroke(); }   // wind ripples
-    const tp = smoothPath([[0.2, 0.93], [0.15, 0.965], [0.22, 1.0], [0.1, 1.03], [-0.05, 1.075]], 8);                           // the trail, climbing out from behind the bank and winding to the viewer
-    ribbonFill(c, X, tp, p => 0.016 + (p[1] - 0.93) * 0.4, rgb(shadow, 0.4)); ribbonFill(c, X, tp, p => 0.011 + (p[1] - 0.93) * 0.3, rgb(mix(snow, shadow, 0.32)));
-    if (S.tracks > 0.03) { c.fillStyle = rgb(mix(shadow, [30, 50, 80], 0.25), 0.7 * S.tracks); for (let i = 1; i < tp.length - 1; i += 2) { const p = tp[i], o = (i % 4 ? 0.004 : -0.004); c.beginPath(); c.ellipse(X(p[0] + o), (p[1] + o) * H, 0.0045 * H * (0.6 + p[1] - 0.9), 0.0026 * H, 0, 0, TAU); c.fill(); } }
     c.restore();
     const boulder = (lx, y, s, seed) => {                           // granite, faceted: lit left, shaded right, snow cap, buried in drift
       const Rb = mulberry32(seed), x = X(lx), yy = y * H, r = s * H, pts = []; for (let i = 0; i < 10; i++) { const a2 = PI + i / 9 * PI, k = 0.85 + 0.3 * Rb(); pts.push([x + Math.cos(a2) * r * 1.25 * k, yy + Math.sin(a2) * r * 0.95 * k]); }
@@ -2582,8 +2565,22 @@ const West = {
       c.fillStyle = rgb(sh, 0.85); c.beginPath(); c.moveTo(pts[4][0], pts[4][1] - r * 0.1); c.lineTo(pts[6][0], pts[6][1]); c.lineTo(pts[9][0], pts[9][1]); c.lineTo(x + r * 1.3, yy + r * 0.2); c.lineTo(x + r * 0.1, yy + r * 0.2); c.closePath(); c.fill();
       c.strokeStyle = rgb(scl(sh, 0.7), 0.7); c.lineWidth = 0.0016 * H; c.beginPath(); c.moveTo(pts[3][0], pts[3][1]); c.lineTo(x + r * 0.1, yy - r * 0.2); c.lineTo(pts[7][0], pts[7][1] + r * 0.2); c.stroke();
       c.fillStyle = rgb(snow); c.beginPath(); c.moveTo(pts[1][0], pts[1][1] + r * 0.18); for (const q of pts.slice(1, 8)) c.lineTo(q[0], q[1] - r * 0.02); c.lineTo(pts[8][0], pts[8][1] + r * 0.22); c.closePath(); c.fill();
-      c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(x - r * 0.2, yy + r * 0.12, r * 1.5, r * 0.28, 0, PI, TAU); c.fill(); c.fillStyle = rgb(shadow, 0.35); c.beginPath(); c.ellipse(x + r * 0.9, yy + r * 0.2, r * 1.3, r * 0.12, 0, 0, TAU); c.fill(); };
-    boulder(0.56, 1.0, 0.085, 71); boulder(-0.34, 1.035, 0.048, 73); boulder(0.9, 0.985, 0.045, 79);
+      c.fillStyle = rgb(snow); c.beginPath(); c.ellipse(x - r * 0.2, yy + r * 0.12, r * 1.5, r * 0.28, 0, PI, TAU); c.fill(); c.fillStyle = rgb(shadow, 0.35); c.beginPath(); c.ellipse(x + r * 0.9, yy + r * 0.2, r * 1.3, r * 0.12, 0, 0, TAU); c.fill();
+      c.fillStyle = rgb(shade([66, 88, 54], [0, 0.7, 0.6]), 0.6); for (let i = 0; i < 7; i++) { const a2 = PI + (0.5 + Rb() * 8) / 9 * PI, k = 0.8 + 0.2 * Rb(); c.beginPath(); c.ellipse(x + Math.cos(a2) * r * 1.15 * k, yy + Math.sin(a2) * r * 0.8 * k + r * 0.15, r * (0.12 + 0.2 * Rb()), r * (0.06 + 0.1 * Rb()), 0, 0, TAU); c.fill(); }
+      c.fillStyle = rgb(snow, 0.95); for (let i = 0; i < 4; i++) { c.beginPath(); c.ellipse(x + (Rb() - 0.5) * r * 1.9, yy - r * (0.15 + Rb() * 0.55), r * (0.14 + 0.2 * Rb()), r * 0.07, 0, PI, TAU); c.fill(); } };           // moss in the cracks and on the sheltered flanks, snow lodged on the ledges
+    boulder(0.56, 1.0, 0.085, 71); boulder(-0.34, 1.035, 0.048, 73); boulder(0.9, 0.985, 0.045, 79); boulder(-0.97, 1.02, 0.07, 83); boulder(-0.62, 0.99, 0.032, 85);
+    { const Rl = rngFor('westlife'), dry = shade([150, 120, 84], [0, 0.7, 0.6]), dryD = shade([104, 80, 56], [0, 0.7, 0.5]), red = shade([128, 62, 50], [0, 0.7, 0.5]), root = shade([70, 54, 44], [0, 0.8, 0.5]), rootL = shade([120, 96, 70], [-0.3, 0.7, 0.6]); c.lineCap = 'round';
+      for (const sd of [-1, 1]) { const x0 = X(sd * 0.98), y0 = fy(sd * 0.98) * H + 0.03 * H;                       // exposed roots gripping the ground at the foot of the framing trees
+        for (let q = 0; q < 5; q++) { const a = (sd < 0 ? 0 : PI) + sd * (0.1 + q * 0.28) * (Rl() < 0.5 ? 1 : -0.4), l = (0.05 + Rl() * 0.08) * H; c.strokeStyle = rgb(root); c.lineWidth = (0.007 - q * 0.0009) * H; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(x0 + Math.cos(a) * l * 0.5, y0 + Math.sin(a) * l * 0.25 + 0.01 * H, x0 + Math.cos(a) * l, y0 + 0.012 * H + Math.sin(a) * l * 0.1); c.stroke(); c.strokeStyle = rgb(rootL, 0.4); c.lineWidth = 0.0016 * H; c.stroke(); c.save(); c.translate(0, -0.0024 * H); c.strokeStyle = rgb(snow, 0.85); c.lineWidth = 0.0028 * H; c.stroke(); c.restore(); } }
+      for (let i = 0; i < 46; i++) { const side = Rl() < 0.5 ? -1 : 1, lx = side * (0.5 + Rl() * 0.7), x = X(lx), y = (fy(lx) + 0.012 + Rl() * 0.05) * H, k = Rl();     // shrubs, grasses and forest litter, kept to the margins so the middle stays open
+        if (k < 0.3) { c.strokeStyle = rgb(Rl() < 0.5 ? red : dryD, 0.95); c.lineWidth = 0.002 * H; for (let q = 0; q < 9; q++) { const a = -PI / 2 + (Rl() - 0.5) * 1.8, l = (0.016 + Rl() * 0.03) * H; c.beginPath(); c.moveTo(x + (Rl() - 0.5) * 0.008 * H, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); } }
+        else if (k < 0.65) { c.strokeStyle = rgb(Rl() < 0.3 ? dryD : dry, 0.9); c.lineWidth = 0.0018 * H; for (let q = 0; q < 6; q++) { const dx = (q - 2.5) * 0.0028 * H, h = (0.012 + Rl() * 0.02) * H; c.beginPath(); c.moveTo(x + dx, y); c.quadraticCurveTo(x + dx + (Rl() - 0.5) * 0.006 * H, y - h * 0.6, x + dx * 2, y - h); c.stroke(); } }
+        else if (k < 0.85) { c.strokeStyle = rgb(root); c.lineWidth = 0.0025 * H; for (let q = 0; q < 3; q++) { const a = (Rl() - 0.5) * 1.2, l = (0.015 + Rl() * 0.03) * H; c.beginPath(); c.moveTo(x, y + q * 0.002 * H); c.lineTo(x + Math.cos(a) * l, y + q * 0.002 * H + Math.sin(a) * l * 0.3); c.stroke(); } }
+        else { c.fillStyle = rgb(shade([86, 62, 44], [0, 0.8, 0.5])); c.beginPath(); c.ellipse(x, y, 0.004 * H, 0.0028 * H, Rl(), 0, TAU); c.fill(); } }       // cones
+      { const lx0 = 0.78, x = X(lx0), y = (fy(lx0) + 0.05) * H, l = 0.22 * H, r = 0.012 * H, bark = shade([66, 52, 44], [0, 0.8, 0.5]); c.save(); c.translate(x, y); c.rotate(-0.1);           // a second fallen trunk with a snapped branch
+        c.fillStyle = rgb(bark); c.beginPath(); c.moveTo(0, -r); c.lineTo(l, -r * 0.7); c.lineTo(l, r * 0.7); c.lineTo(0, r); c.closePath(); c.fill(); c.strokeStyle = rgb(bark); c.lineWidth = 0.004 * H; c.beginPath(); c.moveTo(l * 0.4, -r * 0.8); c.lineTo(l * 0.5, -r * 3); c.moveTo(l * 0.7, -r * 0.6); c.lineTo(l * 0.8, -r * 2.2); c.stroke();
+        c.fillStyle = rgb(snow); for (let q = 0; q < 5; q++) { const u = 0.08 + q * 0.19 + Rl() * 0.05; c.beginPath(); c.ellipse(l * u, -r * (0.95 - 0.1 * q * 0.3), l * (0.06 + 0.08 * Rl()), r * (0.22 + 0.2 * Rl()), 0, PI, TAU); c.fill(); }       // irregular snow along the trunk, the broken limbs capped
+        c.fillStyle = rgb(snow, 0.9); c.beginPath(); c.ellipse(l * 0.5, -r * 3.05, r * 0.5, r * 0.25, 0, PI, TAU); c.fill(); c.restore(); } }
     { const lx0 = -0.8, y0 = 0.985, l = 0.3 * H, x = X(lx0), y = y0 * H, bark = shade([66, 52, 44], [0, 0.8, 0.5]), barkL = shade([112, 90, 68], [-0.3, 0.7, 0.6]), r = 0.017 * H;      // a fallen log, half sunk in the snow
       c.save(); c.translate(x, y); c.rotate(0.05); c.fillStyle = rgb(shadow, 0.4); c.beginPath(); c.ellipse(l / 2, r * 0.9, l * 0.56, r * 0.35, 0, 0, TAU); c.fill();
       c.fillStyle = rgb(bark); c.beginPath(); c.moveTo(0, -r); c.lineTo(l, -r * 0.75); c.lineTo(l, r * 0.75); c.lineTo(0, r); c.closePath(); c.fill(); c.fillStyle = rgb(barkL, 0.35); c.fillRect(0, -r * 0.9, l, r * 0.3);
@@ -2593,6 +2590,10 @@ const West = {
   },
 
   paint_far(c) {
+    { const G = this.G, bk = G.back || (G.back = { pts: (() => { const out = []; for (let px = -G.step; px <= G.LW + G.step; px += G.step) { const lx = (px - G.LW / 2) / H, r = 1 - Math.abs(2 * fbm(lx * 2.3 + 7, 311, 4) - 1); out.push([px, (0.17 + 0.2 * (1 - Math.pow(r, 0.8)) + (noise1(lx * 40, 313) - 0.5) * 0.01) * H]); } return out; })() }), a = 0.5 + L.hazeAmt * 0.45;      // a second, farther range peeking over and between the near peaks: hazier, paler, cooler
+      const base = aer(shade(SNOW, [0, 0.25, 0.7], true), a), bright = aer(shade(SNOW, [-0.8, 0.25, 0.55], true), a);
+      c.beginPath(); c.moveTo(0, G.yW + 8); for (const p of bk.pts) c.lineTo(p[0], p[1]); c.lineTo(G.LW, G.yW + 8); c.closePath(); c.fillStyle = rgb(base); c.fill();
+      c.save(); c.clip(); paintRelief(c, G.backTex || (G.backTex = mountainTex(G, bk, 0.05)), base, bright, aer(shade([62, 66, 78], [0, 0.6, 0.8], true), a + 0.1)); c.restore(); }
     this.paintGranite(c);                                           // the continuous granite range: faces, shaded sides, snow gullies, forest haze
     const G = this.G, f = G.far, s = L.alpStr;
     if (s > 0.02) {                                                 // alpenglow: the high snow holds the colour, the valleys go dark
@@ -2634,6 +2635,9 @@ const West = {
       const g = ctx.createLinearGradient(p.x, p.y, p.x + Math.cos(a) * R, p.y + Math.sin(a) * R); g.addColorStop(0, rgb(L.glow, 0.13 * k)); g.addColorStop(1, rgb(L.glow, 0));
       ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(a - w) * R, p.y + Math.sin(a - w) * R); ctx.lineTo(p.x + Math.cos(a + w) * R, p.y + Math.sin(a + w) * R); ctx.closePath(); ctx.fill();
     }
+    for (let i = -3; i <= 3; i++) { const a = PI / 2 + i * 0.17 + Math.sin(t * 0.04 + i * 2.1) * 0.015, w = 0.012 + 0.01 * Math.abs(Math.sin(i * 3.1)), R2 = 0.9 * H, fl = 0.55 + 0.45 * noise1(t * 0.05 + i * 3.7, 91);      // narrow warm shafts of light slanting down through the trees (few, faint, slowly shimmering)
+      const g = ctx.createLinearGradient(p.x, p.y, p.x + Math.cos(a) * R2, p.y + Math.sin(a) * R2); g.addColorStop(0, rgb(L.glow, 0.07 * k * fl)); g.addColorStop(1, rgb(L.glow, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a - w) * 0.02 * H, p.y); ctx.lineTo(p.x + Math.cos(a - w) * R2, p.y + Math.sin(a - w) * R2); ctx.lineTo(p.x + Math.cos(a + w) * R2, p.y + Math.sin(a + w) * R2); ctx.lineTo(p.x + Math.cos(a + w) * 0.02 * H, p.y); ctx.closePath(); ctx.fill(); }
     ctx.restore();
   },
 

@@ -407,3 +407,9 @@ See Phase1.md p1-09a-50; architecture/layout/mill/lighting items remain unfinish
 
 ### p1-09a-51 — East town pass
 See Phase1.md p1-09a-51 (building detail, mill district, orchards, restrained lighting; remaining items listed there).
+
+### p1-09a-52 — West overhaul (relief, mist, foreground)
+See Phase1.md p1-09a-52; conifer art, second range and light shafts remain.
+
+### p1-09a-53 — West second pass
+See Phase1.md p1-09a-53.
