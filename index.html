@@ -668,7 +668,7 @@ const pointFront = lx => {                                                  // c
   const h = P[i + 1][0] - P[i][0], t = (lx - P[i][0]) / h, t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * P[i][1] + (t3 - 2 * t2 + t) * tg(i) * h + (3 * t2 - 2 * t3) * P[i + 1][1] + (t3 - t2) * tg(i + 1) * h + 0.007 * (fbm(lx * 13 + 3, 95, 3) - 0.5) * smooth(-0.02, 0.1, lx) * smooth(0.88, 0.74, lx);
 };
-const DOCK = { x0: 0.212, y0: 0.737, x1: 0.0992, y1: 0.7922, w0: 0.0125, w1: 0.0209 };                     // root on the shore, tip toward the viewer (the original run was to 0.03, 0.826: shortened by 38% from the water end, same angle and taper)
+const DOCK = { x0: 0.212, y0: 0.737, x1: 0.1556, y1: 0.7646, w0: 0.0125, w1: 0.0167 };                     // root on the shore, tip toward the viewer (the original run was to 0.03, 0.826: shortened by 38%, then halved again at p1-09a-43 to 31% of the original; same angle and taper)
 const G_WIN = [{ id: 'front', q: [[0.020, 0.030], [0.052, 0.030], [0.052, 0.052], [0.020, 0.052]] }, { id: 'loft', q: [[-0.008, 0.080], [0.008, 0.080], [0.008, 0.094], [-0.008, 0.094]] },
   { id: 'side', q: [[0.081, 0.0342], [0.100, 0.0375], [0.100, 0.0555], [0.081, 0.0522]] }];       // cabin windows in cabin-local H units (u right of centre, v up from the foot)
 // ---- shared edges: where one view ends and its neighbour begins (N-E, E-S, S-W, W-N) the skyline, tree line and ground line meet
@@ -1172,13 +1172,13 @@ const North = {
     const deck = aer(gShade([120, 100, 80], [0, 0.4, 0.95]), a), side = aer(shade([86, 66, 50], [0, 0.9, 0.3]), a), pile = aer(shade([60, 46, 38], [0, 0.8, 0.4]), a), plank = aer(shade([70, 54, 42], [0, 0.6, 0.6]), a);
     const quad = (A, B2, C, D2, fill, al) => { m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.lineTo(C[0] * H, C[1] * H); m.lineTo(D2[0] * H, D2[1] * H); m.closePath(); m.fillStyle = rgb(fill, al); m.fill(); };
     const L0 = edgeAt(0, 1), L1 = edgeAt(1, 1), R1 = edgeAt(1, -1), R0 = edgeAt(0, -1), dn = (p, k) => [p[0], p[1] + k];
-    const ts = [0.03, 0.4, 0.72, 0.98];
+    const ts = [0.03, 0.5, 0.98];
     quad(dn(L0, 2 * (th + ph)), dn(L1, 2 * (th + ph)), dn(R1, 2 * (th + ph)), dn(R0, 2 * (th + ph)), scl(side, 0.5), 0.3);   // reflection of the deck and piles, mirrored about the waterline
     for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(scl(pile, 0.55), 0.3); m.fillRect((p[0] - 0.0018) * H, (p[1] + th + ph) * H, 0.0036 * H, ph * 1.1 * H); }
     for (const t of ts) for (const s of [1, -1]) { const p = edgeAt(t, s); m.fillStyle = rgb(pile); m.fillRect((p[0] - 0.0018) * H, (p[1] + th * 0.5) * H, 0.0036 * H, (ph + th) * H); }
     quad(L0, L1, R1, R0, deck);
     m.strokeStyle = rgb(plank, 0.55); m.lineWidth = Math.max(1, 0.0012 * H);
-    for (let i = 1; i < 9; i++) { const t = i / 9, A = edgeAt(t, 1), B2 = edgeAt(t, -1); m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.stroke(); }
+    for (let i = 1; i < 5; i++) { const t = i / 5, A = edgeAt(t, 1), B2 = edgeAt(t, -1); m.beginPath(); m.moveTo(A[0] * H, A[1] * H); m.lineTo(B2[0] * H, B2[1] * H); m.stroke(); }
     const e0 = lowSide === 1 ? L0 : R0, e1 = lowSide === 1 ? L1 : R1; quad(e0, e1, dn(e1, th), dn(e0, th), side);
     const tp = edgeAt(1, -lowSide);                                                            // mooring post at the far end, snow-capped
     m.fillStyle = rgb(pile); m.fillRect((tp[0] - 0.003) * H, (tp[1] - 0.02) * H, 0.006 * H, 0.024 * H);
@@ -1874,7 +1874,7 @@ Object.assign(Up, {
     let lo, hi, puffs = null; const y0 = 0.66 * h;
     if (kind === 'cell') { puffs = []; for (let i = 0; i < 9; i++) { const px = (0.5 + (R() + R() - 1) * 0.4) * w, cen = 1 - Math.abs(px / w - 0.5) * 2, r = h * (0.05 + 0.2 * cen * (0.3 + 0.7 * R()) + 0.03 * R()); puffs.push([px, y0 - r * (0.3 + 0.55 * R()) - h * 0.12 * cen * R() * R(), r]); }
       for (let i = 0; i < 30; i++) { const b = puffs[(R() * 9) | 0], a = -PI * (0.05 + 0.9 * R()), r = b[2] * (0.22 + 0.3 * R()); puffs.push([b[0] + Math.cos(a) * b[2] * 0.88, b[1] + Math.sin(a) * b[2] * 0.82, r]); } }   // a cumulus: heaped billows, tallest at the middle, a flattened base
-    if (kind === 'deck') { lo = 0.38; hi = 0.58; } else if (kind === 'cell') { lo = 0.1; hi = 0.3; } else { lo = 0.5; hi = 0.72; }
+    if (kind === 'deck') { lo = 0.38; hi = 0.58; } else if (kind === 'cell') { lo = 0.06; hi = 0.4; } else { lo = 0.5; hi = 0.72; }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const u = x / w, v = y / h; let d;
       if (kind === 'deck') d = 0.4 * nz(u * 34, v * 40, o[0], o[1]) + 0.3 * nz(u * 80, v * 90, o[2], o[3]) + 0.2 * nz(u * 160, v * 120, o[4], o[5]) + 0.1 * nz(u * 38, v * 70, o[1], o[3]) + 0.04;       // billowy, with a little streaking along the wind (not a smear)
@@ -1890,6 +1890,9 @@ Object.assign(Up, {
       const sh = kind === 'cell' ? clamp(0.5 * sm(y / h, 0.36, 0.7) + 0.14 * dens - (d - D[Math.max(0, y - sd * 4) * w + Math.max(0, x - sd * 4)]) * 0.9 + (nz(x / w * 50, y / h * 50, o[1], o[2]) - 0.5) * 0.14 * dens - 0.02) : clamp(dens * 0.8 + emb * (kind === 'scud' ? 0.3 : 0.5) - 0.05); cd[j] = cd[j + 1] = cd[j + 2] = 255; cd[j + 3] = sh * a * (kind === 'deck' ? 150 : 240);
     }
     m.putImageData(mi, 0, 0); k.putImageData(ci, 0, 0);
+    const bl = kind === 'cell' ? Math.max(2, w * 0.014) : kind === 'scud' ? w * 0.006 : 0;                        // soften the lumpy edges and the hard shading steps of the heaped clouds (one-off, when the formation is painted)
+    if (bl) { const dv = Math.max(2, Math.round(bl * 0.7)), sw = Math.max(8, Math.round(w / dv)), sh2 = Math.max(8, Math.round(h / dv)), tmp = mk(sw, sh2), tc = tmp.getContext('2d'); tc.imageSmoothingEnabled = true;       // a cheap blur: down to a quarter size and back up (a canvas blur filter cost ~300 ms in one frame)
+      for (const cvs of [f.mask, f.core]) { tc.clearRect(0, 0, sw, sh2); tc.drawImage(cvs, 0, 0, w, h, 0, 0, sw, sh2); const c2 = cvs.getContext('2d'); c2.clearRect(0, 0, w, h); c2.imageSmoothingEnabled = true; c2.drawImage(tmp, 0, 0, sw, sh2, 0, 0, w, h); } }
   },
   tintForm(f) {
     const t = f.tint.getContext('2d'), s = this.scr2.getContext('2d'), oc = L.oc, kind = f.kind;
@@ -1916,13 +1919,13 @@ Object.assign(Up, {
     for (let y = a0; y < a1; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, X = ((x + 0.5) * kx - cx) / R2, Y = (this.shCY - (y + 0.5) * ky) / R2, q = X * X + Y * Y, dd = (1 - q) / (1 + q), s = 2 / (1 + q), a = X * s, b = Y * s;
       const vz = b * B.u[2] + dd * B.f[2];
-      if (vz < 0.12) { D[i] = -1; continue; }
-      const vx = a * B.r[0] + b * B.u[0] + dd * B.f[0], vy = a * B.r[1] + b * B.u[1] + dd * B.f[1], kz = 1.28 / (vz + 0.28), px = vx * kz - ox, py = vy * kz - oy;          // a gently flattened dome: texture stays readable toward the horizon instead of averaging to a flat grey ring
-      const hf = sm(vz, 0.08, 0.4), w2 = 0.32 * hf, w3 = 0.18 * hf;                                    // fine detail only where the cloud plane is not compressed to nothing
+      const vzE = vz < 0.05 ? 0.05 + 0.25 * (0.05 - vz) : vz;                 // the fisheye sky shows directions below the horizon at its sides: the cloud carries on there (folded back, compressed) instead of stopping on a circle
+      const vx = a * B.r[0] + b * B.u[0] + dd * B.f[0], vy = a * B.r[1] + b * B.u[1] + dd * B.f[1], kz = 1.28 / (vzE + 0.28), px = vx * kz - ox, py = vy * kz - oy;          // a gently flattened dome: texture stays readable toward the horizon instead of averaging to a flat grey ring
+      const hf = sm(vzE, 0.03, 0.3), w2 = 0.32 * hf, w3 = 0.18 * hf;                                    // fine detail only where the cloud plane is not compressed to nothing
       let d = (0.5 + 0.5 * (1 - hf)) * nz(px * 26 + 31, py * 26 + 77) + w2 * nz(px * 70 + 5 + ev * 0.05, py * 70 + 140 - ev * 0.035) + w3 * nz(px * 170 + 90 - ev * 0.04, py * 170 + 20 + ev * 0.03);
       const tl = nz(px * 4.5 + 200, py * 4.5 + 50) * 0.65 + nz(px * 11 + 20, py * 11 + 90) * 0.35; this.shT[i] = tl; d += (tl - 0.5) * 0.3 * hf;          // broad swells of thicker and thinner cloud
       if (streets > 0) { const wy = -px * sn + py * cs, n1 = nz(px * 40, py * 40), lane = Math.pow(0.5 + 0.5 * Math.sin((wy * 2.1 + (n1 - 0.5) * 1.6) * TAU), 0.8); d = lerp(d, lane * 0.6 + 0.4 * d, streets); }
-      D[i] = d; this.shV[i] = sm(vz, 0.12, 0.85);
+      D[i] = d; this.shV[i] = sm(vzE, 0.05, 0.6);       // the sheet fades out gradually toward the horizon instead of ending on a ring of constant elevation round the zenith
       const dt0 = vx * sv[0] + vy * sv[1] + vz * sv[2], dt2 = dt0 > 0 ? dt0 * dt0 : 0; this.shS[i] = dt2 * dt2 * dt2;                         // how directly this part of the sky faces the sun
       if (veilA > 0.01) { const qx = vx * kz * 0.62 - ox * 1.9, qy = vy * kz * 0.62 - oy * 1.9, dB = 0.65 * nz(qx * 20 + 11 + ev * 0.02, qy * 20 + 211) + 0.35 * nz(qx * 55 + 40, qy * 55 + 80 - ev * 0.03); this.shB[i] = sm(dB, 0.5, 0.78) * veilA * hf; } else this.shB[i] = 0;       // a thinner, higher veil on its own plane: slower perspective, faster drift
     }
@@ -1934,7 +1937,7 @@ Object.assign(Up, {
       let r0 = lit[0] + (dark[0] - lit[0]) * sh, r1 = lit[1] + (dark[1] - lit[1]) * sh, r2 = lit[2] + (dark[2] - lit[2]) * sh;
       r0 += (255 - r0) * sk * 0.6; r1 += (240 - r1) * sk * 0.55; r2 += (210 - r2) * sk * 0.45;
       const mB = wB / (al + wB + 1e-3); r0 += (Math.min(255, lit[0] + 14) - r0) * mB; r1 += (Math.min(255, lit[1] + 14) - r1) * mB; r2 += (Math.min(255, lit[2] + 18) - r2) * mB;
-      id[j] = L.h[0] + (r0 - L.h[0]) * ek; id[j + 1] = L.h[1] + (r1 - L.h[1]) * ek; id[j + 2] = L.h[2] + (r2 - L.h[2]) * ek; id[j + 3] = alT * 235 * (0.5 + 0.5 * vzk) * Math.min(1, vzk * 2.5);
+      const ek2 = 0.5 + 0.5 * ek; id[j] = L.h[0] + (r0 - L.h[0]) * ek2; id[j + 1] = L.h[1] + (r1 - L.h[1]) * ek2; id[j + 2] = L.h[2] + (r2 - L.h[2]) * ek2; id[j + 3] = alT * 235 * (0.7 + 0.3 * vzk) * Math.min(1, 0.45 + vzk * 2);
     }
     if (full || step === 11) { this.shC.putImageData(this.shI, 0, 0); this.upOx = this.shCx; this.upOy = this.shCy; this.upB = this.shBs; this.upCY = this.shCY; }
   },
@@ -4025,7 +4028,8 @@ const Down = {
 
   markDirty() { this.dirtyQueue = ['sky', 'section', 'clouds']; },
   refresh(name) { if (name === 'section') return; return North.refresh.call(this, name); },      // the section no longer depends on the light (the darkness is an overlay), so a light change repaints nothing here
-  closed() { return this.reveal <= 0.01; },
+  closed() { return true; },                                        // nothing has to close before the camera tilts back up any more: the cross-section simply leaves the way it came
+  tilesReady() { const pw = this.G.pw, lo = Math.floor((this.camX - 0.75 * pw) / pw), hi = Math.floor((this.camX + 0.75 * pw) / pw); for (let i = lo; i <= hi; i++) { const e = this.panels.get(i); if (!e || !e.ready) return false; } return true; },
 
   build() {
     const G = this.G = {}, R = rngFor('down');
@@ -4116,9 +4120,9 @@ const Down = {
   },
 
   update(dt, ms, t) {
-    const target = (Director.cur === this && Director.state === 'idle') ? 1 : 0;
-    if (target === 0 && this.reveal <= 0.001) this.armed = false;
-    this.reveal = clamp(this.reveal + Math.sign(target - this.reveal) * Math.min(Math.abs(target - this.reveal), dt / (target > this.reveal ? 3.2 : 2.2)));
+    const want = Director.cur === this || Director.next === this;                                      // part of the movement (or the resting view): the section is always drawn whole, and rises into place with the camera
+    if (!want) { this.armed = false; this.reveal = 0; }
+    else { if (!this.armed) { this.armed = true; this.camX = this.camTo = this.camFrom = this.pick(ms, ''); this.dwell = PV.dwell || (150 + (hashStr('d' + Math.floor(ms / 1000)) % 200)); this.panU = 1; } this.reveal = 1; }
     this.camUpdate(dt, ms); this.camDY = 0.012 * Math.sin(t / 47) + 0.006 * Math.sin(t / 19 + 1);
     this.tick();
     const wet = S.soilWet, f = 0.012 + 0.05 * wet, raining = S.wx.precip === 'rain';
@@ -4782,7 +4786,9 @@ function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0,
     const ph = walkPh + off, fx = walking ? Math.sin(ph) * 0.14 * gait * (1 - fo) : 0, lift = walking ? Math.max(0, Math.cos(ph)) * 0.07 * gait * (1 - fo) : 0;
     const k1x = bx + fx * 0.5 + (front ? 0.02 : -0.05), k1y = -0.3 - lift * 0.5, h1x = bx + fx, h1y = -lift;                    // standing: knee and hoof (ground-relative heights)
     const k2x = front ? bx + 0.05 : bx - 0.2, k2y = -0.05, h2x = front ? bx + 0.34 : bx + 0.12, h2y = -0.03;                       // folded: a foreleg tucked with the cannon forward on the ground; a hind leg folded under the haunch, the hock back and the hoof beneath the belly
-    c.strokeStyle = rgb(col); c.lineWidth = 0.075 - 0.016 * kid; c.lineJoin = 'round'; c.beginPath(); c.moveTo(bx, -0.6); c.lineTo(lerp(k1x, k2x, fo), lerp(k1y, k2y, fo) - dr); c.lineTo(lerp(h1x, h2x, fo), lerp(h1y, h2y, fo) - dr); c.stroke();
+    const kx = lerp(k1x, k2x, fo), ky = lerp(k1y, k2y, fo) - dr, hx2 = lerp(h1x, h2x, fo), hy2 = lerp(h1y, h2y, fo) - dr;
+    c.strokeStyle = rgb(col); c.lineWidth = (0.075 - 0.016 * kid) * (1 + 0.45 * fo); c.lineJoin = 'round'; c.beginPath(); c.moveTo(bx, -0.6); c.lineTo(kx, ky); c.lineTo(hx2, hy2); c.stroke();
+    if (fo > 0.35) { c.fillStyle = rgb(col); c.beginPath(); c.arc(kx, ky, 0.062 * fo, 0, TAU); c.fill(); c.fillStyle = rgb(scl(col, 0.45)); c.beginPath(); c.ellipse(hx2 + (front ? 0.02 : 0.01), hy2 + 0.005, 0.035 * fo, 0.024 * fo, 0, 0, TAU); c.fill(); }       // a folded leg: the knee or hock stands out and the hoof rests on the ground
   };
   const gal = gait > 1.5, O = gal ? [0.4, 3.0, 0, 2.7] : [PI, PI * 1.5, 0, PI / 2];                    // a gallop: fore and hind legs reach and gather together
   if (gal) c.rotate(-0.05 - 0.04 * Math.sin(walkPh));
@@ -4790,7 +4796,8 @@ function drawDeer(c, x, y, s, face, head, walkPh, walking, buck, tail, tone = 0,
   const hp = groom > 0 ? [0.0 + 0.04 * Math.sin(walkPh * 3), -0.55, 3.5] : head < 0.5 ? mix([0.64, -1.24, 0.35], [0.82, -0.74, 0.9], head * 2) : mix([0.82, -0.74, 0.9], [0.78, -0.06, 1.45], (head - 0.5) * 2);
   c.save(); c.translate(0.3, -0.78); c.scale(hr, 1); c.translate(-0.3, 0.78); c.strokeStyle = rgb(coat); c.lineWidth = 0.2; c.beginPath(); c.moveTo(0.3, -0.78); c.quadraticCurveTo(0.5, -0.9 + head * 0.4, hp[0] - 0.05, hp[1] + 0.04); c.stroke(); c.restore();
   c.fillStyle = rgb(coat);
-  c.beginPath(); c.ellipse(0, -0.72, 0.46 * (1 - 0.14 * kid), 0.2, 0, 0, TAU); c.fill();
+  c.beginPath(); c.ellipse(0, -0.72, 0.46 * (1 - 0.14 * kid), 0.2, 0.05 * lie, 0, TAU); c.fill();
+  if (lie > 0.3) { c.beginPath(); c.ellipse(-0.3, -0.7 + 0.03 * lie, 0.21, 0.19, 0, 0, TAU); c.fill(); c.fillStyle = rgb(scl(coat, 1.12), 0.5 * lie); c.beginPath(); c.ellipse(-0.3, -0.78, 0.15, 0.08, 0, 0, TAU); c.fill(); c.fillStyle = rgb(coat); }       // lying, the haunch is a rounded mass settled on the folded hind leg
   c.beginPath(); c.arc(-0.34, -0.74, 0.19, 0, TAU); c.fill(); c.beginPath(); c.arc(0.3, -0.73, 0.2, 0, TAU); c.fill();
   c.fillStyle = rgb(white); c.beginPath(); c.ellipse(-0.46, -0.74, 0.08, 0.12, 0, 0, TAU); c.fill();                 // rump patch
   c.save(); c.translate(-0.5, -0.86); c.rotate(-0.3 - tail * 0.9); c.fillStyle = rgb(tail > 0.5 ? white : coat); c.beginPath(); c.ellipse(0, -0.05, 0.04, 0.09, 0, 0, TAU); c.fill(); c.restore();
@@ -6069,7 +6076,7 @@ Object.assign(Director, {
   minDwellMs() { return PV.dwell != null ? PV.dwell * 500 : 3 * 60e3; },
   main() { return this.state === 'move' ? this.next : this.cur; },
   active() { return this.next ? this.chain : [this.cur]; },
-  ready(v) { return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty && !(v.paintQ && v.paintQ.length) && !(v.rq && v.rq.length); },
+  ready(v) { if (v.tilesReady && v.G && !v.tilesReady()) return false; return v.dirtyQueue ? v.dirtyQueue.length === 0 : !v.dirty && !(v.paintQ && v.paintQ.length) && !(v.rq && v.rq.length); },
   isSide(v) { return v.id !== 'up' && v.id !== 'down'; },
   ease() { const p = this.p; return p * p * p * (p * (6 * p - 15) + 10); },
   ensureBuilt(v) { const sz = W + 'x' + H; if (v._sz !== sz) { withView(v, () => { v.build(); computeLight(); }); v._sz = sz; v._lk = null; } },
@@ -6165,6 +6172,7 @@ Object.assign(Director, {
       this.go(this.views[best], (why[best] && why[best][1]) || 'drifting');
     } else if (ms >= this.minEnd && bv >= sc[cur] + (act.has(cur) || Attn.busy() ? 10 : 5)) this.go(this.views[best], (why[best] && why[best][1]) || 'something happening');
   },
+  downScroll(lam, dl) { return dl * lam + Math.max(0, H * 1.04 - dl) * Math.pow(smooth(0.3, 1, lam), 2); },       // how far the landscape has lifted (px) when the tilt toward/away from Down is lam of the way: the camera's own movement first, then on until the landscape has left the screen
   go(v, reason) {
     const C = this.cur;
     if (!this.isSide(v) && this.isSide(C)) v.heading = C.heading;    // look up or down from wherever we are facing, so the sky does not spin
@@ -6252,21 +6260,28 @@ Object.assign(Director, {
       });
     } else {
       const isSide = v => v.id !== 'up' && v.id !== 'down', other = v => v === cur ? nxt : cur, csOf = v => sn[ch.indexOf(v)];
-      ch.forEach((v, k) => {
+      const order = ch.slice().sort((p, q) => (p.id === 'down' ? -1 : 0) - (q.id === 'down' ? -1 : 0));                    // the section first, the landscape over it: its bottom edge lies on the section's top, in both directions
+      order.forEach(v => {
+        const k = ch.indexOf(v);
         if (v.id === 'up') return;                                       // the zenith view is all sky
         const o = other(v), co = csOf(o), cv0 = csOf(v);
-        if (v.id === 'down') v.trunkFade = smooth(0.55, 0.9, v === nxt ? e : 1 - e);                     // the cutaway's trunks fade as the horizon view takes over, instead of standing as poles in its sky
+        if (v.id === 'down') v.trunkFade = 1;                            // the trunks are part of the section: they are simply uncovered as the landscape lifts away (no fade)
         this.drawLand(v, this.buf[k], this.bufF[k], t, dt);
-        if (isSide(v)) {                                                 // the horizon view slides away (up: down off the bottom; down: up off the top), thinning out
-          const lam = v === cur ? e : 1 - e, yhNow = lerp(cv0.yh, co.yh, lam), al = 1 - smooth(0.5, 0.92, lam), alF = 1 - smooth(0.12, 0.5, lam);      // near trees leave sooner: their buffer's top edge would show as a flat cut once they slide down
-          let D = yhNow - cv0.yh; if (o.id === 'up') D += Math.max(0, H - (co.yh - cv0.yh)) * lam * lam * lam;
-          this.blit(this.buf[k].cv, 0, D, al);
-          if (D < -0.5 && al > 0.01) { screenCtx.save(); screenCtx.globalAlpha = al; screenCtx.drawImage(this.buf[k].cv, 0, H - 1, W, 1, 0, H + D - 1, W, -D + 1); screenCtx.restore(); }       // as the horizon view lifts away, its foreground carries on to the bottom edge (no strip of the other view's ground showing beneath it)
-          this.blit(this.bufF[k].cv, 0, D, alF, this.FM);                                              // near trees move with the ground (no relative sliding), fading out early
-        } else {                                                         // the cutaway's ground rises from below until its surface is the horizon
-          const mu = v === nxt ? e : 1 - e, gap = Math.max(0, 1.05 * H - co.yh) * Math.pow(1 - mu, 1.8);
-          this.blit(this.buf[k].cv, 0, gap, 1);
-          if (gap > 1) screenCtx.drawImage(this.buf[k].cv, 0, 0, W, 1, 0, 0, W, gap);      // the ponderosa's trunk keeps rising off the top of the screen
+        if (isSide(v)) {                                                 // the horizon view slides away (up: down off the bottom; down: up off the top)
+          const lam = v === cur ? e : 1 - e, down = o.id === 'down';
+          if (down) {                                                    // lifting away over the cross-section: the whole landscape, at full strength, to well above the top of the screen (the first stretch is exactly the camera tilt it always had)
+            const D = -this.downScroll(lam, Math.abs(co.yh - cv0.yh));
+            this.blit(this.buf[k].cv, 0, D, 1); this.blit(this.bufF[k].cv, 0, D, 1, this.FM);
+          } else {
+            const yhNow = lerp(cv0.yh, co.yh, lam), al = 1 - smooth(0.5, 0.92, lam), alF = 1 - smooth(0.12, 0.5, lam);      // near trees leave sooner: their buffer's top edge would show as a flat cut once they slide down
+            let D = yhNow - cv0.yh; if (o.id === 'up') D += Math.max(0, H - (co.yh - cv0.yh)) * lam * lam * lam;
+            this.blit(this.buf[k].cv, 0, D, al);
+            if (D < -0.5 && al > 0.01) { screenCtx.save(); screenCtx.globalAlpha = al; screenCtx.drawImage(this.buf[k].cv, 0, H - 1, W, 1, 0, H + D - 1, W, -D + 1); screenCtx.restore(); }
+            this.blit(this.bufF[k].cv, 0, D, alF, this.FM);              // near trees move with the ground (no relative sliding), fading out early
+          }
+        } else {                                                         // the cross-section rises from below, attached under the landscape's bottom edge (a little overlap, so the landscape covers the surface line's bumps) until it is at rest
+          const mu = v === nxt ? e : 1 - e, sc = this.downScroll(mu, Math.abs(cv0.yh - co.yh)), ov = 0.03 * H, yb = H - sc, gap = Math.max(0, yb - ov - cv0.yh);
+          screenCtx.save(); screenCtx.beginPath(); screenCtx.rect(0, Math.max(0, yb - ov), W, H); screenCtx.clip(); this.blit(this.buf[k].cv, 0, gap, 1); screenCtx.restore();
           clipY = cs.yh;
         }
       });

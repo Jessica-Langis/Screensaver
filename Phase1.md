@@ -642,3 +642,15 @@ Outstanding: night/rain look; the overhang reads as a low mound from a distance,
 4. **Offline operation:** (a) hosted: load the real URL once online, then disconnect and reload, close and reopen: it must render with no blank screen; (b) the downloaded standalone `index.html` opened from disk with the network off: renders, no worker needed; (c) an update: deploy a new version, confirm the open tab is not forced to reload and the next launch runs the new one with saved data intact; (d) two PCs: independent worlds, no interference; two tabs on one PC: only one writes.
 5. **24-hour stability run:** one instance at the capped resolution, display set to never sleep, for at least 24 h: note start/end time; in the morning confirm it is still animating, scenes still change, dim/black/dawn happened on time, memory (Task Manager) has not grown steadily, frame rate and tier unchanged, nothing froze. Also: minimise/hide for an hour and resume (no burst, no reset), and a sleep/wake cycle.
 6. **Decide:** record "accepted", "accepted with these items", or the list of fixes; the open art items (East B, West alpenglow/extras, South patchy snow/herd, Up sky) need your direction or an explicit waiver. After acceptance Phase 2 beyond the wildlife slice still needs your authorization; before any deploy, back up `lookout.*` storage and keep a rollback copy of the previous build.
+
+### p1-09a-42
+- Lying deer anatomy corrected after an owner report (haunch, visible knee/hock and hoof, rump lower than shoulders); details in `Phase2.md`. Phase 1 remains open.
+
+### p1-09a-43
+- North dock halved at the owner's request (see `Phase2.md`).
+
+### p1-09a-44
+- Up overcast: the base cloud sheet no longer ends on the horizon circle (clouds now continue to the screen edges) and the heaped clouds are smoother. See `Phase2.md`. Real-display check needed.
+
+### p1-09a-45
+- Down transition redesigned: the landscape lifts away at full strength while the real cross-section is attached beneath it (no fades, no closed plane, no wipe); see `Phase2.md`. Needs the owner's eyes on the real display.

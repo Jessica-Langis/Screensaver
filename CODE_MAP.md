@@ -1,6 +1,6 @@
 # Code map — generated against the current implementation
 
-Source: `index.html` at build **p1-09a-41** (`VERSION` in `sw.js`), 6518 lines, 750,270 bytes, SHA-256 `553ae84387a8c9c2d897a3ede2d873ab756f6b5d085840b349b35c82a2a757ba`. Line numbers drift: **search the symbol names**. Regenerate after large edits with `python tools/codemap.py` (derived from top-level `const|let|function|class` declarations and the `  name(` methods of the major objects; the responsibility text is maintained in that script).
+Source: `index.html` at build **p1-09a-45** (`VERSION` in `sw.js`), 6533 lines, 760,332 bytes, SHA-256 `afb24ffc89d10186c405181eb65f3153c5176da976dc47dcef12aaa258acf44b`. Line numbers drift: **search the symbol names**. Regenerate after large edits with `python tools/codemap.py` (derived from top-level `const|let|function|class` declarations and the `  name(` methods of the major objects; the responsibility text is maintained in that script).
 
 Only `index.html` and `sw.js` ship. `tools/` is test/doc-only (see TESTING.md). Single file, Canvas 2D, no libraries. Static checks: `node tools/lint.mjs`.
 
@@ -19,26 +19,26 @@ Only `index.html` and `sw.js` ship. `tools/` is test/doc-only (see TESTING.md). 
 | 671 | sprig, boughMass, buildClouds, buildBands, mtnProfile, DOCK | Evergreen foliage (tapered `sprig` clusters, `boughMass`), mountain and cloud builders, North dock geometry |
 | 810 | North, VIEW | North view (lake clearing, cabin, dock, headland); `VIEW` aliases the active lake view |
 | 1410 | Up, drawSceneUp | Up view: sky, clouds (sheet + formations, `sheetShift`), moon/stars, flyers, perched birds, `refreshSome` job queue |
-| 2311 | West, drawSceneWest | West view: woodland, granite peaks, spit trees |
-| 2695 | East, drawSceneEast | East view: town, roads, rail, routines (no visible people) |
-| 3384 | South, drawSceneSouth | South view: plains, sagebrush, distant herds (`herd`, `drawHerds`, `herdAnimal`) |
-| 3783 | GROUND_KEY, Ground, groundStep, groundCatchUp, groundSave, updateGround | Persistent snow/wet ground state (`lookout.ground.v1`), bounded catch-up |
-| 3867 | D_WORLD, D_STAGES, dBase, drawSleeper, drawVole, Down, drawSceneDown | Down view: tiled cutaway, habitats and tunnels (`G.hab`, `tunnels`), sleeper sprites, `drawLife`, `traveller`, `swimmer`, `attnTargets` |
-| 4688 | Actors, wildCount, animalCol, faceW, turnF, drawGround, drawGroundFront, drawBearRear, drawDeerFront, drawDeer, owlFlight, drawOwl, Owl, drawEaglePlan, Eagle, drawSwan, drawSwanFront, Swans, drawRaven, RavenFly, HawkSoar, DuskOwl, Santa, Fauna | Wildlife artwork and scheduled actors; shared turning helpers `turnF`/`faceW` |
-| 5058 | Wild | Persistent wildlife registry: identities, seasonal presence, lifecycle, persistence (`lookout.wild.v1`), surface trips, deer simulation, nests, critters |
-| 5528 | Ambient, Sky, Water, Precip, Smoke, SkyClouds, skyPass | Ambient effects, sky pass, water, precipitation, shared cloud masks |
-| 5958 | setView, withView, lightRefresh, Attn | View switching, dirty-key light refresh, camera attention (glance/focus, zoom, release before a turn) |
-| 6290 | resize, updateWorld, makeActor, forceMoment, frame, frameBody, drawScene, drawOverlay, drawDebug | Main loop (`frameBody`: guarded updates then guarded draw), lifecycle, forced previews, compositing |
+| 2314 | West, drawSceneWest | West view: woodland, granite peaks, spit trees |
+| 2698 | East, drawSceneEast | East view: town, roads, rail, routines (no visible people) |
+| 3387 | South, drawSceneSouth | South view: plains, sagebrush, distant herds (`herd`, `drawHerds`, `herdAnimal`) |
+| 3786 | GROUND_KEY, Ground, groundStep, groundCatchUp, groundSave, updateGround | Persistent snow/wet ground state (`lookout.ground.v1`), bounded catch-up |
+| 3870 | D_WORLD, D_STAGES, dBase, drawSleeper, drawVole, Down, drawSceneDown | Down view: tiled cutaway, habitats and tunnels (`G.hab`, `tunnels`), sleeper sprites, `drawLife`, `traveller`, `swimmer`, `attnTargets` |
+| 4692 | Actors, wildCount, animalCol, faceW, turnF, drawGround, drawGroundFront, drawBearRear, drawDeerFront, drawDeer, owlFlight, drawOwl, Owl, drawEaglePlan, Eagle, drawSwan, drawSwanFront, Swans, drawRaven, RavenFly, HawkSoar, DuskOwl, Santa, Fauna | Wildlife artwork and scheduled actors; shared turning helpers `turnF`/`faceW` |
+| 5065 | Wild | Persistent wildlife registry: identities, seasonal presence, lifecycle, persistence (`lookout.wild.v1`), surface trips, deer simulation, nests, critters |
+| 5535 | Ambient, Sky, Water, Precip, Smoke, SkyClouds, skyPass | Ambient effects, sky pass, water, precipitation, shared cloud masks |
+| 5965 | setView, withView, lightRefresh, Attn | View switching, dirty-key light refresh, camera attention (glance/focus, zoom, release before a turn) |
+| 6305 | resize, updateWorld, makeActor, forceMoment, frame, frameBody, drawScene, drawOverlay, drawDebug | Main loop (`frameBody`: guarded updates then guarded draw), lifecycle, forced previews, compositing |
 
 ## Methods of the major objects (name, line)
 
-**Wild** (line 5058): spOf 5082, isDeer 5083, byId 5084, ageD 5085, stage 5086, mark 5087, grow 5088, sz 5089, young 5090, hawkSummer 5091, status 5092, memo 5099, lifeState 5100, lifeState0 5101, ids 5105, sight 5107, trait 5108, hydrate 5113, valid 5116, load 5131, save 5136, adopt 5150, reconcile 5151, init 5155, intent 5176, settle 5189, update 5190, actOf 5214, badWx 5219, trip 5220, stepOther 5240, mother 5245, nextId 5246, lifecycle 5247, beaver 5276, beaverPhase 5277, stepBeaver 5284, step 5289, pos 5338, coat 5343, critters 5344, kidsOf 5362, walkFrame 5363, bearFrame 5367, drawCritter 5371, coatTag 5409, coatSprite 5416, nestBack 5420, nestFront 5428, nest 5435, nests 5458, tripOf 5484, tripAl 5485, tripAl0 5486, deerAt 5487, draw 5491, attn 5506, herdSize 5519, count 5525
+**Wild** (line 5065): spOf 5089, isDeer 5090, byId 5091, ageD 5092, stage 5093, mark 5094, grow 5095, sz 5096, young 5097, hawkSummer 5098, status 5099, memo 5106, lifeState 5107, lifeState0 5108, ids 5112, sight 5114, trait 5115, hydrate 5120, valid 5123, load 5138, save 5143, adopt 5157, reconcile 5158, init 5162, intent 5183, settle 5196, update 5197, actOf 5221, badWx 5226, trip 5227, stepOther 5247, mother 5252, nextId 5253, lifecycle 5254, beaver 5283, beaverPhase 5284, stepBeaver 5291, step 5296, pos 5345, coat 5350, critters 5351, kidsOf 5369, walkFrame 5370, bearFrame 5374, drawCritter 5378, coatTag 5416, coatSprite 5423, nestBack 5427, nestFront 5435, nest 5442, nests 5465, tripOf 5491, tripAl 5492, tripAl0 5493, deerAt 5494, draw 5498, attn 5513, herdSize 5526, count 5532
 
-**Attn** (line 5971): settled 5976, busy 5977, reset 5978, amp 5979, maxX 5980, maxY 5981, apply 5982, applyUp 5983, zoomPass 5984, targets 5990, pick 5998, release 6009, update 6013, init 6067, dwellMs 6068, minDwellMs 6069, main 6070, active 6071, ready 6072, isSide 6073, ease 6074, ensureBuilt 6075, resized 6076, snapTo 6083, activity 6087, leadMs 6096, score 6101, evaluate 6150, go 6168, finish 6181, update 6185, snapCam 6203, applyCam 6206, drawLand 6207, blit 6213, renderMove 6216, debug 6283
+**Attn** (line 5978): settled 5983, busy 5984, reset 5985, amp 5986, maxX 5987, maxY 5988, apply 5989, applyUp 5990, zoomPass 5991, targets 5997, pick 6005, release 6016, update 6020, init 6074, dwellMs 6075, minDwellMs 6076, main 6077, active 6078, ready 6079, isSide 6080, ease 6081, ensureBuilt 6082, resized 6083, snapTo 6090, activity 6094, leadMs 6103, score 6108, evaluate 6157, downScroll 6175, go 6176, finish 6189, update 6193, snapCam 6211, applyCam 6214, drawLand 6215, blit 6221, renderMove 6224, debug 6298
 
 **Director** (line 640): pick 642
 
-**Down** (line 4017): markDirty 4026, refresh 4027, closed 4028, build 4030, release 4080, curSig 4083, take 4084, tick 4085, paintStage 4100, pick 4110, camUpdate 4111, update 4118, stagePaint 4138, paintTunnel 4293, paintCave 4312, boulderAt 4331, paintMouths 4345, shrubAt 4389, paintSurfaceExtras 4394, paintEntrance 4400, sprite 4430, furStrokes 4431, bearSprite 4438, beaverSprite 4469, tailSprite 4502, sleeperSprite 4503, swimmer 4506, traveller 4526, attnTargets 4539, beaverAt 4546, chipAt 4558, drawLife 4572, drawClosed 4634
+**Down** (line 4020): markDirty 4029, refresh 4030, closed 4031, tilesReady 4032, build 4034, release 4084, curSig 4087, take 4088, tick 4089, paintStage 4104, pick 4114, camUpdate 4115, update 4122, stagePaint 4142, paintTunnel 4297, paintCave 4316, boulderAt 4335, paintMouths 4349, shrubAt 4393, paintSurfaceExtras 4398, paintEntrance 4404, sprite 4434, furStrokes 4435, bearSprite 4442, beaverSprite 4473, tailSprite 4506, sleeperSprite 4507, swimmer 4510, traveller 4530, attnTargets 4543, beaverAt 4550, chipAt 4562, drawLife 4576, drawClosed 4638
 
 **Up** (line 1410): build 1418, markDirty 1430, refreshSome 1431, refreshAll 1439, camera 1445, attnTargets 1455, drawSky 1461, drawMilkyWay 1478, drawAurora 1493, drawSkyGrade 1525, buildCirrus 1542, tintCirrus 1551, drawCirrus 1558, birdFlight 1571, drawBirds 1578, treeSeason 1596, buildTrees 1597, paintTree 1616, refreshTrees 1651, drawGround 1676
 
