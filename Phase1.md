@@ -735,3 +735,9 @@ Final artistic consistency pass. Surveyed all six scenes together and fixed the 
 
 ### p1-09a-62 baseline established (documentation only)
 Consolidated status block rewritten to make p1-09a-62 the winter-world stabilization baseline; the p1-09a-37 block is kept below it as history. No application code, version or tests changed in this step. Phase 1 remains open pending owner acceptance; planned visual development is frozen and future refinement is driven by observed defects.
+
+### p1-09a-63
+Owner decision 2026-12-07: the deep-night hours were pitch black (stars only); owner wants silhouettes and the scene visible all night. `nightState` now eases dim 1 -> `TUNE.nightDim` 0.7 between 22:00 and 23:00, holds it through midnight, and returns to 1 over sun alt -6..-1 (civil dawn); `black` is always 0, so the near-black early path, 10 FPS cap and Up-view snap are dormant (kept for rollback until owner acceptance, then remove). Supersedes the near-black part of P1-01/P1-05; CLAUDE.md and DESIGN.md updated.
+Verified (headless): stills at 02:00 north/west, 23:30 east, 03:00 up show silhouettes against the sky; dim table 22:00 1.00, 22:30 0.85, 23:00-07:00 0.70, 07:15 0.81, 07:30 0.98, 08:00 1.00, black 0 throughout; lint 0/0. perf.mjs north (300 warm/900 sample, software headless, spiky): 21:00 mean 44.5 ms vs 02:00 mean 48.1 ms, i.e. night now costs the same as the evening scene (previously ~0.03 ms near-black). Trade-off accepted by owner: full rendering at 30 FPS overnight.
+Director run 02:00 lightsnow 2400 frames (headless): turns between views continue overnight (north->up in progress, deer and December lights candidates), window.__faults empty.
+Outstanding: owner check at viewing distance overnight (brightness level, OLED comfort), real-device overnight FPS/power, 24 h run.

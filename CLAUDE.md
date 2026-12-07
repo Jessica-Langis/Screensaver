@@ -11,7 +11,7 @@ Performance is the highest engineering priority. Preserve saved data, screen saf
 
 ## Non-negotiables
 - No normal display clock/date/text/UI, no reserved clock area; internal time remains. No visible humans or violence; existing distant Christmas sleigh exception without recognizable person. No Up tree ring.
-- 22:00 dim, 23:00 near-black, civil dawn recovery; no fixed bright UI. Target stable 30 FPS, 1080 default, adaptive device-local quality. Pause hidden rendering and avoid invisible night work.
+- 22:00 dim easing to a dark night scene by 23:00 (silhouettes visible, no near-black; owner decision 2026-12-07), full brightness at civil dawn; no fixed bright UI. Target stable 30 FPS, 1080 default, adaptive device-local quality. Pause hidden rendering and avoid invisible night work.
 - Preserve preview parameters; any query parameter isolates production state/cache writes. Separate real elapsed time, animation delta and preview. Preserve stable IDs, data migration, rollback and local backups. No giant catch-up loops.
 - Offline after initial hosted cache priming; standalone file opens without service worker. No network dependency for core world; no forced refresh or stale save overwrite. Multiple PCs independent; tabs sharing storage require safe writer ownership.
 - Keep scope tight, reuse existing helpers, bounded caches/particles/events, no speculative abstractions. Favor simple reversible solutions. Be direct; distinguish actual test results, assumptions and proposals. No parallel agents by default.

@@ -47,7 +47,7 @@ const HOME = { lat: 47.5223, lon: -120.4698 };          // zip 98815
 const TUNE = {
   resCap: 1080, fps: 30, fpsBlack: 10,
   wxRefreshMin: 30, wxStaleMin: 180,
-  dimStart: 22, blackStart: 23, blackFadeH: 0.25,      // 10 pm dim, 11 pm near-black (stays black until civil dawn)
+  dimStart: 22, nightStart: 23, nightDim: 0.7,         // 10 pm eases down to a dark night scene by 11 pm (silhouettes stay visible) and holds until civil dawn (owner decision 2026-12-07: no near-black)
   maxWildlife: 3,
   meteorsPerMin: 0.12,
   kpRefreshMin: 30, kpStaleMin: 360,                     // aurora feed: refresh ~30 min, calm default if older than 6 h
@@ -506,9 +506,9 @@ function updateAstro(ms) {
 function nightState(t) {
   const h = t.getHours() + t.getMinutes() / 60 + t.getSeconds() / 3600, alt = S.sun.alt;
   let dim = 1, black = 0;
-  if (h >= TUNE.dimStart) { dim = lerp(1, 0.6, smooth(TUNE.dimStart, TUNE.blackStart, h)); black = smooth(TUNE.blackStart, TUNE.blackStart + TUNE.blackFadeH, h); }
-  else if (h < 12 && alt < -1) { black = 1 - smooth(-6, -4, alt); dim = lerp(0.6, 1, smooth(-6, -1, alt)); } // back at real civil dawn
-  return { dim, black };
+  if (h >= TUNE.dimStart) dim = lerp(1, TUNE.nightDim, smooth(TUNE.dimStart, TUNE.nightStart, h));
+  else if (h < 12 && alt < -1) dim = lerp(TUNE.nightDim, 1, smooth(-6, -1, alt));     // back to full at real civil dawn
+  return { dim, black };     // black stays 0: the near-black path is dormant (kept for rollback until the owner accepts the dark night scene)
 }
 
 // ---------------------------------------------------------------- seeded day plan (wildlife + rare events)
