@@ -1,6 +1,20 @@
 # Phase 2 — Build the persistent living world
 
-## Consolidated status — reconciled against build p1-09a-37 (2026-12-06)
+## Consolidated status — winter-world stabilization baseline p1-09a-62 (2026-12-06)
+
+**Baseline:** build `p1-09a-62`. **Phase 2 remains IN PROGRESS for the owner-authorized wildlife-first slice only**; every other milestone is **deferred** and needs explicit owner approval; nothing is owner-accepted. Planned visual development is frozen: future changes follow observed defects. Verification is headless/logic only; the real-device and 24 h gates (P1-11, P2-14) are outstanding.
+
+**Since p1-09a-37 (wildlife-relevant):** head-on art for swans/beaver/bear/marmot/ground squirrel, bear rearing and tunnel look, layered nests with parenting, owl preening and raven pairs (p1-09a-38..40); wildlife persistence and ids unchanged (the `Wild` registry, schema v2); deer lying-pose anatomy (42), herd spacing and hoof shadows in South (55, 59), contact shadows for deer/pronghorn and surface den animals (59), deer neck reshaped (60); Down habitats redrawn without changing habitat locations, species or behaviour: soil/roots/chambers, beaver pool at the pond waterline, chipmunk walk no longer bounces (47), underground light thinning with depth (57). No new species, behaviours or persistence fields were added by the visual passes (45–62).
+
+**Verification:** `tools/lint.mjs` 0/0 at p1-09a-62; `wild-test.mjs` (6/6) and `wild-tabs-test.mjs` (8/8) were last run during the p1-09a-3x builds and were **not** re-run on 47..62 (no persistence code changed); offline test last run at p1-09a-46; transitions profiled after p1-09a-61 (8 moves, 0 faults, one small untraced down→up final-frame step).
+
+**Open wildlife items (outstanding; not waived):** the list under "Open wildlife items" below stands unchanged, plus: contact shadows are missing for birds, swans and underground animals; no all-species playback motion review; deer artwork is still simple vector (stylised proportions); the iced-lake/precipitation interaction with swans and beavers was not reviewed; everything needs real-device acceptance.
+
+**Engineering backlog and acceptance:** as in Phase1.md (same baseline block): untraced down→up final step, `wild-regress` director stage too slow headless, older builds can overwrite a v2 record, adaptive quality not re-measured since p1-09a-25, offline/hosting re-runs, real-device timing, 24 h run, owner acceptance. **Deferred (kept):** P2-04, P2-05, P2-09, P2-10, P2-13, P2-14 and any shared-geography, seasons, persistent landscape or civilization work, travel, and reflection/atmosphere expansion beyond what the polish passes touched.
+
+---
+
+## Previous consolidated status — build p1-09a-37 (superseded, kept for evidence)
 
 **Phase 2 is IN PROGRESS for the wildlife-first slice only** (owner-authorized 2026-12-06, see "Priority revision" below); every other Phase 2 milestone is **deferred** and still requires explicit owner approval. Nothing is owner-accepted. All verification below is headless/logic; the real-device and 24 h gates (P1-11, P2-14) are outstanding. Vocabulary as in CLAUDE.md: implemented / verified (where) / outstanding / deferred / owner-accepted.
 
@@ -413,3 +427,36 @@ See Phase1.md p1-09a-52; conifer art, second range and light shafts remain.
 
 ### p1-09a-53 — West second pass
 See Phase1.md p1-09a-53.
+
+### p1-09a-54 — South overhaul, first pass
+See Phase1.md p1-09a-54 (snowpack, outcrops, grouped vegetation, foreground; remaining items listed there).
+
+### p1-09a-55 — South second pass
+See Phase1.md p1-09a-55.
+
+### p1-09a-56 — Cross-scene polish
+See Phase1.md p1-09a-56.
+
+### p1-09a-57 — Lighting consistency pass
+See Phase1.md p1-09a-57.
+
+### p1-09a-58 — Water pass
+See Phase1.md p1-09a-58.
+
+### p1-09a-59 — Wildlife grounding pass
+See Phase1.md p1-09a-59.
+
+### p1-09a-60 — Deer neck correction
+See Phase1.md p1-09a-60.
+
+### p1-09a-61 — Sky and weather polish
+See Phase1.md p1-09a-61.
+
+### Transition check after p1-09a-61
+See Phase1.md: eight transitions profiled, all smooth with 0 faults; the known small down→up final-frame step is still untraced; no code change, version stays p1-09a-61.
+
+### p1-09a-62 — Final consistency pass
+See Phase1.md p1-09a-62.
+
+### p1-09a-62 baseline established (documentation only)
+Consolidated status block rewritten for the p1-09a-62 baseline (wildlife slice in progress, everything else deferred, visual development frozen); the p1-09a-37 block is kept as history. No code, version or tests changed in this step.
