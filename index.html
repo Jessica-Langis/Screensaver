@@ -1873,14 +1873,8 @@ Object.assign(Up, {
     }
     return (this._nz = T);
   },
-  buildForms() {
-    this.forms = []; this.cb = mk(W, H); this.cbc = this.cb.getContext('2d'); this.scr2 = mk(320, 200); this.buildSheet(); this.paintQ = [];
-    for (const [kind, n, w, h, size, vm, dOff] of this.FORMS) for (let i = 0; i < n; i++) {
-      const R = rngFor('upform' + kind + i), r = 3.4 * Math.sqrt(R()), th = R() * TAU;
-      const f = { kind, w, h, size: size * (0.8 + 0.5 * R()), vm, dOff, idx: i, x: Math.cos(th) * r, y: Math.sin(th) * r, a: null, k: 0.75 + 0.25 * R(), psi: 0, seed: hashStr('upform' + kind + i), mask: mk(w, h), core: mk(w, h), tint: mk(w, h) };
-      this.paintQ.push(f); this.forms.push(f);                       // painted one per frame while the view is being prepared (see refreshSome)
-    }
-    this.formsTinted = false; this.tq = [];
+  buildForms() {                                                     // owner decision 2026-12-07: the up view uses the shared soft clouds (SkyClouds); the layered formations and sheet are no longer built or drawn (they caused the stutter)
+    this.forms = []; this.cb = mk(W, H); this.cbc = this.cb.getContext('2d'); this.paintQ = []; this.formsTinted = true; this.tq = [];      // cb stays: the skyline uses it as scratch
   },
   paintForm(f) {                                                     // a density field per kind (sheet, streets, rounded cells, ragged scud) -> thin-to-thick with defined edges; the shaded side of each lump is darker
     const { kind, w, h } = f, R = mulberry32(f.seed), T = this.noiseTex(), N = 256, D = new Float32Array(w * h);
@@ -2044,7 +2038,6 @@ Object.assign(Up, {
     this.drawCirrus(t, wu);
     this.drawAircraft(ms, t, wu);
     this.drawSatellite(ms, wu);
-    this.drawForms(t, wu);
     this.drawFlyers(ms, t, wu);
     this.drawBirds(t, wu);
   },
@@ -6095,15 +6088,15 @@ function skyPass(t) {                                               // the whole
   const rk = SKYRAYS == null ? (VIEW.hasRays ? 1 : 0) : SKYRAYS;
   if (rk > 0.02) { c.save(); c.globalAlpha = rk; West.drawRays(t); c.restore(); }
   for (const a of Actors.list) if (a.kind === 'santa') a.draw(t);   // Christmas Eve: the sleigh crosses the sky, whichever way we are facing
-  if (wu < 0.999) SkyClouds.draw(1 - wu);                           // the up view paints its own layered clouds in their place
-  if (wu > 0.01) guard('up-sky', () => Up.drawSkyLife(t, wu));                             // up view: layered clouds, sun breaks, halo, cirrus, aircraft, birds
+  SkyClouds.draw(1);                                                // the same soft clouds in every view, so a tilt to the zenith keeps them
+  if (wu > 0.01) guard('up-sky', () => Up.drawSkyLife(t, wu));                             // up view: sun glow, halo, cirrus, aircraft, birds
   if (L.oc > 0.35) {                                                // overcast deck
     const a = clamp((L.oc - 0.35) * 0.9), col = mix(L.cloudShade, L.u, 0.5);
     if (wu < 0.999 && yh > 0) {
       const g = c.createLinearGradient(0, 0, 0, yh); g.addColorStop(0, rgb(col, a)); g.addColorStop(0.7, rgb(col, a * 0.6)); g.addColorStop(1, rgb(col, 0));
       c.globalAlpha = 1 - wu; c.fillStyle = g; c.fillRect(0, 0, W, yh);
     }
-    if (wu > 0.001) { c.globalAlpha = wu; c.fillStyle = rgb(col, a * (1 - 0.72 * wu)); c.fillRect(0, 0, W, H); }   // up view: the layered formations carry the overcast, so the sky is not one flat wash
+    if (wu > 0.001) { c.globalAlpha = wu; c.fillStyle = rgb(col, a); c.fillRect(0, 0, W, H); }   // up view: the overcast wash, with the soft clouds over it
     c.globalAlpha = 1;
   }
   Sky.drawBolt();
@@ -6392,7 +6385,7 @@ Object.assign(Director, {
         let img = this.buf[k].cv;
         if (k > 0) {                                                   // the leading edge fades in over the previous view's edge
           const sc = this.scratch.ctx; sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1; sc.clearRect(0, 0, W, H); sc.drawImage(img, 0, 0);
-          sc.globalCompositeOperation = 'destination-in'; const gr = sc.createLinearGradient(0, 0, F, 0); gr.addColorStop(0, `rgba(0,0,0,${1 - ramp})`); gr.addColorStop(1, 'rgba(0,0,0,1)');
+          sc.globalCompositeOperation = 'destination-in'; const gr = d > 0 ? sc.createLinearGradient(0, 0, F, 0) : sc.createLinearGradient(W, 0, W - F, 0); gr.addColorStop(0, `rgba(0,0,0,${1 - ramp})`); gr.addColorStop(1, 'rgba(0,0,0,1)');      // feather the edge that meets the previous view: left when turning right, right when turning left
           sc.fillStyle = gr; sc.fillRect(0, 0, W, H); sc.globalCompositeOperation = 'source-over'; img = this.scratch.cv;
         }
         const aOut = k < nHop ? gOut : 1;                               // the edge of the view being left fades as the new one settles in
